@@ -467,6 +467,7 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
           <div className="flex min-h-0 flex-1">
             <SlideStrip
               deck={deck}
+              renderers={renderers}
               selected={index}
               editable={editable}
               onSelect={(i) => {

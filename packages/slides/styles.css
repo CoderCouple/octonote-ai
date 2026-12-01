@@ -538,3 +538,15 @@ body.osl-presenter-window {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 5%, transparent);
 }
+
+/* A slide drawn small for a slide strip: fills its frame, never takes clicks. */
+.osl-thumb {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.osl-thumb .osl-stage {
+  height: 100%;
+  align-items: flex-start;
+}

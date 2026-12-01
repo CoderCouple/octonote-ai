@@ -1,6 +1,6 @@
 "use client";
 
-import { SLIDE_TEMPLATES, SlideOutline, type DeckDocument, type SlideTemplate } from "@octonote/slides";
+import { SLIDE_TEMPLATES, SlideThumbnail, type DeckDocument, type SlideRenderers, type SlideTemplate } from "@octonote/slides";
 import { Copy, EyeOff, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { TEMPLATE_LABEL } from "../lib/labels";
 
 export interface SlideStripProps {
   deck: DeckDocument;
+  /** How slides draw their blocks and canvases: thumbnails show the real slide. */
+  renderers: SlideRenderers;
   selected: number;
   editable: boolean;
   onSelect: (index: number) => void;
@@ -21,7 +23,7 @@ export interface SlideStripProps {
 }
 
 /** The slides down the left: click to edit, drag to reorder, ↑/↓ to move between them. */
-export function SlideStrip({ deck, selected, editable, onSelect, onAdd, onDuplicate, onRemove, onToggleHidden, onMove }: SlideStripProps) {
+export function SlideStrip({ deck, renderers, selected, editable, onSelect, onAdd, onDuplicate, onRemove, onToggleHidden, onMove }: SlideStripProps) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   return (
@@ -79,7 +81,7 @@ export function SlideStrip({ deck, selected, editable, onSelect, onAdd, onDuplic
                 slide.hidden && "opacity-45",
               )}
             >
-              <SlideOutline slide={slide} aspect={deck.aspect} />
+              <SlideThumbnail deck={deck} slide={slide} {...renderers} />
               {slide.hidden ? <EyeOff className="text-muted-foreground absolute right-1 bottom-1 size-3" /> : null}
             </button>
             {editable ? (

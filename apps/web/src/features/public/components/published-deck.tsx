@@ -8,11 +8,12 @@
  */
 import "@octonote/slides/styles.css";
 import "@/features/decks/slides.css";
-import { clampPosition, SlideOutline, toDeckDocument, visibleDeckSlides, type DeckPosition } from "@octonote/slides";
+import { clampPosition, SlideThumbnail, toDeckDocument, visibleDeckSlides, type DeckPosition } from "@octonote/slides";
 import { FileDown, Link2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DeckPlayer } from "@/features/decks/components/deck-player";
+import { useSlideRenderers } from "@/features/decks/lib/renderers";
 import { CanvasReferenceContext } from "@/features/notes/blocks/canvas-reference-context";
 import { cn } from "@/lib/utils";
 import { publicCanvasResolver } from "../lib/public-canvas-resolver";
@@ -37,6 +38,7 @@ export function PublishedDeck({
   const deck = useMemo(() => toDeckDocument(published.document), [published.document]);
   const slides = useMemo(() => visibleDeckSlides(deck), [deck]);
   const resolver = useMemo(() => publicCanvasResolver(slug), [slug]);
+  const renderers = useSlideRenderers(deck);
   const [at, setAt] = useState<DeckPosition>({ slide: 0, step: 0 });
   const title = published.title || "Untitled presentation";
   const author = byline.author?.name ?? null;
@@ -111,7 +113,7 @@ export function PublishedDeck({
                     i === at.slide && "ring-primary ring-2 ring-offset-1",
                   )}
                 >
-                  <SlideOutline slide={s} />
+                  <SlideThumbnail deck={deck} slide={s} {...renderers} />
                 </button>
               </li>
             ))}

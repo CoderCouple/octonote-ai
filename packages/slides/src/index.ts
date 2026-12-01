@@ -10,4 +10,5 @@ export type { PresenterProps } from "./react/presenter.js";
 export { formatElapsed, PresenterView } from "./react/presenter-view.js";
 export type { PresenterViewProps } from "./react/presenter-view.js";
 export { SlideOutline } from "./react/outline.js";
+export { SlideThumbnail, type SlideThumbnailProps } from "./react/thumbnail.js";
 export { morphPairs, prefersReducedMotion, runSlideTransition } from "./react/transition.js";

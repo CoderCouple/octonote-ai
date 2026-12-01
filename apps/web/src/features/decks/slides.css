@@ -44,14 +44,29 @@
 /* A picture of an app or video in the presenter view. */
 .oxd-tile {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.5em;
+  gap: 0.4em;
   min-height: 6em;
+  padding: 1em;
   border-radius: 0.6em;
-  border: 2px dashed var(--osl-line);
+  border: 2px solid var(--osl-line);
+  background: var(--osl-surface);
   color: var(--osl-muted);
+  font-size: 1.4em;
   font-weight: 600;
+  text-align: center;
+}
+.oxd-tile strong {
+  color: var(--osl-fg);
+  font-size: 1.2em;
+  line-height: 1.2;
+}
+/* An app or video alone in its object stands in for it at its full size. */
+.osl-el-block:has(.osl-fit > .oxd-tile:only-child) .osl-fit,
+.osl-el-block .osl-fit > .oxd-tile:only-child {
+  height: 100%;
 }
 .oxd-missing {
   position: absolute;

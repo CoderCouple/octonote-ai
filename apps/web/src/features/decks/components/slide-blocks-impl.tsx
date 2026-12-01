@@ -21,15 +21,35 @@ import { readerDictionary } from "@/features/public/components/notes-readonly-im
 /** Blocks a picture of a slide shows as a labelled tile instead of running (apps, videos). */
 const HEAVY = (b: NoteBlock) => b.type === "manimVideo" || b.type === "video" || (b.type === "interactive" && b.props?.kind === "custom");
 
-function tileLabel(b: NoteBlock): { label: string; icon: ReactNode } {
-  if (b.type === "manimVideo" || b.type === "video") return { label: "Video", icon: <Clapperboard className="size-[1.2em]" /> };
-  if (b.type === "interactive") return { label: INTERACTIVE_LABELS[b.props?.kind] ?? "Block", icon: <AppWindow className="size-[1.2em]" /> };
-  return { label: "Block", icon: <ImageIcon className="size-[1.2em]" /> };
+/** An app's or video's own title, when it has one. */
+function blockTitle(b: NoteBlock): string | null {
+  const title = b.props?.title ?? b.props?.caption;
+  if (typeof title === "string" && title.trim()) return title.trim();
+  if (b.type !== "interactive" || typeof b.props?.spec !== "string") return null;
+  try {
+    const spec = JSON.parse(b.props.spec) as { title?: unknown };
+    return typeof spec.title === "string" && spec.title.trim() ? spec.title.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function tileLabel(b: NoteBlock): { label: string; title: string | null; icon: ReactNode } {
+  const title = blockTitle(b);
+  if (b.type === "manimVideo" || b.type === "video") return { label: "Video", title, icon: <Clapperboard className="size-[1.4em]" /> };
+  if (b.type === "interactive") return { label: INTERACTIVE_LABELS[b.props?.kind] ?? "Block", title, icon: <AppWindow className="size-[1.4em]" /> };
+  return { label: "Block", title, icon: <ImageIcon className="size-[1.4em]" /> };
 }
 
 /** One run of ordinary blocks, drawn by BlockNote exactly as a note draws them. */
 function ReadOnlyRun({ blocks }: { blocks: NoteBlock[] }) {
   const editor = useCreateBlockNote({ schema: octoBlockNoteSchema, initialContent: blocks as never, dictionary: readerDictionary });
+  const shown = useRef(blocks);
+  useEffect(() => {
+    if (shown.current === blocks) return;
+    shown.current = blocks;
+    editor.replaceBlocks(editor.document, blocks as never);
+  }, [editor, blocks]);
   return <BlockNoteView editor={editor} editable={false} sideMenu={false} slashMenu={false} formattingToolbar={false} />;
 }
 
@@ -53,10 +73,11 @@ export function ReadOnlySlideBlocks({ blocks, mode }: { blocks: NoteBlock[]; mod
       continue;
     }
     flush();
-    const { label, icon } = tileLabel(b);
+    const { label, title, icon } = tileLabel(b);
     parts.push(
       <div key={b.id} data-id={b.id} className="oxd-tile bn-block-outer">
         {icon}
+        {title ? <strong>{title}</strong> : null}
         <span>{label}</span>
       </div>,
     );
