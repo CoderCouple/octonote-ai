@@ -7,6 +7,10 @@ import {
   addElements,
   addSlide,
   alignElements,
+  applyLayout,
+  changeAspect,
+  fitInside,
+  outsideElements,
   animateParagraphs,
   copyForClipboard,
   distributeElements,
@@ -42,7 +46,7 @@ import {
   type SlideElement,
   type SlideTemplate,
 } from "@octonote/slides";
-import { Code2, FileDown, MoreHorizontal, NotebookText, Play, Presentation, Redo2, Undo2 } from "lucide-react";
+import { Code2, FileDown, MoreHorizontal, NotebookText, Play, Presentation, Redo2, TriangleAlert, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EditableTitle } from "@/components/editable-title";
@@ -96,12 +100,14 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
   const [index, setIndex] = useState(0);
   const [selection, setSelection] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
-  const [tab, setTab] = useState<InspectorTab>("arrange");
+  // With nothing selected the panel shows the slide's own settings (layout, background, theme…).
+  const [tab, setTab] = useState<InspectorTab>("slide");
   const [previewStep, setPreviewStep] = useState<number | undefined>();
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [presenting, setPresenting] = useState<number | null>(null);
   const slide = deck.slides[Math.min(index, deck.slides.length - 1)]!;
   const renderers = useSlideRenderers(deck);
+  const outside = useMemo(() => outsideElements(slide, deck.aspect), [slide, deck.aspect]);
   const picked = useMemo(() => slide.elements.filter((e) => selection.includes(e.id)), [slide, selection]);
 
   // Moving to another slide (or undoing past an object) drops what no longer exists.
@@ -208,7 +214,9 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
     selectElement: (id) => setSelection([id]),
     preview: () => playPreview(),
     patchSlide: (patch) => changeSlide((s) => ({ ...s, ...patch }), "slide-settings"),
-    patchDeck: (patch) => history.change((d) => ({ ...d, ...patch })),
+    applyLayout: (layout) => changeSlide((s) => applyLayout(s, layout, deck.aspect)),
+    // A new slide shape refits every object, so nothing ends up past the edge.
+    patchDeck: ({ aspect, ...patch }) => history.change((d) => changeAspect({ ...d, ...patch }, aspect ?? d.aspect)),
   };
 
   // ---- animation preview: the slide's clicks, played in place ----
@@ -474,6 +482,7 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
                 setIndex(i);
                 setSelection([]);
                 setEditing(null);
+                setTab("slide");
               }}
               onAdd={(template: SlideTemplate) => {
                 const r = addSlide(deck, index, template);
@@ -495,6 +504,20 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
             />
             <main className="bg-muted/30 flex min-w-0 flex-1 flex-col">
               {editable ? <InsertBar aspect={deck.aspect} deckId={initial.id} workspaceId={initial.workspaceId} onInsert={insert} /> : null}
+              {editable && outside.length ? (
+                <div role="status" className="flex items-center justify-center gap-3 border-b bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  <TriangleAlert className="size-3.5 shrink-0" />
+                  <span>
+                    {outside.length === 1 ? "1 object reaches" : `${outside.length} objects reach`} past the edge of the slide, so part of it won&apos;t show.
+                  </span>
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => changeSlide((s) => fitInside(s, deck.aspect))}>
+                    Bring inside
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setSelection(outside)}>
+                    Select
+                  </Button>
+                </div>
+              ) : null}
               <div className="flex min-h-0 flex-1 items-center justify-center p-6">
                 {editable ? (
                   <EditorStage
@@ -504,6 +527,8 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
                     onSelect={(ids) => {
                       setSelection(ids);
                       if (ids.length && tab === "slide") setTab("arrange");
+                      // Clicking off every object brings back the slide's settings (Animate keeps the timeline).
+                      if (!ids.length && (tab === "arrange" || tab === "style")) setTab("slide");
                     }}
                     editing={editing}
                     onEditing={setEditing}

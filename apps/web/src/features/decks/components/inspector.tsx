@@ -9,6 +9,7 @@ import {
   DECK_THEMES,
   SHAPES,
   SLIDE_SIZE,
+  SLIDE_TEMPLATES,
   SLIDE_TRANSITIONS,
   slideTimeline,
   type AlignEdge,
@@ -19,6 +20,7 @@ import {
   type LayerMove,
   type SlideAnimation,
   type SlideElement,
+  type SlideTemplate,
   type SlideTransition,
 } from "@octonote/slides";
 import {
@@ -54,7 +56,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { INTERACTIVE_LABELS } from "@/features/notes/blocks/interactive-block";
 import { cn } from "@/lib/utils";
-import { ANIMATION_TYPE_LABEL, EFFECT_LABEL, SHAPE_LABEL, THEME_LABEL, TRANSITION_LABEL, TRIGGER_LABEL } from "../lib/labels";
+import { ANIMATION_TYPE_LABEL, EFFECT_LABEL, SHAPE_LABEL, TEMPLATE_LABEL, THEME_LABEL, TRANSITION_LABEL, TRIGGER_LABEL } from "../lib/labels";
 
 export type InspectorTab = "arrange" | "style" | "animate" | "slide";
 
@@ -75,6 +77,8 @@ export interface InspectorActions {
   selectElement: (id: string) => void;
   preview: () => void;
   patchSlide: (patch: Partial<Omit<DeckSlide, "id">>) => void;
+  /** Rearranges the slide's objects into a layout; nothing is removed. */
+  applyLayout: (layout: SlideTemplate) => void;
   patchDeck: (patch: Partial<Pick<DeckDocument, "theme" | "aspect" | "transition">>) => void;
 }
 
@@ -441,9 +445,78 @@ function AnimatePanel({ slide, picked, act }: { slide: DeckSlide; picked: SlideE
   );
 }
 
+/** Each layout drawn small: bars are titles, lines text, boxes blocks (percent of the slide). */
+const LAYOUT_SKETCH: Record<SlideTemplate, { x: number; y: number; w: number; h: number; kind: "title" | "line" | "block" }[]> = {
+  title: [
+    { x: 15, y: 36, w: 70, h: 12, kind: "title" },
+    { x: 25, y: 56, w: 50, h: 5, kind: "line" },
+  ],
+  section: [{ x: 12, y: 44, w: 60, h: 12, kind: "title" }],
+  content: [
+    { x: 8, y: 10, w: 60, h: 10, kind: "title" },
+    { x: 8, y: 32, w: 84, h: 5, kind: "line" },
+    { x: 8, y: 44, w: 74, h: 5, kind: "line" },
+    { x: 8, y: 56, w: 80, h: 5, kind: "line" },
+  ],
+  split: [
+    { x: 8, y: 10, w: 60, h: 10, kind: "title" },
+    { x: 8, y: 32, w: 38, h: 5, kind: "line" },
+    { x: 8, y: 44, w: 32, h: 5, kind: "line" },
+    { x: 54, y: 30, w: 38, h: 58, kind: "block" },
+  ],
+  media: [
+    { x: 8, y: 10, w: 60, h: 10, kind: "title" },
+    { x: 8, y: 30, w: 84, h: 58, kind: "block" },
+  ],
+  blank: [],
+};
+
+/** The layouts as small pictures: picking one rearranges this slide's objects into it. */
+function LayoutPicker({ slide, aspect, onPick }: { slide: DeckSlide; aspect: DeckDocument["aspect"]; onPick: (layout: SlideTemplate) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
+        {SLIDE_TEMPLATES.map((layout) => (
+          <Tooltip key={layout}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Layout: ${TEMPLATE_LABEL[layout]}`}
+                aria-pressed={slide.layout === layout}
+                onClick={() => onPick(layout)}
+                className={cn(
+                  "relative w-full overflow-hidden rounded border bg-background transition-colors hover:border-primary/60",
+                  aspect === "4:3" ? "aspect-[4/3]" : "aspect-video",
+                  layout === "section" && "bg-muted",
+                  slide.layout === layout && "border-primary ring-primary ring-1",
+                )}
+              >
+                {LAYOUT_SKETCH[layout].map((r, i) => (
+                  <span
+                    key={i}
+                    className={cn("absolute rounded-[1px]", r.kind === "title" ? "bg-foreground/70" : r.kind === "line" ? "bg-foreground/25" : "border-foreground/30 bg-foreground/10 border border-dashed")}
+                    style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }}
+                  />
+                ))}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{TEMPLATE_LABEL[layout]}</TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-2xs">
+        {slide.layout ? `${TEMPLATE_LABEL[slide.layout]}. ` : null}Picking a layout moves this slide&apos;s objects into it; nothing is removed, and ⌘Z puts them back.
+      </p>
+    </div>
+  );
+}
+
 function SlidePanel({ deck, slide, act }: { deck: DeckDocument; slide: DeckSlide; act: InspectorActions }) {
   return (
     <div className="flex flex-col gap-5">
+      <Section title="Layout">
+        <LayoutPicker slide={slide} aspect={deck.aspect} onPick={act.applyLayout} />
+      </Section>
       <Section title="This slide">
         <ColorField label="Background" value={slide.background} onChange={(background) => act.patchSlide({ background })} />
         <label className="flex flex-col gap-1">

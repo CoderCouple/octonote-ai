@@ -34,15 +34,17 @@ const BASE = 19;
 
 /** Rough height of a text block at the slide's base size (the box still grows or shrinks to fit). */
 function textHeight(block: NoteBlock, width: number): number {
-  if (block.type === "heading") return ({ 1: 72, 2: 52, 3: 38 } as Record<number, number>)[Number(block.props?.level) || 2] ?? 52;
-  if (block.type === "mathBlock") return 70;
+  if (block.type === "heading") return ({ 1: 80, 2: 60, 3: 48 } as Record<number, number>)[Number(block.props?.level) || 2] ?? 60;
+  // Display maths (KaTeX) sits in generous margins, with sums and fractions taller than a line.
+  if (block.type === "mathBlock") return 110;
   if (block.type === "codeBlock") return 24 + blockText(block).split("\n").length * 22;
   const chars = Math.max(1, blockText(block).length);
   const perLine = Math.max(10, width / (BASE * 0.5));
   return Math.ceil(chars / perLine) * BASE * 1.4 + 8;
 }
 
-const stackHeight = (blocks: NoteBlock[], width: number) => blocks.reduce((h, b) => h + textHeight(b, width), 0) + Math.max(0, blocks.length - 1) * 8;
+/** About how tall these blocks are as text at the slide's base size, in slide units. */
+export const stackHeight = (blocks: NoteBlock[], width: number) => blocks.reduce((h, b) => h + textHeight(b, width), 0) + Math.max(0, blocks.length - 1) * 8;
 
 /**
  * A region's blocks as objects stacked top to bottom: runs of text become
@@ -139,6 +141,7 @@ export function upgradeSlide(slide: LegacySlide, aspect: DeckAspect): DeckSlide 
     ...(background ? { background } : {}),
     ...(slide.transition ? { transition: slide.transition } : {}),
     ...(slide.hidden ? { hidden: true } : {}),
+    ...(slide.layout === "canvas" ? {} : { layout: slide.layout }),
   };
 }
 

@@ -5,7 +5,7 @@ export const TEMPLATE_LABEL: Record<SlideTemplate, string> = {
   title: "Title",
   section: "Section",
   content: "Title and text",
-  split: "Text and block",
+  split: "Two columns",
   media: "Title and block",
   blank: "Blank",
 };

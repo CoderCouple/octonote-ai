@@ -139,8 +139,14 @@ export interface SlideAnimation {
   delay: number;
 }
 
+/** Slide layouts: where a new slide's boxes go, and how a slide's objects are rearranged when you pick one. */
+export const SLIDE_TEMPLATES = ["title", "section", "content", "split", "media", "blank"] as const;
+export type SlideTemplate = (typeof SLIDE_TEMPLATES)[number];
+
 export interface DeckSlide {
   id: string;
+  /** The layout last applied (objects can be moved freely after). */
+  layout?: SlideTemplate;
   /** Back to front: later objects draw on top. */
   elements: SlideElement[];
   animations: SlideAnimation[];
@@ -311,6 +317,7 @@ export function cleanSlide(v: Record<string, unknown>, seenSlides: Set<string>):
   if (typeof v.background === "string" && v.background.length <= 64 && !/[;{}<>]/.test(v.background)) slide.background = v.background;
   if (SLIDE_TRANSITIONS.includes(v.transition as SlideTransition)) slide.transition = v.transition as SlideTransition;
   if (v.hidden === true) slide.hidden = true;
+  if (SLIDE_TEMPLATES.includes(v.layout as SlideTemplate)) slide.layout = v.layout as SlideTemplate;
   return slide;
 }
 

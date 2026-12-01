@@ -109,6 +109,7 @@ export {
   withGroups,
 } from "./ops.js";
 export type { AlignEdge, LayerMove, SlideTemplate } from "./ops.js";
+export { applyLayout, changeAspect, fitInside, outsideElements } from "./layout.js";
 
 // Notes, projects, notebooks and slide markdown → decks.
 export { deckFromNote, deckFromNotebook, deckFromProject, deckFromSlides, DEFAULT_CONVERT, splitSlideMarkdown } from "./convert.js";

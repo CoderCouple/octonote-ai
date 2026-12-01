@@ -18,6 +18,7 @@ import {
   type DeckSlide,
   type SlideAnimation,
   type SlideElement,
+  type SlideTemplate,
 } from "./model.js";
 import { upgradeSlide } from "./upgrade.js";
 
@@ -26,8 +27,7 @@ const withSlides = (deck: DeckDocument, slides: DeckSlide[]): DeckDocument => ({
 // ---- slides ----------------------------------------------------------------
 
 /** Starting arrangements for a new slide (placeholder text to type over). */
-export const SLIDE_TEMPLATES = ["title", "section", "content", "split", "media", "blank"] as const;
-export type SlideTemplate = (typeof SLIDE_TEMPLATES)[number];
+export { SLIDE_TEMPLATES, type SlideTemplate } from "./model.js";
 
 export function slideFromTemplate(template: SlideTemplate, aspect: DeckAspect): DeckSlide {
   const fill: Record<SlideTemplate, () => Parameters<typeof newLegacySlide>[1]> = {
@@ -40,7 +40,7 @@ export function slideFromTemplate(template: SlideTemplate, aspect: DeckAspect): 
   };
   const layout: SlideLayout = template === "media" ? "content" : template;
   const slide = upgradeSlide(newLegacySlide(layout, fill[template]()), aspect);
-  return { ...slide, id: slideId() };
+  return { ...slide, id: slideId(), layout: template };
 }
 
 /** A new slide after `index` (or at the end). Returns the deck and the new slide's index. */
