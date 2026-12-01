@@ -1,6 +1,6 @@
 export { CountUp, DrawPath, FadeIn, Highlight, ScaleIn, SlideIn, Stagger, Typewriter, cx, useCountUp, useInView, useReducedMotion } from "./primitives.js";
-export { ScenePlayer } from "./player.js";
-export type { ScenePlayerProps, Theme } from "./player.js";
+export { SceneExportProvider, ScenePlayer } from "./player.js";
+export type { SceneExportSettings, ScenePlayerProps, Theme } from "./player.js";
 export { outlineToolDefinition, SCENE_GUIDE, sceneOutlineSchema, sceneRequest, sceneToolDefinition } from "./ai.js";
 export type { SceneOutline } from "./ai.js";
 export { actionSchema, COLORS, elementSchema, LIMITS, parseScene, placement, SCHEMA_VERSION, sceneSchema, stepSchema, validateScene } from "./schema.js";

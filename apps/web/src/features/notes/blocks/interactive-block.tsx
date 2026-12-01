@@ -1,5 +1,8 @@
 "use client";
 
+import { SceneExportProvider } from "@octonote/motion";
+import { exportWatermark } from "@/components/made-with-badge";
+
 /**
  * `interactive` block: an explorable widget, an infographic, flashcards, practice questions, a
  * quiz, a mind map, matching, an animated scene or a sandboxed custom app,
@@ -330,12 +333,12 @@ function InteractiveView({
 
         <div className="p-3">
           {result.ok ? (
-            <InteractiveProvider
+            <InteractiveProvider exportOverlay={exportWatermark}
               components={defaultComponents}
               theme={theme}
               store={store}
               renderText={renderRichText}
-            >
+            ><SceneExportProvider overlay={exportWatermark}>
               <WidgetsProvider
                 theme={theme}
                 store={widgetStore}
@@ -359,7 +362,7 @@ function InteractiveView({
                   />
                 )}
               </WidgetsProvider>
-            </InteractiveProvider>
+            </SceneExportProvider></InteractiveProvider>
           ) : !editable ? (
             <p className="text-muted-foreground text-sm">
               This {label.toLowerCase()} couldn't be shown.

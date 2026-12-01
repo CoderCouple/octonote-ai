@@ -12,6 +12,7 @@ import {
 } from "@octonote/octodraw";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { exportWatermark } from "@/components/made-with-badge";
 import type { SaveState } from "@/components/save-indicator";
 import { uploadNoteImage } from "@/features/notes/lib/upload-image";
 import {
@@ -338,6 +339,7 @@ export function OctoCanvas({
         ref={handle}
         doc={doc}
         onChange={onChange}
+        exportOverlay={exportWatermark}
         onUndo={readOnly ? undefined : undo}
         onRedo={readOnly ? undefined : redo}
         selection={selection}

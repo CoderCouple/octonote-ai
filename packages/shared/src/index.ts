@@ -636,6 +636,7 @@ export const StudentDomainUpdateSchema = z
 export type StudentDomainUpdate = z.infer<typeof StudentDomainUpdateSchema>;
 export * from "./brand-marks";
 export * from "./octopus";
+export * from "./watermark";
 
 
 // --- Follow-ups CRM (admin) ------------------------------------------------------

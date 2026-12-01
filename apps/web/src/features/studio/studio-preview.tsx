@@ -1,5 +1,7 @@
 "use client";
 
+import { SceneExportProvider } from "@octonote/motion";
+
 /**
  * A studio item drawn with the same libraries and providers as the note
  * block, so what you see here is exactly what lands in a note. The spec is
@@ -15,6 +17,7 @@ import { BlockView } from "@octonote/compose/react";
 import { defaultComponents, InteractiveProvider, webStorageStore } from "@octonote/interactive";
 import { webWidgetStore, WidgetsProvider } from "@octonote/widgets";
 import { useEffect, useMemo, useState } from "react";
+import { exportWatermark } from "@/components/made-with-badge";
 import { notesCatalog, renderRichText } from "@/features/notes/blocks/interactive-block";
 
 const store = typeof window === "undefined" ? undefined : webStorageStore(window.localStorage, "octonote-studio:");
@@ -31,11 +34,11 @@ export function StudioPreview({ id, kind, spec }: { id: string; kind: string; sp
       </div>
     );
   return (
-    <InteractiveProvider components={defaultComponents} theme={theme} store={store} renderText={renderRichText}>
+    <InteractiveProvider exportOverlay={exportWatermark} components={defaultComponents} theme={theme} store={store} renderText={renderRichText}><SceneExportProvider overlay={exportWatermark}>
       <WidgetsProvider theme={theme} store={widgetStore}>
         <BlockView block={result.block} theme={theme} />
       </WidgetsProvider>
-    </InteractiveProvider>
+    </SceneExportProvider></InteractiveProvider>
   );
 }
 

@@ -37,6 +37,8 @@ export interface InteractiveContextValue {
   emit: ActivityEventHandler;
   /** Draws card text richly (maths, say). Leave out for plain text. */
   renderText?: (text: string) => ReactNode;
+  /** Applied to every SVG a person downloads (so PNG too), e.g. a watermark. */
+  exportOverlay?: (svg: string) => string;
 }
 
 const noop = () => {};
@@ -53,15 +55,17 @@ export interface InteractiveProviderProps {
   onEvent?: ActivityEventHandler;
   /** Draws card text richly, e.g. `$x^2$` as maths. The library itself only shows plain text. */
   renderText?: (text: string) => ReactNode;
+  /** Applied to every SVG a person downloads (so PNG too), e.g. a watermark. */
+  exportOverlay?: (svg: string) => string;
   children: ReactNode;
 }
 
-export function InteractiveProvider({ components = {}, registry = defaultRegistry, store, grader, theme = "system", onEvent, renderText, children }: InteractiveProviderProps) {
+export function InteractiveProvider({ components = {}, registry = defaultRegistry, store, grader, theme = "system", onEvent, renderText, exportOverlay, children }: InteractiveProviderProps) {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
   const value = useMemo<InteractiveContextValue>(
-    () => ({ registry, components, store, grader, theme, renderText, emit: (event) => onEventRef.current?.(event) }),
-    [registry, components, store, grader, theme, renderText],
+    () => ({ registry, components, store, grader, theme, renderText, exportOverlay, emit: (event) => onEventRef.current?.(event) }),
+    [registry, components, store, grader, theme, renderText, exportOverlay],
   );
   return <InteractiveContext.Provider value={value}>{children}</InteractiveContext.Provider>;
 }

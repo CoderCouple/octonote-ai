@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { signupHref } from "@/features/public/lib/signup-ref";
+import { MadeWithBadge } from "@/components/made-with-badge";
 import { OctopusMark } from "@/components/octopus-mark";
 
 export default function PublicLayout({
@@ -31,6 +32,7 @@ export default function PublicLayout({
           </Link>
         </header>
         <main className="flex-1">{children}</main>
+        <MadeWithBadge />
       </div>
     </TooltipProvider>
   );

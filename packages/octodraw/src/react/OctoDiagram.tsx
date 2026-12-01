@@ -94,6 +94,12 @@ export interface OctoDiagramProps {
   detailsPanel?: boolean;
   /** Where this diagram lives in the host (enables Copy link / Markdown / HTML embed). */
   share?: { url: string; imageUrl?: string };
+  /**
+   * Applied to every SVG the person downloads or copies (and so to PNG and
+   * PDF too), e.g. to add a watermark. Not to `exportSvg`/`exportPng`, which
+   * hosts use for their own pictures.
+   */
+  exportOverlay?: (svg: string) => string;
   /** Diagram-as-code source. */
   source: string;
   /** 'system' follows the OS setting. Defaults to 'system'. */
@@ -233,6 +239,7 @@ export function OctoDiagram({
   detailsPanel = true,
   exportMenu = true,
   share,
+  exportOverlay,
   onAskAi,
   embedded = false,
   toolbarHost,
@@ -1253,6 +1260,15 @@ export function OctoDiagram({
     [layout, theme, diagram.settings, icons, iconSet, exportTitle, exportBody],
   );
   const handle = useMemo<OctoDiagramHandle>(() => {
+    /** What leaves the app (downloads, copies): with the host's overlay. */
+    async function outward(format: 'svg'): Promise<string>;
+    async function outward(format: 'png' | 'pdf'): Promise<Blob>;
+    async function outward(format: 'svg' | 'png' | 'pdf'): Promise<string | Blob> {
+      // jsPDF can't use web fonts from CSS, so PDF renders without them.
+      const { svg, width, height } = await renderSvg({ embedFonts: format !== 'pdf' });
+      const out = exportOverlay ? exportOverlay(svg) : svg;
+      return format === 'svg' ? out : format === 'pdf' ? svgToPdf(out, width, height) : svgToPng(out, width, height, 2);
+    }
     const api: OctoDiagramHandle = {
       exportSvg: async (options) => (await renderSvg(options)).svg,
       exportPng: async ({ scale = 2 } = {}) => {
@@ -1268,16 +1284,16 @@ export function OctoDiagram({
       exportXml: () => (layout ? exportEraserXml(layout, { title: exportTitle }) : ''),
       download: async (format, filename = `${fileBase}.${format}`) => {
         const blob =
-          format === 'png' ? await api.exportPng()
-          : format === 'pdf' ? await api.exportPdf()
-          : format === 'svg' ? new Blob([await api.exportSvg()], { type: 'image/svg+xml' })
+          format === 'png' ? await outward('png')
+          : format === 'pdf' ? await outward('pdf')
+          : format === 'svg' ? new Blob([await outward('svg')], { type: 'image/svg+xml' })
           : format === 'json' ? new Blob([api.exportJson()], { type: 'application/json' })
           : new Blob([api.exportXml()], { type: 'application/xml' });
         downloadBlob(blob, filename);
       },
       copy: async (format) => {
-        if (format === 'png') return copyBlob(await api.exportPng());
-        if (format === 'svg') return copyText(await api.exportSvg());
+        if (format === 'png') return copyBlob(await outward('png'));
+        if (format === 'svg') return copyText(await outward('svg'));
         if (format === 'json') return copyText(api.exportJson());
         if (format === 'xml') return copyText(api.exportXml());
         if (!share) throw new Error('No share URL was provided');
@@ -1286,7 +1302,7 @@ export function OctoDiagram({
       },
     };
     return api;
-  }, [renderSvg, layout, exportTitle, fileBase, share]);
+  }, [renderSvg, layout, exportTitle, fileBase, share, exportOverlay]);
   useImperativeHandle(ref, () => handle, [handle]);
 
   const [exportOpen, setExportOpen] = useState(false);

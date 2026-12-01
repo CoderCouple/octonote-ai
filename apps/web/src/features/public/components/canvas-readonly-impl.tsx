@@ -7,6 +7,7 @@ import {
   type OctoCanvasHandle,
 } from "@octonote/octodraw";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { exportWatermark } from "@/components/made-with-badge";
 import { toCanvasDocument } from "@/features/canvas/lib/document";
 import { figureApiId, figureItems, figureLabel } from "@/features/canvas/lib/figures";
 import {
@@ -149,6 +150,7 @@ export function CanvasReadOnlyImpl({
         onChange={noop}
         readOnly
         grid={false}
+        exportOverlay={exportWatermark}
         colorScheme={colorScheme}
         themes={CANVAS_THEMES}
         onPresenceChange={onPresenceChange}

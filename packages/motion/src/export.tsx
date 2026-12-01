@@ -15,6 +15,8 @@ export interface ExportOptions {
   theme?: SceneMode;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
+  /** Applied to every frame's SVG before it is drawn, e.g. to add a watermark. */
+  overlay?: (svg: string) => string;
 }
 
 export interface ExportedVideo {
@@ -31,7 +33,7 @@ export const canExportVideo = () => typeof VideoEncoder !== "undefined" && typeo
  * browser with WebCodecs. Frames are drawn off-screen from the same pure
  * renderer the player uses, so the video matches what was on screen.
  */
-export async function exportVideo(scene: Scene, { fps = 30, resolution = 1080, math, theme: mode, onProgress, signal }: ExportOptions = {}): Promise<ExportedVideo> {
+export async function exportVideo(scene: Scene, { fps = 30, resolution = 1080, math, theme: mode, onProgress, signal, overlay }: ExportOptions = {}): Promise<ExportedVideo> {
   if (!canExportVideo()) throw new Error("This browser can't export video (it needs WebCodecs)");
   const [{ renderToStaticMarkup }, mb] = await Promise.all([import("react-dom/server"), import("mediabunny")]);
 
@@ -67,7 +69,7 @@ export async function exportVideo(scene: Scene, { fps = 30, resolution = 1080, m
           {renderFrame({ scene, layout, compiled, t, theme, math, idPrefix: "x" })}
         </svg>,
       );
-      const bitmap = await svgToBitmap(markup);
+      const bitmap = await svgToBitmap(overlay ? overlay(markup) : markup);
       ctx.drawImage(bitmap, 0, 0, width, height);
       bitmap.close();
       await source.add(i / fps, 1 / fps);

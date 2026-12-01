@@ -130,6 +130,8 @@ export interface OctoCanvasProps {
   /** Replays the draw-in animation of a figure whenever `nonce` changes. */
   drawIn?: { id: string; nonce: number };
   /** Extra props for every figure's OctoDiagram (e.g. onLinkClick). */
+  /** Applied to every SVG the person downloads or copies (so PNG and PDF too), e.g. a watermark; figures get it too. */
+  exportOverlay?: (svg: string) => string;
   figureProps?: Partial<OctoDiagramProps>;
   colorScheme?: ColorScheme | 'system';
   themes?: Partial<Record<ColorScheme, Theme>>;
@@ -261,9 +263,11 @@ interface ContextMenuState {
 
 /** An infinite canvas of shapes, text, pen strokes, arrows, icons and diagram figures. */
 export function OctoCanvas(props: OctoCanvasProps) {
-  const { doc, onChange, onUndo, onRedo, onOpenFigure, onAskAi, drawIn, figureProps, colorScheme = 'system', icons, iconSet = 'eraser', grid = true, user = DEFAULT_USER, onUploadImage, className, style } = props;
+  const { doc, onChange, onUndo, onRedo, onOpenFigure, onAskAi, drawIn, figureProps: figurePropsIn, exportOverlay, colorScheme = 'system', icons, iconSet = 'eraser', grid = true, user = DEFAULT_USER, onUploadImage, className, style } = props;
   const scheme = useResolvedScheme(colorScheme);
   const theme = props.themes?.[scheme] ?? builtInThemes[scheme];
+  // Figures export with the canvas's overlay too.
+  const figureProps = useMemo(() => (exportOverlay ? { ...figurePropsIn, exportOverlay } : figurePropsIn), [figurePropsIn, exportOverlay]);
   const cssVars = useMemo(() => themeCssVariables(theme) as CSSProperties, [theme]);
   const ctx = useMemo<ItemContext>(() => ({ theme, icons, iconSet }), [theme, icons, iconSet]);
 
@@ -1676,7 +1680,9 @@ export function OctoCanvas(props: OctoCanvasProps) {
     setExportOpen(false);
     const ids = selection.length ? selection : undefined;
     // PDF uses jsPDF's standard fonts, so don't embed web fonts for it.
-    const { svg, width, height } = await exportSvg({ ids, embedFonts: format !== 'pdf' });
+    const exported = await exportSvg({ ids, embedFonts: format !== 'pdf' });
+    const { width, height } = exported;
+    const svg = exportOverlay ? exportOverlay(exported.svg) : exported.svg;
     if (mode === 'copy' && format === 'svg') return copyText(svg);
     const blob = format === 'svg' ? new Blob([svg], { type: 'image/svg+xml' }) : format === 'pdf' ? await svgToPdf(svg, width, height) : await svgToPng(svg, width, height, 2);
     if (mode === 'copy') return copyBlob(blob);

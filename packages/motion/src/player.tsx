@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { sceneTheme, type SceneMode } from "./engine/color.js";
 import { computeLayout } from "./engine/layout.js";
 import { hasMath, loadMath, type MathTypesetter } from "./engine/math.js";
@@ -25,6 +25,18 @@ export interface ScenePlayerProps {
   fallback?: (issues: SpecIssue[]) => ReactNode;
   /** Show the "Download video" button. Defaults to true. */
   allowDownload?: boolean;
+}
+
+/** Settings for videos downloaded from every player inside, e.g. a watermark drawn on each frame. */
+export interface SceneExportSettings {
+  overlay?: (svg: string) => string;
+}
+const SceneExportContext = createContext<SceneExportSettings>({});
+
+/** Gives every ScenePlayer inside these download settings. */
+export function SceneExportProvider({ overlay, children }: SceneExportSettings & { children: ReactNode }) {
+  const value = useMemo(() => ({ overlay }), [overlay]);
+  return <SceneExportContext.Provider value={value}>{children}</SceneExportContext.Provider>;
 }
 
 /** Validates a scene and plays it, or shows a safe message. */
@@ -163,12 +175,13 @@ function Player({ scene, mode, autoPlay = false, loop = false, math: mathOption 
   };
 
   /** Renders the scene off-screen, frame by frame, and downloads it as MP4 (or WebM where H.264 can't be encoded). */
+  const exportSettings = useContext(SceneExportContext);
   const download = async () => {
     if (recording) return;
     setPlaying(false);
     setRecording({ progress: 0 });
     try {
-      const { blob, extension } = await exportVideo(scene, { math, theme: mode, onProgress: (progress) => setRecording({ progress }) });
+      const { blob, extension } = await exportVideo(scene, { math, theme: mode, overlay: exportSettings.overlay, onProgress: (progress) => setRecording({ progress }) });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = `${(scene.title ?? scene.id).replace(/[^\w-]+/g, "-").toLowerCase()}.${extension}`;

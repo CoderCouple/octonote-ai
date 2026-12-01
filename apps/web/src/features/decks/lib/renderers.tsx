@@ -7,6 +7,7 @@ import { SlideCanvas } from "../components/slide-canvas";
 
 /** Themes with a dark slide: their canvases draw in dark mode too. */
 const DARK_THEMES = new Set<DeckDocument["theme"]>(["ink", "chalk", "ocean", "contrast"]);
+export const isDarkTheme = (theme: DeckDocument["theme"]) => DARK_THEMES.has(theme);
 
 /**
  * How Octonote draws a slide's contents for @octonote/slides: note blocks with

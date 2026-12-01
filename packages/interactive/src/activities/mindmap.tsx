@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { LIMITS, type MindmapNode } from "../core/index.js";
-import { useControllableState } from "../react/index.js";
+import { useControllableState, useInteractive } from "../react/index.js";
 import { downloadPng, downloadSvg, mindmapSvg, readColors, BRANCH_COUNT } from "./mindmap-export.js";
 import { collapseAll, defaultCollapsed, edgeEnds, edgePath, layoutMindmap, type Direction, type PlacedNode } from "./mindmap-layout.js";
 import { ActivityFrame, cx, hasModifier, isTyping, LiveRegion, useActivity, type ActivityProps } from "./ui.js";
@@ -186,6 +186,7 @@ export function Mindmap(props: MindmapProps) {
   const { state, layout } = map;
   const draggable = props.draggable ?? true;
   const shell = useRef<HTMLDivElement>(null);
+  const { exportOverlay } = useInteractive();
   const viewport = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
@@ -388,7 +389,9 @@ export function Mindmap(props: MindmapProps) {
     setExportError(null);
     if (!shell.current || !layout.nodes.length) return;
     // The real labels, also for topics hidden by Test yourself.
-    const { svg, width, height } = mindmapSvg(layout.nodes, positions, readColors(shell.current), title);
+    const made = mindmapSvg(layout.nodes, positions, readColors(shell.current), title);
+    const { width, height } = made;
+    const svg = exportOverlay ? exportOverlay(made.svg) : made.svg;
     try {
       if (format === "svg") downloadSvg(svg, title);
       else await downloadPng(svg, width, height, title);

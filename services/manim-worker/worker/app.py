@@ -29,6 +29,10 @@ CONCURRENCY = int(os.environ.get("RENDER_CONCURRENCY", "2"))
 LIB_DIR = Path(__file__).parent
 
 SIZES = {"landscape": "1920,1080", "portrait": "1080,1920"}
+# The "Octonote AI" badge, drawn for a 1080 px short side (packages/shared watermark.ts),
+# burnt into the bottom-right of every finished video, 20 px in from the edges.
+WATERMARK = Path(__file__).parent / "assets" / "watermark.png"
+WATERMARK_INSET = 20
 
 app = FastAPI(title="octonote manim worker")
 slots = asyncio.Semaphore(CONCURRENCY)
@@ -145,9 +149,14 @@ def concat_sync(req: ConcatRequest) -> dict:
             listing.append(f"file '{part.name}'")
         (work / "list.txt").write_text("\n".join(listing))
         out = work / "video.mp4"
-        # Re-encode so parts with slightly different settings still join cleanly.
+        # Re-encode so parts with slightly different settings still join cleanly (and the badge goes on).
+        badge = (
+            ["-i", str(WATERMARK), "-filter_complex", f"[0:v][1:v]overlay=x=main_w-overlay_w-{WATERMARK_INSET}:y=main_h-overlay_h-{WATERMARK_INSET}"]
+            if WATERMARK.exists()
+            else []
+        )
         run = subprocess.run(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c:v", "libx264", "-preset", "veryfast",
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", *badge, "-c:v", "libx264", "-preset", "veryfast",
              "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", "video.mp4"],
             cwd=work, capture_output=True, text=True, timeout=600,
         )

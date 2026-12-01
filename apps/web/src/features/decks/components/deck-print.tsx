@@ -5,8 +5,9 @@ import "../slides.css";
 import { SlideStage, SlideView, toDeckDocument, visibleDeckSlides } from "@octonote/slides";
 import { FileDown, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { MadeWithBadge } from "@/components/made-with-badge";
 import { CanvasReferenceContext, type CanvasReferenceResolver } from "@/features/notes/blocks/canvas-reference-context";
-import { useSlideRenderers } from "../lib/renderers";
+import { useSlideRenderers, isDarkTheme } from "../lib/renderers";
 
 /** How long blocks get to draw (maths, mermaid, charts, canvases) before the print dialog opens. */
 const SETTLE_MS = 2500;
@@ -61,7 +62,9 @@ export function DeckPrint({ title, document, notes = false, resolver }: { title:
           <section key={slide.id} className="oxd-print-page flex flex-col gap-3 p-4">
             <SlideStage aspect={deck.aspect}>
               {/* Fully built: every click's block showing. */}
-              <SlideView deck={deck} slide={slide} {...renderers} />
+              <SlideView deck={deck} slide={slide} {...renderers}>
+                <MadeWithBadge position="absolute" compact={false} tone={isDarkTheme(deck.theme) ? "dark" : "light"} />
+              </SlideView>
             </SlideStage>
             {notes && slide.notes.trim() ? <div className="text-sm leading-relaxed whitespace-pre-wrap">{slide.notes}</div> : null}
           </section>

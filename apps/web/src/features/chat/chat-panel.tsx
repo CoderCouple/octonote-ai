@@ -1,5 +1,7 @@
 "use client";
 
+import { SceneExportProvider } from "@octonote/motion";
+
 import "@octonote/widgets/styles.css";
 import "@octonote/interactive/styles.css";
 import "@octonote/motion/styles.css";
@@ -33,6 +35,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { exportWatermark } from "@/components/made-with-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -348,7 +351,7 @@ export function ChatPanelBody() {
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
         {messages.length === 0 ? <Welcome here={here} /> : null}
-        <InteractiveProvider components={defaultComponents} theme={theme}>
+        <InteractiveProvider exportOverlay={exportWatermark} components={defaultComponents} theme={theme}><SceneExportProvider overlay={exportWatermark}>
           <WidgetsProvider theme={theme}>
             <div className="flex flex-col gap-4">
               {messages.map((m, i) =>
@@ -366,7 +369,7 @@ export function ChatPanelBody() {
               )}
             </div>
           </WidgetsProvider>
-        </InteractiveProvider>
+        </SceneExportProvider></InteractiveProvider>
         {error ? (
           <p role="alert" className="text-destructive mt-3 text-sm">
             {error}

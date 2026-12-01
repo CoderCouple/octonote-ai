@@ -30,6 +30,7 @@ export function DeckPlayer({
   fit = "width",
   className,
   actions,
+  overlay,
   position,
   onPositionChange,
 }: {
@@ -41,6 +42,8 @@ export function DeckPlayer({
   className?: string;
   /** Extra buttons in the control row (PDF, open in Octonote). */
   actions?: ReactNode;
+  /** Drawn over the slide, e.g. the "Octonote AI" badge. */
+  overlay?: ReactNode;
   /** Controlled position (with onPositionChange), for a page that also lists the slides. */
   position?: DeckPosition;
   onPositionChange?: (at: DeckPosition) => void;
@@ -83,7 +86,9 @@ export function DeckPlayer({
       {slide ? (
         <section aria-label={`Slide ${at.slide + 1} of ${slides.length}`} aria-roledescription="slide" className={fit === "contain" ? "min-h-0 flex-1" : undefined}>
           <SlideStage aspect={deck.aspect} fit={fit} className={fit === "width" ? "overflow-hidden rounded-xl border shadow-sm" : undefined}>
-            <SlideView deck={deck} slide={slide} step={at.step} {...renderers} />
+            <SlideView deck={deck} slide={slide} step={at.step} {...renderers}>
+              {overlay}
+            </SlideView>
           </SlideStage>
         </section>
       ) : (
