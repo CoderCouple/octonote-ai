@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PublicBadge } from "@/components/made-with-badge";
 import { NoAccess } from "@/app/(focus)/_components/no-access";
 import type { FigureView } from "@/features/canvas/api/figures-client-api";
 import { FigurePage } from "@/features/public/components/figure-page";
@@ -25,5 +26,10 @@ export default async function FigureRoute({ params }: Props) {
   const { id } = await params;
   const res = await loadOrGate(() => load(id), `/f/${id}`);
   if (!res.ok) return <NoAccess />;
-  return <FigurePage figure={res.data} />;
+  return (
+    <>
+      <FigurePage figure={res.data} />
+      <PublicBadge show={res.data.badge ?? true} />
+    </>
+  );
 }

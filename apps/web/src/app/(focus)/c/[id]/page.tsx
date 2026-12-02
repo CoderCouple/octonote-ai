@@ -1,3 +1,4 @@
+import { WorkspaceBadgeSetting } from "@/features/billing";
 import { CanvasPane } from "@/features/canvas";
 import { getCanvasApi } from "@/features/canvas/api/canvases-api";
 import { commentAuthor, loadOrGate } from "@/lib/load-or-gate";
@@ -16,11 +17,14 @@ export default async function CanvasPage({ params }: { params: Promise<{ id: str
       ? `/nb/${canvas.notebookId}`
       : "/workspace/canvases";
   return (
-    <CanvasPane
-      canvas={canvas}
-      myRole={canvas.myRole ?? "viewer"}
-      leading={<BackLink href={back} signedIn={res.signedIn} />}
-      user={user}
-    />
+    <>
+      <CanvasPane
+        canvas={canvas}
+        myRole={canvas.myRole ?? "viewer"}
+        leading={<BackLink href={back} signedIn={res.signedIn} />}
+        user={user}
+      />
+      <WorkspaceBadgeSetting workspaceId={res.signedIn ? canvas.workspaceId : null} />
+    </>
   );
 }

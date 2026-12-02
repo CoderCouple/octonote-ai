@@ -113,6 +113,48 @@ describe("Pro", () => {
   });
 });
 
+describe("Octonote AI badge", () => {
+  async function published() {
+    const note = await h.pages.create(alice.workspaceId, { title: "Badge check" }, alice.id);
+    return (await h.settings.setPublished("page", note.id, true, alice.id)).publicSlug!;
+  }
+
+  it("is on for Free, and Free can't turn it off", async () => {
+    const slug = await published();
+    expect((await h.public.getBySlug(slug)).badge).toBe(true);
+    expect(await statusOf(h.billing.setHideBadge(alice.workspaceId, true, alice.id))).toBe(402);
+    expect(await h.billing.summary(alice.workspaceId, alice.id)).toMatchObject({ hideBadge: false, showsBadge: true });
+  });
+
+  it("Pro can hide it everywhere, and it comes back when Pro ends", async () => {
+    const slug = await published();
+    await becomePro();
+    const hidden = await h.billing.setHideBadge(alice.workspaceId, true, alice.id);
+    expect(hidden).toMatchObject({ hideBadge: true, showsBadge: false });
+    expect((await h.public.getBySlug(slug)).badge).toBe(false);
+
+    await becomePro(alice.workspaceId, "canceled");
+    expect((await h.public.getBySlug(slug)).badge).toBe(true);
+    expect(await h.billing.summary(alice.workspaceId, alice.id)).toMatchObject({ hideBadge: true, showsBadge: true });
+
+    // Back on Pro, the saved choice applies again.
+    await becomePro();
+    expect((await h.public.getBySlug(slug)).badge).toBe(false);
+  });
+
+  it("can't be changed from outside the workspace", async () => {
+    await becomePro();
+    expect([403, 404]).toContain(await statusOf(h.billing.setHideBadge(alice.workspaceId, true, bob.id)));
+  });
+
+  it("can be hidden by anyone while payments aren't set up", async () => {
+    const off = new PlanLimitsService(h.db, false);
+    await h.db.update(schema.workspaces).set({ hideBadge: true }).where(eq(schema.workspaces.id, alice.workspaceId));
+    expect(await off.showsBadge(alice.workspaceId)).toBe(false);
+    expect(await h.planLimits.showsBadge(alice.workspaceId)).toBe(true);
+  });
+});
+
 describe("Stripe checkout and webhook", () => {
   it("starts checkout for owners, tagging the subscription with the workspace", async () => {
     const { url } = await h.billing.checkout(alice.workspaceId, "year", alice.id);

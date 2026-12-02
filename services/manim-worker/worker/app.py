@@ -52,6 +52,8 @@ class RenderRequest(BaseModel):
 
 class ConcatRequest(BaseModel):
     videos: list[str] = Field(min_length=1, max_length=40)
+    # Off only for Pro workspaces that hid the "Octonote AI" badge.
+    watermark: bool = True
 
 
 def limits() -> None:
@@ -152,7 +154,7 @@ def concat_sync(req: ConcatRequest) -> dict:
         # Re-encode so parts with slightly different settings still join cleanly (and the badge goes on).
         badge = (
             ["-i", str(WATERMARK), "-filter_complex", f"[0:v][1:v]overlay=x=main_w-overlay_w-{WATERMARK_INSET}:y=main_h-overlay_h-{WATERMARK_INSET}"]
-            if WATERMARK.exists()
+            if req.watermark and WATERMARK.exists()
             else []
         )
         run = subprocess.run(

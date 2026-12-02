@@ -38,6 +38,11 @@ export function applyCodeClientApi(workspaceId: string, code: string) {
   });
 }
 
+/** Pro: hide (or show again) the "Octonote AI" badge on what the workspace publishes and exports. */
+export function setHideBadgeClientApi(workspaceId: string, hide: boolean) {
+  return clientApi.post<BillingSummary>(`${base(workspaceId)}/badge`, { hide });
+}
+
 export function listInvoicesClientApi(workspaceId: string) {
   return clientApi.get<BillingInvoice[]>(`${base(workspaceId)}/invoices`);
 }

@@ -68,6 +68,10 @@ export interface BillingSummary {
   } | null;
   /** Pro list price per interval, in cents (before any discount). */
   prices: { month: number; year: number };
+  /** The "Hide the Octonote AI badge" setting as saved (it only takes effect on Pro). */
+  hideBadge: boolean;
+  /** Whether published pages, embeds, exports and videos from this workspace carry the badge now. */
+  showsBadge: boolean;
 }
 
 // --- Promo codes -------------------------------------------------------------

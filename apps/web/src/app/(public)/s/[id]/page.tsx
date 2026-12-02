@@ -1,5 +1,6 @@
 import type { StudioItem } from "@octonote/shared";
 import type { Metadata } from "next";
+import { PublicBadge } from "@/components/made-with-badge";
 import { NoAccess } from "@/app/(focus)/_components/no-access";
 import { SharedStudioItem } from "@/features/studio/shared-item";
 import { serverFetch } from "@/lib/api/server-fetch";
@@ -21,5 +22,10 @@ export default async function SharedStudioRoute({ params }: Props) {
   const { id } = await params;
   const res = await loadOrGate(() => load(id), `/s/${id}`);
   if (!res.ok || res.data.status !== "succeeded" || !res.data.spec) return <NoAccess />;
-  return <SharedStudioItem item={res.data} />;
+  return (
+    <>
+      <SharedStudioItem item={res.data} />
+      <PublicBadge show={res.data.badge ?? true} />
+    </>
+  );
 }

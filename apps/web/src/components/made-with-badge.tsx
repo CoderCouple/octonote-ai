@@ -2,11 +2,37 @@
 
 import { WATERMARK_FULL_MIN, WATERMARK_TEXT, WATERMARK_URL, withWatermark } from "@octonote/shared";
 import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import { OctopusMark } from "@/components/octopus-mark";
 import { cn } from "@/lib/utils";
 
-/** Adds the "Octonote AI" badge to an exported SVG (and so to PNGs and PDFs made from it). */
-export const exportWatermark = (svg: string) => withWatermark(svg);
+/**
+ * Whether what leaves this page carries the badge. On by default; the page's
+ * content decides (a Pro workspace can hide it) through `BadgeSetting`.
+ */
+export const useBadgeSetting = create<{ show: boolean }>(() => ({ show: true }));
+
+/** Adds the "Octonote AI" badge to an exported SVG (and so to PNGs and PDFs made from it), unless hidden. */
+export const exportWatermark = (svg: string) => (useBadgeSetting.getState().show ? withWatermark(svg) : svg);
+
+/** Tells this page's exports whether to carry the badge; back to the default when it goes. */
+export function BadgeSetting({ show }: { show: boolean }) {
+  useEffect(() => {
+    useBadgeSetting.setState({ show });
+    return () => useBadgeSetting.setState({ show: true });
+  }, [show]);
+  return null;
+}
+
+/** A published page's badge, and the same choice for its downloads. */
+export function PublicBadge({ show }: { show: boolean }) {
+  return (
+    <>
+      <BadgeSetting show={show} />
+      {show ? <MadeWithBadge /> : null}
+    </>
+  );
+}
 
 const TONES = {
   // The app's own colours: light or dark with the page.

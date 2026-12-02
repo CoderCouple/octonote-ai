@@ -78,6 +78,8 @@ export interface PublicView {
   root: { kind: PublicKind; id: string; title: string; slug: string };
   resource: PublicResource;
   byline: PublicByline;
+  /** Whether the page, embeds and downloads carry the "Octonote AI" badge. */
+  badge: boolean;
 }
 
 export function publicTitle(r: PublicResource): string {

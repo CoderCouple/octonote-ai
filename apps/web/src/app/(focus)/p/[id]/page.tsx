@@ -1,3 +1,4 @@
+import { WorkspaceBadgeSetting } from "@/features/billing";
 import { getCanvasApi } from "@/features/canvas/api/canvases-api";
 import { getNoteApi } from "@/features/notes/api/notes-api";
 import { ProjectSplitView } from "@/features/projects";
@@ -28,14 +29,17 @@ export default async function ProjectPage({
   ]);
   const back = project.notebookId ? `/nb/${project.notebookId}` : "/workspace/projects";
   return (
-    <ProjectSplitView
-      project={project}
-      note={note}
-      canvas={canvas}
-      myRole={project.myRole ?? "viewer"}
-      initialView={view && VIEWS.has(view) ? (view as "notes" | "canvas" | "split") : undefined}
-      leading={<BackLink href={back} signedIn={res.signedIn} />}
-      user={user}
-    />
+    <>
+      <ProjectSplitView
+        project={project}
+        note={note}
+        canvas={canvas}
+        myRole={project.myRole ?? "viewer"}
+        initialView={view && VIEWS.has(view) ? (view as "notes" | "canvas" | "split") : undefined}
+        leading={<BackLink href={back} signedIn={res.signedIn} />}
+        user={user}
+      />
+      <WorkspaceBadgeSetting workspaceId={res.signedIn ? project.workspaceId : null} />
+    </>
   );
 }

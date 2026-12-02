@@ -26,6 +26,8 @@ export interface FigureView extends Omit<FigureSummary, "canvasId"> {
   canEdit: boolean;
   /** What to draw, when the picture is missing and this viewer can make it. */
   draw: { source: string; placements?: unknown } | null;
+  /** Whether its page and downloads carry the "Octonote AI" badge. */
+  badge?: boolean;
 }
 
 export function listCanvasFiguresClientApi(canvasId: string) {

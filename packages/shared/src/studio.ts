@@ -99,6 +99,8 @@ export interface StudioItem extends StudioItemSummary {
   durationMs: number | null;
   /** True for the person who made it; false when someone opens a shared item. */
   mine: boolean;
+  /** Whether the shared page and its downloads carry the "Octonote AI" badge (set on one item's read). */
+  badge?: boolean;
 }
 
 export interface StudioStats {

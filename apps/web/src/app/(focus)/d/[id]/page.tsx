@@ -1,3 +1,4 @@
+import { WorkspaceBadgeSetting } from "@/features/billing";
 import { DeckEditor } from "@/features/decks";
 import { getDeckApi } from "@/features/decks/api/decks-api";
 import { loadOrGate } from "@/lib/load-or-gate";
@@ -11,10 +12,13 @@ export default async function DeckPage({ params }: { params: Promise<{ id: strin
   const deck = res.data;
   const back = deck.notebookId ? `/nb/${deck.notebookId}` : "/workspace/decks";
   return (
-    <DeckEditor
-      deck={deck}
-      myRole={deck.myRole ?? "viewer"}
-      leading={<BackLink key="back" href={back} signedIn={res.signedIn} />}
-    />
+    <>
+      <DeckEditor
+        deck={deck}
+        myRole={deck.myRole ?? "viewer"}
+        leading={<BackLink key="back" href={back} signedIn={res.signedIn} />}
+      />
+      <WorkspaceBadgeSetting workspaceId={res.signedIn ? deck.workspaceId : null} />
+    </>
   );
 }

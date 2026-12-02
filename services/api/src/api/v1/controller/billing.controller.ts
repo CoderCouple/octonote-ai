@@ -28,6 +28,7 @@ const CheckoutSchema = z.object({
   code: z.string().trim().min(3).max(40).optional(),
 });
 const IntervalSchema = z.object({ interval: z.enum(["month", "year"]) });
+const BadgeSchema = z.object({ hide: z.boolean() });
 
 @Controller("workspaces/:workspaceId/billing")
 @UseGuards(SupabaseAuthGuard)
@@ -43,6 +44,16 @@ export class BillingController {
     @Req() req: AuthenticatedRequest,
   ): Promise<BillingSummary> {
     return this.billing.summary(workspaceId, req.user.id);
+  }
+
+  /** Pro: hide (or show again) the "Octonote AI" badge on what this workspace publishes and exports. */
+  @Post("badge")
+  setBadge(
+    @Param("workspaceId", IdParam) workspaceId: string,
+    @Body(new ZodValidationPipe(BadgeSchema)) body: z.infer<typeof BadgeSchema>,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<BillingSummary> {
+    return this.billing.setHideBadge(workspaceId, body.hide, req.user.id);
   }
 
   @Post("checkout")

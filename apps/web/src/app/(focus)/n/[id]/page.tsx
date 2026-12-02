@@ -1,3 +1,4 @@
+import { WorkspaceBadgeSetting } from "@/features/billing";
 import { NotesPane } from "@/features/notes";
 import { getNoteApi } from "@/features/notes/api/notes-api";
 import { loadOrGate } from "@/lib/load-or-gate";
@@ -12,10 +13,13 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
   // A project's note opens inside its project.
   const back = note.projectId ? `/p/${note.projectId}` : note.notebookId ? `/nb/${note.notebookId}` : "/workspace/notes";
   return (
-    <NotesPane
-      note={note}
-      myRole={note.myRole ?? "viewer"}
-      leading={<BackLink key="back" href={back} signedIn={res.signedIn} />}
-    />
+    <>
+      <NotesPane
+        note={note}
+        myRole={note.myRole ?? "viewer"}
+        leading={<BackLink key="back" href={back} signedIn={res.signedIn} />}
+      />
+      <WorkspaceBadgeSetting workspaceId={res.signedIn ? note.workspaceId : null} />
+    </>
   );
 }

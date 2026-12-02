@@ -10,6 +10,7 @@
 import { Injectable } from "@nestjs/common";
 import { firstImageUrl, previewFromMarkdown, readingMinutes } from "@octonote/shared";
 import { NotFound } from "../common/error/error-factory";
+import { PlanLimitsService } from "../common/plan-limits.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository } from "../db/repository/decks.repository";
 import { NotebooksRepository } from "../db/repository/notebooks.repository";
@@ -97,6 +98,8 @@ export interface PublicView {
   root: { kind: ResourceKind; id: string; title: string; slug: string };
   resource: PublicResource;
   byline: PublicByline;
+  /** Whether the page, its embeds and downloads carry the "Octonote AI" badge (off only for Pro workspaces that hid it). */
+  badge: boolean;
 }
 
 @Injectable()
@@ -109,6 +112,7 @@ export class PublicService {
     private readonly notebooksRepo: NotebooksRepository,
     private readonly usersRepo: UsersRepository,
     private readonly decksRepo: DecksRepository,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   async getBySlug(slug: string): Promise<PublicView> {
@@ -117,6 +121,7 @@ export class PublicService {
       root: rootRef(root, slug),
       resource: await this.render(root.kind, root.id),
       byline: await this.byline(root.kind, root.id, root),
+      badge: await this.planLimits.showsBadge(root.workspaceId),
     };
   }
 
@@ -131,6 +136,7 @@ export class PublicService {
       root: rootRef(root, slug),
       resource: await this.render(kind, id),
       byline: await this.byline(kind, id, root),
+      badge: await this.badgeFor(kind, id, root),
     };
   }
 
@@ -146,6 +152,12 @@ export class PublicService {
       throw NotFound("Not found.");
     }
     return root;
+  }
+
+  /** The item's own workspace decides: one linked in from elsewhere can belong to another. */
+  private async badgeFor(kind: ResourceKind, id: string, root: ShareableRow): Promise<boolean> {
+    const row = root.kind === kind && root.id === id ? root : await this.sharingRepo.findResource(kind, id);
+    return this.planLimits.showsBadge(row?.workspaceId ?? root.workspaceId);
   }
 
   private async byline(kind: ResourceKind, id: string, root: ShareableRow): Promise<PublicByline> {

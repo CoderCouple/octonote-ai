@@ -1,3 +1,4 @@
+import { PublicBadge } from "@/components/made-with-badge";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
@@ -42,6 +43,7 @@ export default async function PublishedChildPage(props: Params) {
     <>
       <JsonLd data={articleJsonLd(view, await pathOf(props))} />
       <PublicPage view={view} notebook={notebookFor(view, root)} />
+      <PublicBadge show={view.badge} />
     </>
   );
 }

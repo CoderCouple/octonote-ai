@@ -20,13 +20,14 @@ import {
 } from "@octonote/shared";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
-import { BadRequest, Conflict } from "../common/error/error-factory";
+import { BadRequest, Conflict, PlanLimit } from "../common/error/error-factory";
 import { PlanLimitsService } from "../common/plan-limits.service";
 import { ProductAnalytics, type ProductEvent } from "../common/product-analytics.service";
 import { Database, DRIZZLE } from "../db/database.module";
 import { workspaceBilling } from "../db/schemas/billing";
 import { billingEvents } from "../db/schemas/tracking";
 import { users } from "../db/schemas/users";
+import { workspaces } from "../db/schemas/workspaces";
 import { appUrl } from "./lib/resource-url";
 import { PartnersService } from "./partners.service";
 import { PromotionsService } from "./promotions.service";
@@ -61,10 +62,12 @@ export class BillingService {
 
   async summary(workspaceId: string, actorUserId: string): Promise<BillingSummary> {
     const role = await this.workspaces.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
-    const [row, { plan, source, until }, usage] = await Promise.all([
+    const [row, { plan, source, until }, usage, [ws], showsBadge] = await Promise.all([
       this.row(workspaceId),
       this.planLimits.planDetails(workspaceId),
       this.planLimits.usage(workspaceId),
+      this.db.select({ hideBadge: workspaces.hideBadge }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1),
+      this.planLimits.showsBadge(workspaceId),
     ]);
     return {
       plan,
@@ -79,7 +82,19 @@ export class BillingService {
       canManage: role === "OWNER" || role === "ADMIN",
       promo: await this.promotions.activeFor(workspaceId, row?.stripeSubscriptionId ?? null),
       prices: { month: PRO_PRICE.month * 100, year: PRO_PRICE.year * 100 },
+      hideBadge: ws?.hideBadge ?? false,
+      showsBadge,
     };
+  }
+
+  /** Pro: turn the "Octonote AI" badge off (or back on) for everything this workspace publishes or exports. */
+  async setHideBadge(workspaceId: string, hide: boolean, actorUserId: string): Promise<BillingSummary> {
+    await this.workspaces.requireRole(actorUserId, workspaceId, [...MANAGER_ROLES]);
+    if (hide && !(await this.planLimits.canHideBadge(workspaceId))) {
+      throw PlanLimit("Removing the Octonote AI badge is part of Pro.", { kind: "badge" });
+    }
+    await this.db.update(workspaces).set({ hideBadge: hide, updatedAt: new Date() }).where(eq(workspaces.id, workspaceId));
+    return this.summary(workspaceId, actorUserId);
   }
 
   /** Stripe Checkout for Pro. Returns the hosted page to send the user to. */

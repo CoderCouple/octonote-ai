@@ -1,3 +1,4 @@
+import { PublicBadge } from "@/components/made-with-badge";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
@@ -22,6 +23,7 @@ export default async function PublishedRootPage({ params }: Params) {
     <>
       <JsonLd data={articleJsonLd(view, `/pub/${slug}`)} />
       <PublicPage view={view} />
+      <PublicBadge show={view.badge} />
     </>
   );
 }

@@ -10,6 +10,7 @@
  * either is published, directly or through its project or notebook), or if the
  * figure was published by itself. Seeing a figure doesn't reveal its canvas.
  */
+import { PlanLimitsService } from "../common/plan-limits.service";
 import { Inject, Injectable } from "@nestjs/common";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -70,6 +71,8 @@ export interface FigureView extends Omit<FigureDto, "canvasId"> {
   canEdit: boolean;
   /** What to draw, when the picture is missing and this viewer can make it. */
   draw: { source: string; placements?: unknown } | null;
+  /** Whether its page and downloads carry the "Octonote AI" badge (its workspace's Pro setting). */
+  badge: boolean;
 }
 
 export interface FigureImage {
@@ -92,6 +95,7 @@ export class FiguresService {
     private readonly sharing: SharingRepository,
     private readonly changeEvents: ChangeEventsService,
     @Inject(SUPABASE_CLIENT) private readonly supabase: SupabaseClient,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   async upsert(
@@ -196,6 +200,7 @@ export class FiguresService {
       public: await this.canSee(row, null),
       canEdit,
       draw: canEdit && !row.imagePath ? await this.drawing(row) : null,
+      badge: await this.planLimits.showsBadge(row.workspaceId),
     };
   }
 

@@ -26,6 +26,8 @@ import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useBadgeSetting } from "@/components/made-with-badge";
 import {
   cancelSubscriptionClientApi,
   changeIntervalClientApi,
@@ -34,6 +36,7 @@ import {
   listInvoicesClientApi,
   openBillingPortalClientApi,
   resumeSubscriptionClientApi,
+  setHideBadgeClientApi,
   useUpgrade,
 } from "@/features/billing";
 import { cn } from "@/lib/utils";
@@ -107,6 +110,8 @@ export function BillingSection({ workspaceId }: { workspaceId: string }) {
         return;
       }
       setSummary(res);
+      // Exports on this page follow the new setting straight away.
+      useBadgeSetting.setState({ show: res.showsBadge });
       if (done) toast.success(done);
     } catch (err) {
       toast.error(errorText(err, "Something went wrong."));
@@ -117,6 +122,8 @@ export function BillingSection({ workspaceId }: { workspaceId: string }) {
 
   const s = summary;
   const paying = s?.source === "stripe";
+  // Same rule as the API: Pro, or anything while payments aren't set up.
+  const canHideBadge = Boolean(s && (s.plan === "pro" || !s.billingEnabled));
   const canAct = Boolean(s?.canManage && s.billingEnabled);
   const other = s?.interval === "year" ? "month" : "year";
   // What this workspace actually pays per interval, after its code's discount.
@@ -216,6 +223,50 @@ export function BillingSection({ workspaceId }: { workspaceId: string }) {
                 </div>
               );
             })}
+          </div>
+        </Row>
+      ) : null}
+
+      {s ? (
+        <Row
+          label="Octonote AI badge"
+          description={
+            canHideBadge
+              ? "The small “Octonote AI” mark on published pages, embeds, downloaded images and PDFs, and videos."
+              : s.hideBadge
+                ? "It's back because this workspace is on Free. Upgrade to Pro to hide it again."
+                : "The small “Octonote AI” mark on published pages, embeds, downloaded images and PDFs, and videos. Pro can remove it."
+          }
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <Switch
+              id="hide-badge"
+              checked={canHideBadge && s.hideBadge}
+              disabled={!canHideBadge || !s.canManage || busy !== null}
+              onCheckedChange={(hide) =>
+                run(
+                  "badge",
+                  () => setHideBadgeClientApi(workspaceId, hide),
+                  hide
+                    ? "Badge removed from everything this workspace publishes and exports."
+                    : "The badge is back.",
+                )
+              }
+              aria-label="Hide the Octonote AI badge"
+            />
+            <label htmlFor="hide-badge" className="text-sm">
+              Hide the badge
+            </label>
+            {!canHideBadge && s.canManage ? (
+              <Button variant="outline" size="sm" onClick={() => openUpgrade()}>
+                Upgrade to Pro
+              </Button>
+            ) : null}
+            {canHideBadge && !s.canManage ? (
+              <span className="text-muted-foreground text-xs">
+                Only the owner or an admin can change this.
+              </span>
+            ) : null}
           </div>
         </Row>
       ) : null}

@@ -180,8 +180,11 @@ export async function generateVideo({ concept, orientation = "landscape", model,
   return { title: board.title, orientation, storyboard: board, chapters, mp4: joined.mp4, poster: joined.poster, duration: joined.duration, bytes: joined.bytes, repaired, fallbacks };
 }
 
-/** A Renderer over the HTTP worker in services/manim-worker. */
-export function workerRenderer(baseUrl: string, token?: string): Renderer {
+/**
+ * A Renderer over the HTTP worker in services/manim-worker. The worker burns
+ * the "Octonote AI" badge into the joined video unless `watermark` is false.
+ */
+export function workerRenderer(baseUrl: string, token?: string, { watermark = true }: { watermark?: boolean } = {}): Renderer {
   const post = async (path: string, body: unknown) => {
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
       method: "POST",
@@ -193,6 +196,6 @@ export function workerRenderer(baseUrl: string, token?: string): Renderer {
   };
   return {
     render: (request) => post("/render", request) as Promise<RenderResult>,
-    concat: (videos) => post("/concat", { videos }) as Promise<ConcatResult>,
+    concat: (videos) => post("/concat", { videos, watermark }) as Promise<ConcatResult>,
   };
 }

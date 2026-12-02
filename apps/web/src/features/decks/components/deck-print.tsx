@@ -17,7 +17,20 @@ const SETTLE_MS = 2500;
  * dialog saves it as a PDF. With `notes`, each page also carries the slide's
  * presenter notes (the presenter's own handout; published decks have none).
  */
-export function DeckPrint({ title, document, notes = false, resolver }: { title: string; document: unknown; notes?: boolean; resolver: CanvasReferenceResolver }) {
+export function DeckPrint({
+  title,
+  document,
+  notes = false,
+  resolver,
+  badge = true,
+}: {
+  title: string;
+  document: unknown;
+  notes?: boolean;
+  resolver: CanvasReferenceResolver;
+  /** The "Octonote AI" badge on each slide; a Pro workspace can hide it. */
+  badge?: boolean;
+}) {
   const deck = useMemo(() => toDeckDocument(document), [document]);
   const slides = useMemo(() => visibleDeckSlides(deck), [deck]);
   const renderers = useSlideRenderers(deck);
@@ -63,7 +76,7 @@ export function DeckPrint({ title, document, notes = false, resolver }: { title:
             <SlideStage aspect={deck.aspect}>
               {/* Fully built: every click's block showing. */}
               <SlideView deck={deck} slide={slide} {...renderers}>
-                <MadeWithBadge position="absolute" compact={false} tone={isDarkTheme(deck.theme) ? "dark" : "light"} />
+                {badge ? <MadeWithBadge position="absolute" compact={false} tone={isDarkTheme(deck.theme) ? "dark" : "light"} /> : null}
               </SlideView>
             </SlideStage>
             {notes && slide.notes.trim() ? <div className="text-sm leading-relaxed whitespace-pre-wrap">{slide.notes}</div> : null}

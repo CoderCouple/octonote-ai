@@ -15,7 +15,7 @@ import {
 import { getMeApi } from "@/features/workspaces/api/workspaces-api";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { serverSupportToken } from "@/lib/support-session-server";
-import { UpgradeNudge } from "@/features/billing";
+import { UpgradeNudge, WorkspaceBadgeSetting } from "@/features/billing";
 import { FeedbackProvider } from "@/features/feedback";
 import { AppAnalyticsGate } from "@/lib/product-analytics/app-analytics-gate";
 import { ChatPanel, ChatProvider, ChatToggle } from "@/features/chat";
@@ -75,6 +75,7 @@ export default async function WorkspaceLayout({
         </header>
         <div className="flex-1 overflow-auto">{children}</div>
         <UpgradeNudge workspaceId={active.workspace.id} />
+        <WorkspaceBadgeSetting workspaceId={active.workspace.id} />
       </SidebarInset>
       {/* The AI chat sits beside the page, on every page (⌘J). */}
       <ChatPanel />

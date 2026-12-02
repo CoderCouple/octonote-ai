@@ -1,3 +1,4 @@
+import { PlanLimitsService } from "../common/plan-limits.service";
 import {
   STUDIO_KIND_LABEL,
   STUDIO_LIMITS,
@@ -46,6 +47,7 @@ export class StudioService {
     private readonly tools: McpToolsService,
     private readonly ai: ComposeAiService,
     private readonly items: ExtensionItemsService,
+    private readonly planLimits: PlanLimitsService,
   ) {}
 
   async list(userId: string, workspaceId: string): Promise<{ items: StudioItemSummary[]; stats: StudioStats }> {
@@ -108,7 +110,7 @@ export class StudioService {
       await this.expireStale(row.userId);
       return this.get(userId, id);
     }
-    return item(row, mine);
+    return { ...item(row, mine), badge: await this.planLimits.showsBadge(row.workspaceId) };
   }
 
   async rename(userId: string, id: string, title: string) {

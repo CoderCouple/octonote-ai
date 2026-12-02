@@ -23,7 +23,7 @@ import { projects } from "../db/schemas/projects";
 import { promoRedemptions } from "../db/schemas/promotions";
 import { proGrants } from "../db/schemas/tracking";
 import { users } from "../db/schemas/users";
-import { workspaceMembers } from "../db/schemas/workspaces";
+import { workspaceMembers, workspaces } from "../db/schemas/workspaces";
 import { PlanLimit } from "./error/error-factory";
 
 /** Stripe statuses that keep Pro on (past_due gets a grace period while Stripe retries). */
@@ -109,6 +109,26 @@ export class PlanLimitsService {
       .sort((a, b) => b.until.getTime() - a.until.getTime());
     const best = candidates[0];
     return best ? { plan: "pro", source: best.source, until: best.until } : { plan: "free", source: null, until: null };
+  }
+
+  /**
+   * Whether what leaves this workspace (published pages, embeds, exports,
+   * videos) carries the "Octonote AI" badge. Only Pro can turn it off; if Pro
+   * ends, the badge comes back without anyone touching the setting.
+   */
+  async showsBadge(workspaceId: string): Promise<boolean> {
+    const [ws] = await this.db
+      .select({ hideBadge: workspaces.hideBadge })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    if (!ws?.hideBadge) return true;
+    return !(await this.canHideBadge(workspaceId));
+  }
+
+  /** Pro can hide the badge; so can anyone while plans aren't enforced (no payments set up). */
+  async canHideBadge(workspaceId: string): Promise<boolean> {
+    return !this.enforced || (await this.planOf(workspaceId)) === "pro";
   }
 
   /**

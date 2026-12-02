@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "hide_badge" boolean DEFAULT false NOT NULL;

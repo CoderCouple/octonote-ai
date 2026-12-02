@@ -132,7 +132,9 @@ export class VideosService implements OnModuleInit {
       // The person's own key when they have one (the render itself still runs on our worker).
       const apiKey = ((await this.keys?.keyFor(row.createdByUserId)) ?? null) || process.env.ANTHROPIC_API_KEY!;
       const model = compose.anthropicModel(new Anthropic({ apiKey }), process.env.COMPOSE_MODEL?.trim() || "claude-opus-5-5");
-      const renderer = manim.workerRenderer(process.env.MANIM_WORKER_URL!, process.env.MANIM_WORKER_TOKEN);
+      const renderer = manim.workerRenderer(process.env.MANIM_WORKER_URL!, process.env.MANIM_WORKER_TOKEN, {
+        watermark: await this.planLimits.showsBadge(row.workspaceId),
+      });
       const video = await manim.generateVideo({
         concept: row.concept,
         orientation: row.orientation === "portrait" ? "portrait" : "landscape",

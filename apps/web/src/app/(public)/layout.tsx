@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { signupHref } from "@/features/public/lib/signup-ref";
-import { MadeWithBadge } from "@/components/made-with-badge";
 import { OctopusMark } from "@/components/octopus-mark";
 
 export default function PublicLayout({
@@ -31,8 +30,8 @@ export default function PublicLayout({
             Make your own →
           </Link>
         </header>
+        {/* Each page adds the "Octonote AI" badge (PublicBadge): Pro workspaces can hide it. */}
         <main className="flex-1">{children}</main>
-        <MadeWithBadge />
       </div>
     </TooltipProvider>
   );

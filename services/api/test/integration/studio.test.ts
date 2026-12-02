@@ -62,7 +62,7 @@ beforeEach(async () => {
     h.figures,
   );
   ai = new FakeAi();
-  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects));
+  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects), h.planLimits);
 });
 
 const make = (kind = "infographic" as const, text = SOURCE) =>
@@ -105,7 +105,7 @@ describe("making an item", () => {
     const saved = process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     try {
-      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects));
+      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects), h.planLimits);
       expect(await statusOf(noKey.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", source: { type: "text", text: SOURCE } }))).toBe(503);
       expect((await studio.list(alice.id, alice.workspaceId)).items).toHaveLength(0);
     } finally {
