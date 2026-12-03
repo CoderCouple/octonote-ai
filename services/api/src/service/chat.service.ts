@@ -10,6 +10,7 @@ import { CanvasesService } from "./canvases.service";
 import { ComposeAiService, interactiveBlocks } from "./compose-ai.service";
 import { FiguresService } from "./figures.service";
 import { canvasOutline, type CanvasOutline } from "./lib/canvas-outline";
+import { DIAGRAM_SYNTAX } from "./lib/diagram-syntax";
 import { kindOf, McpToolsService } from "./mcp-tools.service";
 import { PagesService } from "./pages.service";
 import { ProjectsService } from "./projects.service";
@@ -115,7 +116,9 @@ How to work:
 - To teach or explore something, you can show an interactive block in the chat with show_block: a widget (sliders, charts, simulations, draggable points), an infographic (key facts as cards, steps, stats, a comparison, a timeline or bars), flashcards, mcq (practice questions, eight kinds: single, multiple, true_false, fill_blank, numeric, order, categorize, short_answer), quiz, mindmap, matching or scene (an animated explainer). Call block_format first to get a kind's format. Show at most one or two per reply.
 - To change the person's work, use the proposal tools (create_note, update_note, create_canvas, redraw_canvas, edit_block, insert_block, rename). They don't run: the person sees a card and applies it if they want. Say in your reply what you proposed. Prefer edit_block for a single widget or quiz, update_note with mode "append" to add to a note, and keep the person's existing content.
 - You can't publish, share or delete anything; tell the person where to do it in the app if they ask.
-- Canvases are drawn from mermaid flowcharts (flowchart LR/TD) or class diagrams.`;
+- Canvases are drawn in octodraw diagram code (the language below): pass it as \`diagram\` to create_canvas or redraw_canvas. Make them polished: group related parts, put an icon on every node that has one, colour the groups, label the arrows that need it, and pick the direction that reads best. Only when the diagram language can't express it (a UML class diagram, say) pass a mermaid flowchart or class diagram as \`mermaid\` instead.
+
+${DIAGRAM_SYNTAX}`;
 
 /** The tools Claude has. Reads run straight away; proposals become cards. */
 const TOOLS = [
@@ -209,25 +212,30 @@ const TOOLS = [
   {
     name: "create_canvas",
     description:
-      "Propose a new canvas drawn from a mermaid flowchart or class diagram.",
+      "Propose a new canvas holding one diagram, written in octodraw diagram code (or, when that can't express it, mermaid).",
     input_schema: {
       type: "object",
       properties: {
         title: { type: "string" },
-        mermaid: { type: "string" },
+        diagram: { type: "string", description: "The whole diagram in octodraw diagram code. Use this." },
+        mermaid: { type: "string", description: "Only when the diagram language can't express it: a mermaid flowchart or class diagram." },
         notebook: { type: "string" },
       },
-      required: ["title", "mermaid"],
+      required: ["title"],
     },
   },
   {
     name: "redraw_canvas",
     description:
-      "Propose redrawing a canvas from a mermaid diagram (replaces what's on it).",
+      "Propose redrawing a canvas as one diagram in octodraw diagram code, or mermaid when that can't express it (replaces what's on it).",
     input_schema: {
       type: "object",
-      properties: { id: { type: "string" }, mermaid: { type: "string" } },
-      required: ["id", "mermaid"],
+      properties: {
+        id: { type: "string" },
+        diagram: { type: "string", description: "The whole diagram in octodraw diagram code. Use this." },
+        mermaid: { type: "string", description: "Only when the diagram language can't express it: a mermaid flowchart or class diagram." },
+      },
+      required: ["id"],
     },
   },
   {
@@ -842,9 +850,11 @@ export class ChatService {
         break;
       }
       case "create_canvas":
+        if (!str("diagram").trim() && !str("mermaid").trim()) return fail("Not proposed: pass the drawing as `diagram` (or `mermaid`).");
         summary = `Create canvas "${str("title")}"`;
         break;
       case "redraw_canvas": {
+        if (!str("diagram").trim() && !str("mermaid").trim()) return fail("Not proposed: pass the drawing as `diagram` (or `mermaid`).");
         const { canvas } = await this.canvases.getOne(str("id"), userId);
         summary = `Redraw canvas "${canvas.title}"`;
         break;
@@ -957,14 +967,14 @@ export class ChatService {
       case "create_canvas":
         return this.tools.createCanvas(userId, {
           title: a.title,
-          mermaid: a.mermaid,
+          ...(a.diagram ? { diagram: a.diagram } : { mermaid: a.mermaid }),
           ...(a.notebook ? { notebook: a.notebook } : {}),
           workspaceId,
         });
       case "redraw_canvas":
         return this.tools.redrawCanvas(userId, {
           id: a.id,
-          mermaid: a.mermaid,
+          ...(a.diagram ? { diagram: a.diagram } : { mermaid: a.mermaid }),
         });
       case "rename":
         await this.tools.rename(userId, { id: a.id, name: a.name });

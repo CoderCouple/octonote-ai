@@ -46,3 +46,26 @@ describe("canvases from mermaid", () => {
     expect(itemsOf(redrawn.document).filter((s) => s.type === "shape")).toHaveLength(2);
   });
 });
+
+const DIAGRAM = "title Checkout\ndirection right\nShopper [icon: user]\nBackend [icon: aws] {\n  API [icon: aws-lambda]\n}\nShopper > API: places order";
+
+describe("canvases from diagram code", () => {
+  it("creates a canvas holding one auto-sized figure, and redraws it", async () => {
+    const canvas = await h.canvasDiagrams.create(alice.workspaceId, { title: "Checkout", diagram: `\`\`\`octodraw\n${DIAGRAM}\n\`\`\`` }, alice.id);
+    const items = itemsOf(canvas.document) as unknown as { type: string; source: string; autoSize: boolean }[];
+    expect(items).toHaveLength(1);
+    // A fenced block from a model is unwrapped.
+    expect(items[0]).toMatchObject({ type: "figure", source: DIAGRAM, autoSize: true });
+
+    const redrawn = await h.canvasDiagrams.replaceWithDiagram(canvas.id, "Web > API", "Checkout v2", alice.id);
+    expect(redrawn.title).toBe("Checkout v2");
+    expect(itemsOf(redrawn.document)).toEqual([expect.objectContaining({ type: "figure", source: "Web > API" })]);
+    // Someone outside the workspace can't tell the canvas exists.
+    expect(await statusOf(h.canvasDiagrams.replaceWithDiagram(canvas.id, "A > B", undefined, bob.id))).toBe(404);
+  });
+
+  it("refuses empty diagrams before creating anything", async () => {
+    expect(await statusOf(h.canvasDiagrams.create(alice.workspaceId, { title: "Empty", diagram: "```\n```" }, alice.id))).toBe(400);
+    expect(await h.canvases.listStandalone(alice.workspaceId, alice.id)).toHaveLength(0);
+  });
+});

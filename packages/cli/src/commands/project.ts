@@ -34,7 +34,7 @@ export function registerProject(program: Command) {
   project
     .command("create")
     .description(
-      "Create a project; fill its note from markdown and draw its canvas from mermaid in one go",
+      "Create a project; fill its note from markdown and draw its canvas from diagram code (or mermaid) in one go",
     )
     .argument("<name>", "project name")
     .option("-d, --description <text>", "one-line description")
@@ -43,8 +43,12 @@ export function registerProject(program: Command) {
       'markdown file for the project\'s note ("-" for stdin)',
     )
     .option(
+      "--canvas-diagram <path>",
+      "octodraw diagram code file to draw on the project's canvas (see `canvas syntax`)",
+    )
+    .option(
       "--canvas-mermaid <path>",
-      "mermaid flowchart or class diagram file to draw on the project's canvas",
+      "fallback: mermaid flowchart or class diagram file to draw on the project's canvas",
     )
     .option(
       "--view <view>",
@@ -64,6 +68,7 @@ export function registerProject(program: Command) {
           opts: {
             description?: string;
             note?: string;
+            canvasDiagram?: string;
             canvasMermaid?: string;
             view: string;
             notebook?: string;
@@ -76,14 +81,19 @@ export function registerProject(program: Command) {
               `Unknown --view "${opts.view}".`,
               "Use notes, canvas or split.",
             );
-          if (opts.note === "-" && opts.canvasMermaid === "-")
+          if (opts.canvasDiagram && opts.canvasMermaid)
+            throw usage("Use one of --canvas-diagram or --canvas-mermaid.");
+          if ([opts.note, opts.canvasDiagram, opts.canvasMermaid].filter((f) => f === "-").length > 1)
             throw usage(
-              "Only one of --note / --canvas-mermaid can read stdin.",
+              "Only one of --note / --canvas-diagram / --canvas-mermaid can read stdin.",
             );
           // Read everything first so a bad file doesn't leave a half-made project.
           const noteMd = opts.note
             ? parseFrontMatter((await readContent({ file: opts.note })) ?? "")
                 .body
+            : null;
+          const diagram = opts.canvasDiagram
+            ? await readContent({ file: opts.canvasDiagram })
             : null;
           const mermaid = opts.canvasMermaid
             ? await readContent({ file: opts.canvasMermaid })
@@ -105,7 +115,9 @@ export function registerProject(program: Command) {
               await ctx.api.put(`/pages/${p.noteId}/markdown`, {
                 markdown: noteMd,
               });
-            if (mermaid?.trim() && p.canvasId)
+            if (diagram?.trim() && p.canvasId)
+              await ctx.api.put(`/canvases/${p.canvasId}/diagram`, { diagram });
+            else if (mermaid?.trim() && p.canvasId)
               await ctx.api.put(`/canvases/${p.canvasId}/mermaid`, { mermaid });
           } catch (err) {
             // The server only checks the note and diagram once the project

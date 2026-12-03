@@ -13,11 +13,12 @@ import { NoteCommentsService } from "../../../service/note-comments.service";
 import { PREVIEW_MIME, PREVIEW_URI, previewHtml } from "../../../mcp/preview-view";
 import { mcpResource, OAuthService } from "../../../service/oauth.service";
 import { VERSION_INFO } from "./mcp-version";
+import { DIAGRAM_SYNTAX } from "../../../service/lib/diagram-syntax";
 
 const INSTRUCTIONS = `Octonote holds the user's notes (markdown documents), canvases (diagrams), projects (one note + one canvas side by side) and notebooks (folders).
 - Write notes in markdown: headings, lists, checklists, tables, code, quotes, images by URL, $inline math$, $$display math$$ and \`\`\`mermaid blocks.
 - Notes can embed live interactive blocks: explorable widgets with sliders and charts, infographics, flashcards, practice questions, quizzes, mind maps, matching, animated explainers and sandboxed mini-apps, each as a fence named after its kind holding JSON (\`\`\`quiz, \`\`\`widget…). Call interactive_block_format for the exact format before writing one; use them when doing teaches more than reading.
-- Draw canvases from a mermaid flowchart or class diagram; they become real, editable shapes. Add \`click Node href "https://…"\` lines to make boxes link somewhere (e.g. code on GitHub).
+- Draw canvases in octodraw diagram code (pass \`diagram\`): icons, nested groups, colours and labelled arrows, laid out for you. Call diagram_format once for the syntax. Fall back to a mermaid flowchart or class diagram (\`mermaid\`) only when diagram code can't express it; mermaid becomes plain editable shapes, and \`click Node href "https://…"\` lines make its boxes link somewhere (e.g. code on GitHub).
 - Ids carry their kind: pag_ note, cnv_ canvas, prj_ project, ntb_ notebook. Notebooks can be named by exact name.
 - Always give the user the link (url, and publicUrl once published).
 - Publish, share, change link access or delete ONLY when the user explicitly asked for it.
@@ -262,6 +263,17 @@ export class McpController {
       async (args) => run(() => this.interactive.format(args.kind))(),
     );
     tool(
+      "diagram_format",
+      {
+        title: "Diagram format",
+        description:
+          "The octodraw diagram language that create_canvas, redraw_canvas and create_project draw with (as `diagram`): nodes with icons, nested groups, colours, labelled arrows, direction. Read it before drawing a canvas.",
+        inputSchema: {},
+        annotations: READ,
+      },
+      async () => run(async () => ({ syntax: DIAGRAM_SYNTAX }))(),
+    );
+    tool(
       "create_video",
       {
         title: "Make an explainer video",
@@ -321,8 +333,13 @@ export class McpController {
       {
         title: "Draw a canvas",
         description:
-          "Create a canvas drawn from a mermaid flowchart (graph/flowchart) or class diagram (classDiagram) as real, editable shapes. Other mermaid diagram types are not supported on canvases; notes can contain them as ```mermaid blocks.",
-        inputSchema: { title: z.string(), mermaid: z.string().optional(), notebook },
+          "Create a canvas. Draw it with `diagram`: octodraw diagram code (see diagram_format), which gives icons, groups and colours. Only when that can't express it, pass `mermaid` instead: a mermaid flowchart (graph/flowchart) or class diagram (classDiagram), drawn as plain editable shapes. Without either, the canvas starts empty.",
+        inputSchema: {
+          title: z.string(),
+          diagram: z.string().optional().describe("octodraw diagram code (preferred)"),
+          mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
+          notebook,
+        },
         annotations: WRITE,
         _meta: CARD,
       },
@@ -332,8 +349,14 @@ export class McpController {
       "redraw_canvas",
       {
         title: "Redraw a canvas",
-        description: "Replace a canvas's drawing with a mermaid flowchart or class diagram.",
-        inputSchema: { id, mermaid: z.string(), title: z.string().optional() },
+        description:
+          "Replace a canvas's drawing: with `diagram` (octodraw diagram code, see diagram_format) or, only when that can't express it, `mermaid` (a flowchart or class diagram).",
+        inputSchema: {
+          id,
+          diagram: z.string().optional().describe("octodraw diagram code (preferred)"),
+          mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
+          title: z.string().optional(),
+        },
         annotations: OVERWRITE,
         _meta: CARD,
       },
@@ -347,7 +370,8 @@ export class McpController {
         inputSchema: {
           title: z.string(),
           note_markdown: z.string().optional(),
-          canvas_mermaid: z.string().optional().describe("Mermaid flowchart or class diagram"),
+          canvas_diagram: z.string().optional().describe("The canvas in octodraw diagram code (preferred; see diagram_format)"),
+          canvas_mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
           view: z.enum(["notes", "canvas", "split"]).default("split").describe("What readers see first"),
           notebook,
         },
@@ -360,6 +384,7 @@ export class McpController {
             t.createProject(actor.id, {
               title: a.title,
               noteMarkdown: a.note_markdown,
+              canvasDiagram: a.canvas_diagram,
               canvasMermaid: a.canvas_mermaid,
               view: a.view,
               notebook: a.notebook,

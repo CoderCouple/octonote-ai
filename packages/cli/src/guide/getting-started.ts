@@ -35,8 +35,9 @@ ${signIn}
 COMMON COMMANDS
   octonote note create "Title" --file doc.md      note from markdown
   octonote note pull <id> -o doc.md               edit locally, then: note push doc.md
-  octonote canvas create "Flow" --from-mermaid flow.mmd   draw a diagram
-  octonote project create "Name" --note doc.md --canvas-mermaid flow.mmd
+  octonote canvas syntax                          the diagram language
+  octonote canvas create "Flow" --from-diagram flow.diagram   draw a diagram
+  octonote project create "Name" --note doc.md --canvas-diagram flow.diagram
   octonote list · search <words> · notebook list
   octonote publish <id> · share <id> --email … --role viewer|editor
 

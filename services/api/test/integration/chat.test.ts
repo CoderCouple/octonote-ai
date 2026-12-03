@@ -282,6 +282,24 @@ describe("chat", () => {
     ).toBe(409);
   });
 
+  it("draws canvases as one figure from diagram code", async () => {
+    const canvas = await h.canvases.create(alice.workspaceId, { title: "Loop" }, alice.id);
+    const diagram = "title Loop\ndirection right\n\nExample [icon: database]\nModel [icon: brain, color: blue]\nExample > Model: predict";
+    const { service } = chat([
+      { tools: [{ name: "redraw_canvas", input: { id: canvas.id, diagram } }] },
+      { text: "I proposed a diagram." },
+    ]);
+    const events = await run(service, alice.id, { workspaceId: alice.workspaceId, text: "Draw it" });
+    const proposal = (events.find((e) => e.type === "proposal") as { proposal: { id: string; summary: string } }).proposal;
+    expect(proposal.summary).toBe('Redraw canvas "Loop"');
+    const messageId = (events.find((e) => e.type === "done") as { messageId: string }).messageId;
+    expect((await service.decide(alice.id, messageId, proposal.id, "apply")).status).toBe("applied");
+    const { canvas: drawn } = await h.canvases.getOne(canvas.id, alice.id);
+    const items = (drawn.document as { items: { type: string; source?: string; autoSize?: boolean }[] }).items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ type: "figure", source: diagram, autoSize: true });
+  });
+
   it("edits one block in a note, only with a valid spec", async () => {
     const note = await tools.createNote(alice.id, {
       title: "Money",

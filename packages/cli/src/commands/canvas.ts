@@ -48,18 +48,22 @@ export function registerCanvas(program: Command) {
   const canvas = program
     .command("canvas")
     .description(
-      "Canvases: draw them from mermaid flowcharts or class diagrams, or push canvas JSON",
+      "Canvases: draw them from octodraw diagram code (or mermaid), or push canvas JSON",
     );
 
   canvas
     .command("create")
     .description(
-      "Create a canvas — drawn from a mermaid flowchart or class diagram, from canvas JSON, or empty",
+      "Create a canvas — drawn from octodraw diagram code (or a mermaid flowchart or class diagram), from canvas JSON, or empty",
     )
     .argument("[title]", "title", "Untitled canvas")
     .option(
+      "-d, --from-diagram <path>",
+      'octodraw diagram code file ("-" for stdin): icons, groups, colours (see `canvas syntax`)',
+    )
+    .option(
       "-m, --from-mermaid <path>",
-      'mermaid flowchart or class diagram file ("-" for stdin) to draw as real shapes',
+      'fallback: mermaid flowchart or class diagram file ("-" for stdin), drawn as plain shapes',
     )
     .option("-f, --file <path>", "canvas JSON (from `canvas pull`)")
     .option(
@@ -73,14 +77,18 @@ export function registerCanvas(program: Command) {
           ctx,
           title: string,
           opts: {
+            fromDiagram?: string;
             fromMermaid?: string;
             file?: string;
             notebook?: string;
             publish?: boolean;
           },
         ) => {
-          if (opts.fromMermaid && opts.file)
-            throw usage("Use either --from-mermaid or --file, not both.");
+          if ([opts.fromDiagram, opts.fromMermaid, opts.file].filter(Boolean).length > 1)
+            throw usage("Use one of --from-diagram, --from-mermaid or --file.");
+          const diagram = opts.fromDiagram
+            ? await readContent({ file: opts.fromDiagram })
+            : null;
           const mermaid = opts.fromMermaid
             ? await readContent({ file: opts.fromMermaid })
             : null;
@@ -94,6 +102,7 @@ export function registerCanvas(program: Command) {
           let row = await ctx.api.post<Canvas>(`/workspaces/${ws}/canvases`, {
             title: title.slice(0, 120),
             ...(notebookId ? { notebookId } : {}),
+            ...(diagram?.trim() ? { diagram } : {}),
             ...(mermaid?.trim() ? { mermaid } : {}),
           });
           if (document)
@@ -128,20 +137,39 @@ export function registerCanvas(program: Command) {
 
   canvas
     .command("redraw")
-    .description("Replace a canvas with a drawing of a mermaid flowchart or class diagram")
+    .description("Replace a canvas with a drawing of octodraw diagram code (or a mermaid flowchart or class diagram)")
     .argument("<canvas>", "canvas id (cnv_…) or URL")
-    .requiredOption(
+    .option(
+      "-d, --from-diagram <path>",
+      'octodraw diagram code file ("-" for stdin; see `canvas syntax`)',
+    )
+    .option(
       "-m, --from-mermaid <path>",
-      'mermaid flowchart or class diagram file ("-" for stdin)',
+      'fallback: mermaid flowchart or class diagram file ("-" for stdin)',
     )
     .action(
-      action(async (ctx, ref: string, opts: { fromMermaid: string }) => {
+      action(async (ctx, ref: string, opts: { fromDiagram?: string; fromMermaid?: string }) => {
         const { id } = parseRef(ref, "canvas");
-        const mermaid = (await readContent({ file: opts.fromMermaid })) ?? "";
-        const row = await ctx.api.put<Canvas>(`/canvases/${id}/mermaid`, {
-          mermaid,
-        });
+        if (Boolean(opts.fromDiagram) === Boolean(opts.fromMermaid))
+          throw usage("Pass one of --from-diagram or --from-mermaid.");
+        const row = opts.fromDiagram
+          ? await ctx.api.put<Canvas>(`/canvases/${id}/diagram`, {
+              diagram: (await readContent({ file: opts.fromDiagram })) ?? "",
+            })
+          : await ctx.api.put<Canvas>(`/canvases/${id}/mermaid`, {
+              mermaid: (await readContent({ file: opts.fromMermaid! })) ?? "",
+            });
         emit(item(ctx, "canvas", row), (i) => `Redrew ${describeItem(i)}`);
+      }),
+    );
+
+  canvas
+    .command("syntax")
+    .description("Print the octodraw diagram language that --from-diagram draws with")
+    .action(
+      action(async (ctx) => {
+        const { syntax } = await ctx.api.get<{ syntax: string }>("/diagram-syntax");
+        emit({ syntax }, (d) => d.syntax);
       }),
     );
 

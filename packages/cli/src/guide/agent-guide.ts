@@ -10,7 +10,7 @@ export const PROJECT_SECTION = `## Octonote (notes & canvases)
 The user keeps notes, diagrams (canvases), projects, notebooks and presentations in Octonote. Use the \`octonote\` CLI to read and write them — never ask the user to copy-paste.
 
 - Run \`octonote guide\` once per session before using it; \`octonote <command> --help\` for details.
-- Write notes as markdown files (mermaid, \`$math$\`, code and tables work); draw diagrams as mermaid flowcharts or class diagrams (\`--from-mermaid\`), which become real, editable canvases.
+- Write notes as markdown files (mermaid, \`$math$\`, code and tables work); draw diagrams in octodraw diagram code (\`--from-diagram\`, syntax: \`octonote canvas syntax\`) for polished canvases with icons, groups and colours; fall back to mermaid (\`--from-mermaid\`) only when diagram code can't express it.
 - Output is JSON when piped: read \`id\`, \`url\` and \`publicUrl\` from it, and always give the user the link.
 - Only publish, share or delete when the user asked to.
 `;
@@ -61,8 +61,25 @@ stays exactly as written. Custom is only for a bespoke game or tool no kind cove
   octonote note rename <id> "New title"
 
 ## Draw a canvas (diagram)
-Write a mermaid **flowchart** or **class diagram** and let Octonote lay it out
-as real shapes:
+Write the diagram in **octodraw diagram code** — nodes with icons, nested
+groups, colours and labelled arrows, laid out for you (the same language as
+Insert → Diagram as Code in the app). Run \`octonote canvas syntax\` once for
+the language, then:
+  octonote canvas create "Video platform" --from-diagram system.diagram [--publish]
+  octonote canvas redraw <id> --from-diagram system.diagram
+For example:
+  title Checkout
+  direction right
+  Shopper [icon: user]
+  Backend [icon: aws] {
+    API [icon: aws-lambda]
+    Orders DB [icon: aws-dynamodb]
+  }
+  Shopper > API: places order
+  API > Orders DB
+Prefer it. Only when diagram code can't express something (a UML class
+diagram, say) fall back to a mermaid **flowchart** or **class diagram**, laid
+out as plain editable shapes:
   octonote canvas create "Login flow" --from-mermaid flow.mmd [--publish]
   octonote canvas redraw <id> --from-mermaid flow.mmd
 Flowcharts: \`graph|flowchart TD|LR|BT|RL\`; nodes A[box] A(round) A([stadium])
@@ -72,8 +89,9 @@ with labels (A -->|yes| B or A -- yes --> B); chains; A & B --> C;
 Class diagrams: \`classDiagram\`; \`class A { +field / +method() }\`, \`A : +member\`,
 \`<<interface>>\`, generics A~T~, relations <|-- *-- o-- --> ..> ..|> -- with
 "1"/"*" cardinalities and \`: label\`, \`namespace N { … }\`.
-Links: \`click A href "https://…"\` makes a box open that page (canvases and
-note diagrams alike) — point code boxes at the file and line on GitHub.
+Links (mermaid): \`click A href "https://…"\` makes a box open that page (canvases and
+note diagrams alike) — point code boxes at the file and line on GitHub; in
+diagram code use \`[link: https://…]\` on a node.
 Other diagram types (sequence, state, ER, gantt…) can't be canvases — put
 them in a note as a \`\`\`mermaid block instead.
 Read one: \`octonote canvas show <id>\` gives its figures (with their source), words and connections.
@@ -83,7 +101,7 @@ text), sticky, text, line (start/end {x,y,item?}, startArrow, endArrow, dashed, 
 frame, code, image, icon, pen and figure, each with x, y, w, h.
 
 ## Project = note + canvas
-  octonote project create "Auth flow" --note auth.md --canvas-mermaid auth.mmd \\
+  octonote project create "Auth flow" --note auth.md --canvas-diagram auth.diagram \\
     [--view split|notes|canvas] [--notebook "Name"] [--publish]
   octonote project show <id>     # JSON: ids of its note and canvas (edit them as above)
 
@@ -169,7 +187,7 @@ shows its progress there; or add it yourself as \`\`\`video {"videoId":"vid_…"
 /** Claude Code skill file (.claude/skills/octonote/SKILL.md). */
 export const CLAUDE_SKILL = `---
 name: octonote
-description: Read and write the user's Octonote notes, canvases (diagrams), projects and notebooks with the octonote CLI — create notes from markdown, draw diagrams from mermaid flowcharts, publish and share them. Use when the user mentions Octonote, their notes or notebooks, or asks to document, diagram, write up or publish something there.
+description: Read and write the user's Octonote notes, canvases (diagrams), projects and notebooks with the octonote CLI — create notes from markdown, draw polished diagrams from diagram code, publish and share them. Use when the user mentions Octonote, their notes or notebooks, or asks to document, diagram, write up or publish something there.
 ---
 
 ${AGENT_GUIDE}`;

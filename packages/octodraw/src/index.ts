@@ -48,7 +48,7 @@ export { ErdSvg, layoutErd } from './erd/erd';
 export type { ErdLayout } from './erd/erd';
 export { layoutSequence, SequenceSvg } from './sequence/sequence';
 export type { SequenceLayout } from './sequence/sequence';
-export { diagramSystemPrompt } from './ai/prompt';
+export { diagramSyntax, diagramSystemPrompt } from './ai/prompt';
 export type { SystemPromptOptions } from './ai/prompt';
 export { diagramServerStatus, httpDiagramModel, type HttpModelOptions } from './ai/http';
 export { attachmentFromFile, attachmentsFromFolder, attachmentsFromGitHub, attachmentsText, parseGitHubRepo, classifyAttachment, filesFromZip, isZip, messageText, suggestDiagramType, type ContentPart, type DiagramAttachment } from './ai/attachments';

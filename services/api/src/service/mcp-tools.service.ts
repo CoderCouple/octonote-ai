@@ -449,8 +449,17 @@ export class McpToolsService {
     return ref("page", page.id, page.title);
   }
 
-  async createCanvas(userId: string, input: { title: string; mermaid?: string; notebook?: string; workspaceId?: string }) {
+  async createCanvas(userId: string, input: { title: string; mermaid?: string; diagram?: string; notebook?: string; workspaceId?: string }) {
     const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook, input.workspaceId) : undefined;
+    if (input.diagram?.trim()) {
+      const canvas = await this.diagrams.createFromDiagram(
+        await this.workspaceId(userId, input.workspaceId),
+        { title: input.title.slice(0, 120) || "Untitled canvas", ...(notebookId ? { notebookId } : {}) },
+        input.diagram,
+        userId,
+      );
+      return ref("canvas", canvas.id, canvas.title);
+    }
     const canvas = await this.diagrams.create(
       await this.workspaceId(userId, input.workspaceId),
       { title: input.title.slice(0, 120) || "Untitled canvas", ...(notebookId ? { notebookId } : {}), ...(input.mermaid ? { mermaid: input.mermaid } : {}) },
@@ -459,16 +468,23 @@ export class McpToolsService {
     return ref("canvas", canvas.id, canvas.title);
   }
 
-  async redrawCanvas(userId: string, input: { id: string; mermaid: string; title?: string }) {
+  async redrawCanvas(userId: string, input: { id: string; mermaid?: string; diagram?: string; title?: string }) {
     if (kindOf(input.id) !== "canvas") throw BadRequest(`${input.id} isn't a canvas.`);
-    const canvas = await this.diagrams.replace(input.id, input.mermaid, input.title?.slice(0, 120), userId);
+    const title = input.title?.slice(0, 120);
+    const canvas = input.diagram?.trim()
+      ? await this.diagrams.replaceWithDiagram(input.id, input.diagram, title, userId)
+      : input.mermaid?.trim()
+        ? await this.diagrams.replace(input.id, input.mermaid, title, userId)
+        : (() => {
+            throw BadRequest("Pass the drawing as `diagram` (octodraw diagram code) or `mermaid`.");
+          })();
     return ref("canvas", canvas.id, canvas.title);
   }
 
   /** A project with its note and canvas filled in — removed again if filling fails. */
   async createProject(
     userId: string,
-    input: { title: string; noteMarkdown?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; notebook?: string },
+    input: { title: string; noteMarkdown?: string; canvasDiagram?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; notebook?: string },
   ) {
     const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook) : undefined;
     const { project, noteId, canvasId } = await this.projects.create(
@@ -479,7 +495,8 @@ export class McpToolsService {
     try {
       await this.projects.update(project.id, { settings: { defaultView: VIEWS[input.view ?? "split"] } }, userId);
       if (input.noteMarkdown?.trim() && noteId) await this.noteMarkdown.replace(noteId, input.noteMarkdown, undefined, userId);
-      if (input.canvasMermaid?.trim() && canvasId) await this.diagrams.replace(canvasId, input.canvasMermaid, undefined, userId);
+      if (input.canvasDiagram?.trim() && canvasId) await this.diagrams.replaceWithDiagram(canvasId, input.canvasDiagram, undefined, userId);
+      else if (input.canvasMermaid?.trim() && canvasId) await this.diagrams.replace(canvasId, input.canvasMermaid, undefined, userId);
     } catch (err) {
       await this.projects.archive(project.id, userId).catch(() => {});
       throw err;

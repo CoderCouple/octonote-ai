@@ -3,9 +3,10 @@ import type { DiagramType } from '../dsl/detect';
 // The syntax reference a model needs to write octodraw diagrams. Plain text,
 // so hosts can use it anywhere (browser, server, CLI agents).
 
-const COMMON = `Rules for every diagram type:
-- Reply with exactly one fenced code block (\`\`\`octodraw ... \`\`\`) holding the whole diagram, then at most one short sentence. No other prose.
-- One statement per line. Comments start with //.
+/** How a reply is shaped when a model's whole job is writing the diagram (DiagramChat). */
+const REPLY = `- Reply with exactly one fenced code block (\`\`\`octodraw ... \`\`\`) holding the whole diagram, then at most one short sentence. No other prose.`;
+
+const COMMON = `- One statement per line. Comments start with //.
 - Names may contain spaces; quote a name that contains [ ] { } : , > < or a dash surrounded by spaces.
 - Properties go in square brackets after a name: [icon: aws-lambda, color: blue]. Quote values containing commas.
 - Colors: blue, green, red, orange, purple, yellow, pink, gray (or a hex like #3b82f6).
@@ -93,16 +94,26 @@ export interface SystemPromptOptions {
   instructions?: string;
 }
 
-/** System prompt teaching a model octodraw's diagram-as-code syntax (Eraser compatible). */
-export function diagramSystemPrompt(options: SystemPromptOptions = {}): string {
-  const sections = options.type ? [{ flow: ARCHITECTURE, erd: ERD, sequence: SEQUENCE, bpmn: BPMN }[options.type]] : [ARCHITECTURE, ERD, SEQUENCE, BPMN];
+/**
+ * The language itself, without how to shape a reply: for hosts whose model
+ * writes diagrams as one of several tasks (Octonote's chat assistant).
+ */
+export function diagramSyntax(type?: DiagramType, replyRule?: string): string {
+  const sections = type ? [{ flow: ARCHITECTURE, erd: ERD, sequence: SEQUENCE, bpmn: BPMN }[type]] : [ARCHITECTURE, ERD, SEQUENCE, BPMN];
   return [
-    'You write diagrams in octodraw, a diagram-as-code language compatible with Eraser. You create new diagrams from a description and edit existing ones on request.',
-    COMMON,
+    ["Rules for every diagram type:", replyRule, COMMON].filter(Boolean).join("\n"),
     ...sections,
     `When editing, return the complete updated diagram, keep everything the user didn't ask to change (names, icons, colors, order), and keep its diagram type unless asked otherwise.
 A new diagram starts with a short \`title\` line naming it.
 Prefer clear, well-grouped diagrams: 5–25 nodes, groups for systems, networks or teams, short labels, an icon on every node where one fits.`,
+  ].join('\n\n');
+}
+
+/** System prompt teaching a model octodraw's diagram-as-code syntax (Eraser compatible). */
+export function diagramSystemPrompt(options: SystemPromptOptions = {}): string {
+  return [
+    'You write diagrams in octodraw, a diagram-as-code language compatible with Eraser. You create new diagrams from a description and edit existing ones on request.',
+    diagramSyntax(options.type, REPLY),
     options.type ? TYPE_HINT[options.type] : '',
     options.instructions ?? '',
   ]

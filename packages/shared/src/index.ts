@@ -303,12 +303,24 @@ export const PageSchema = z.object({
 /** A mermaid flowchart the API lays out as a canvas (CLI / agents). */
 export const CanvasMermaidSourceSchema = z.string().min(1).max(200_000);
 
+/** octodraw diagram code (icons, groups, colours), drawn as one figure on the canvas. */
+export const CanvasDiagramSourceSchema = z.string().min(1).max(20_000);
+
 export const CanvasCreateSchema = z.object({
   title: z.string().min(1).max(120).default("Untitled canvas"),
   notebookId: NotebookIdSchema.optional(),
-  /** Optional starting diagram: a mermaid flowchart, drawn as real shapes. */
+  /** Optional starting diagram in octodraw diagram code (preferred). */
+  diagram: CanvasDiagramSourceSchema.optional(),
+  /** Optional starting diagram: a mermaid flowchart, drawn as real shapes (fallback). */
   mermaid: CanvasMermaidSourceSchema.optional(),
 });
+
+/** PUT /canvases/:id/diagram — redraw the canvas from octodraw diagram code. */
+export const CanvasDiagramSchema = z.object({
+  diagram: CanvasDiagramSourceSchema,
+  title: z.string().min(1).max(120).optional(),
+});
+export type CanvasDiagram = z.infer<typeof CanvasDiagramSchema>;
 
 /** PUT /canvases/:id/mermaid — redraw the canvas from a flowchart. */
 export const CanvasMermaidSchema = z.object({

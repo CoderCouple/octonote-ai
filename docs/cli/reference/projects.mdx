@@ -12,7 +12,7 @@ octonote project show prj_…
 
 ## project create
 
-Create a project; fill its note from markdown and draw its canvas from mermaid in one go
+Create a project; fill its note from markdown and draw its canvas from diagram code (or mermaid) in one go
 
 ```bash
 octonote project create <name> [options]
@@ -23,7 +23,8 @@ octonote project create <name> [options]
 | <code>&lt;name&gt;</code> | project name (required) |
 | <code>-d, --description &lt;text&gt;</code> | one-line description |
 | <code>--note &lt;path&gt;</code> | markdown file for the project's note ("-" for stdin) |
-| <code>--canvas-mermaid &lt;path&gt;</code> | mermaid flowchart or class diagram file to draw on the project's canvas |
+| <code>--canvas-diagram &lt;path&gt;</code> | octodraw diagram code file to draw on the project's canvas (see `canvas syntax`) |
+| <code>--canvas-mermaid &lt;path&gt;</code> | fallback: mermaid flowchart or class diagram file to draw on the project's canvas |
 | <code>--view &lt;view&gt;</code> | what readers see first: notes \| canvas \| split (default: split) |
 | <code>-n, --notebook &lt;notebook&gt;</code> | put it in a notebook (id or exact name) |
 | <code>--publish</code> | publish it to the web and print the public URL |

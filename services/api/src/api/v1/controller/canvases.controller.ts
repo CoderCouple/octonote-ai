@@ -8,8 +8,11 @@ import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
 import type { CanvasSummaryRow } from "../../../db/repository/canvases.repository";
 import { CanvasDiagramService } from "../../../service/canvas-diagram.service";
 import { CanvasesService } from "../../../service/canvases.service";
+import { DIAGRAM_SYNTAX } from "../../../service/lib/diagram-syntax";
 import {
+  CanvasDiagramSchema,
   CanvasMermaidSchema,
+  type CanvasDiagram,
   type CanvasMermaid,
   CanvasCreateSchema,
   CanvasUpdateSchema,
@@ -59,11 +62,28 @@ export class CanvasesController {
     @Body(new ZodValidationPipe(CanvasCreateSchema)) body: CanvasCreate,
     @Req() req: AuthenticatedRequest,
   ): Promise<CanvasDto> {
-    // With `mermaid` (CLI / agents) the canvas starts drawn.
-    const canvas = body.mermaid
+    // With `diagram` or `mermaid` (CLI / agents) the canvas starts drawn.
+    const canvas = body.diagram || body.mermaid
       ? await this.diagrams.create(workspaceId, body, req.user.id)
       : await this.canvases.create(workspaceId, body, req.user.id);
     return canvasToDto(canvas, "owner");
+  }
+
+  /** Redraw as one figure from octodraw diagram code (replaces the canvas content). */
+  @Put("canvases/:id/diagram")
+  @UseGuards(SupabaseAuthGuard)
+  async redrawDiagram(
+    @Param("id", IdParam) id: string,
+    @Body(new ZodValidationPipe(CanvasDiagramSchema)) body: CanvasDiagram,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<CanvasDto> {
+    return canvasToDto(await this.diagrams.replaceWithDiagram(id, body.diagram, body.title, req.user.id));
+  }
+
+  /** The octodraw diagram language, for agents writing `diagram` (no sign-in needed). */
+  @Get("diagram-syntax")
+  diagramSyntax(): { syntax: string } {
+    return { syntax: DIAGRAM_SYNTAX };
   }
 
   /** Redraw from a mermaid flowchart or class diagram (replaces the canvas content). */

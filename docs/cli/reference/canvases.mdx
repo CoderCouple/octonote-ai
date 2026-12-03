@@ -13,7 +13,7 @@ octonote canvas pull cnv_… -o board.json   # raw canvas JSON (octodraw format)
 
 ## canvas create
 
-Create a canvas — drawn from a mermaid flowchart or class diagram, from canvas JSON, or empty
+Create a canvas — drawn from octodraw diagram code (or a mermaid flowchart or class diagram), from canvas JSON, or empty
 
 ```bash
 octonote canvas create [title] [options]
@@ -22,7 +22,8 @@ octonote canvas create [title] [options]
 | Argument or option | What it does |
 | --- | --- |
 | <code>&lt;title&gt;</code> | title (default: Untitled canvas) |
-| <code>-m, --from-mermaid &lt;path&gt;</code> | mermaid flowchart or class diagram file ("-" for stdin) to draw as real shapes |
+| <code>-d, --from-diagram &lt;path&gt;</code> | octodraw diagram code file ("-" for stdin): icons, groups, colours (see `canvas syntax`) |
+| <code>-m, --from-mermaid &lt;path&gt;</code> | fallback: mermaid flowchart or class diagram file ("-" for stdin), drawn as plain shapes |
 | <code>-f, --file &lt;path&gt;</code> | canvas JSON (from `canvas pull`) |
 | <code>-n, --notebook &lt;notebook&gt;</code> | put it in a notebook (id or exact name) |
 | <code>--publish</code> | publish it to the web and print the public URL |
@@ -41,7 +42,7 @@ octonote canvas show <canvas>
 
 ## canvas redraw
 
-Replace a canvas with a drawing of a mermaid flowchart or class diagram
+Replace a canvas with a drawing of octodraw diagram code (or a mermaid flowchart or class diagram)
 
 ```bash
 octonote canvas redraw <canvas> [options]
@@ -50,7 +51,16 @@ octonote canvas redraw <canvas> [options]
 | Argument or option | What it does |
 | --- | --- |
 | <code>&lt;canvas&gt;</code> | canvas id (cnv_…) or URL (required) |
-| <code>-m, --from-mermaid &lt;path&gt;</code> | mermaid flowchart or class diagram file ("-" for stdin) (required) |
+| <code>-d, --from-diagram &lt;path&gt;</code> | octodraw diagram code file ("-" for stdin; see `canvas syntax`) |
+| <code>-m, --from-mermaid &lt;path&gt;</code> | fallback: mermaid flowchart or class diagram file ("-" for stdin) |
+
+## canvas syntax
+
+Print the octodraw diagram language that --from-diagram draws with
+
+```bash
+octonote canvas syntax
+```
 
 ## canvas pull
 

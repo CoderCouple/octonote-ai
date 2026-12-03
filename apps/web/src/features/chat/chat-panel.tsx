@@ -615,11 +615,13 @@ function ProposalCard({
   const preview =
     typeof proposal.args.markdown === "string"
       ? proposal.args.markdown
-      : typeof proposal.args.mermaid === "string"
-        ? proposal.args.mermaid
-        : proposal.args.spec
-          ? JSON.stringify(proposal.args.spec, null, 2)
-          : "";
+      : typeof proposal.args.diagram === "string"
+        ? proposal.args.diagram
+        : typeof proposal.args.mermaid === "string"
+          ? proposal.args.mermaid
+          : proposal.args.spec
+            ? JSON.stringify(proposal.args.spec, null, 2)
+            : "";
   return (
     <div className="mt-3 rounded-xl border">
       <div className="flex items-start gap-2 p-3">
