@@ -204,8 +204,11 @@ export function ChatPanelBody() {
         case "done": {
           // The saved id lets proposals be applied.
           const saved = event.messageId;
+          // React may run the updater after `currentId` moves on below, so
+          // match the id the reply has now, not whatever currentId is by then.
+          const from = currentId;
           setMessages((all) =>
-            all.map((m) => (m.id === currentId ? { ...m, id: saved } : m)),
+            all.map((m) => (m.id === from ? { ...m, id: saved } : m)),
           );
           currentId = saved;
           break;
