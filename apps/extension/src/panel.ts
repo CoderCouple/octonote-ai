@@ -16,6 +16,7 @@ import {
   type Status,
 } from "./messages";
 import { renderMarkdown } from "./render";
+import { askLater, markReviewed, readReview, REVIEW_KEY, REVIEW_URL, shouldAsk } from "./review";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const APPS: Record<string, string> = {
@@ -752,6 +753,22 @@ $("notes-find").addEventListener("input", () => {
   notesTimer = window.setTimeout(() => void loadNotes(), 200);
 });
 
+// --- Asking for a review ------------------------------------------------------------------------------
+
+async function renderReview() {
+  $("review").hidden = !shouldAsk(await readReview().catch(() => ({ clips: 0, askAt: 1, asked: 0, done: true })));
+}
+
+$<HTMLAnchorElement>("review-go").href = REVIEW_URL;
+$("review-go").addEventListener("click", () => {
+  $("review").hidden = true;
+  void markReviewed();
+});
+$("review-later").addEventListener("click", () => {
+  $("review").hidden = true;
+  void askLater();
+});
+
 // --- Live updates -------------------------------------------------------------------------------------
 
 // Clips made on any tab show up here straight away.
@@ -774,6 +791,7 @@ chrome.runtime.onMessage.addListener((message: PanelEvent) => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && ("connection" in changes || "ended" in changes)) void refresh();
   if (area === "session" && "pendingConnect" in changes) void refresh();
+  if (area === "local" && REVIEW_KEY in changes) void renderReview();
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -799,3 +817,4 @@ chrome.commands
   .catch(() => undefined);
 
 void refresh();
+void renderReview();

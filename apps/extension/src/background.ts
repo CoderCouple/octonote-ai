@@ -26,6 +26,7 @@ import type {
   TabCommand,
 } from "./messages";
 import { challengeFor, newVerifier } from "./pkce";
+import { countClip } from "./review";
 
 const CONNECTION = "connection";
 const ENDED = "ended";
@@ -414,6 +415,7 @@ async function handle(request: Request, sender: chrome.runtime.MessageSender): P
       if ("error" in checked) return { ok: false, error: checked.error };
       const clip = await addClip(c, c.collectionId, checked.content, request.source);
       await rememberClip(clip.id);
+      await countClip();
       return { ok: true, clipId: clip.id, collectionName: c.collectionName };
     }
 
@@ -536,6 +538,7 @@ async function clipSelectionIn(tab: chrome.tabs.Tab | undefined, selectionText?:
     () => true,
     () => false,
   );
+  if (ok) await countClip();
   await flash(ok, tab.id);
 }
 

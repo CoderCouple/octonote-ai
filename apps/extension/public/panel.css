@@ -249,6 +249,18 @@ a.clip-from:hover { color: var(--foreground); text-decoration: underline; text-u
 .empty p { margin: 0; font-size: 13px; color: var(--muted-foreground); max-width: 280px; }
 .empty .tips { display: grid; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); text-align: left; }
 
+.review {
+  display: flex; gap: 10px; align-items: flex-start; margin: 0 12px 12px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); font-size: 13px;
+}
+.review[hidden] { display: none; }
+.review-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 999px; background: var(--secondary); }
+.review-icon svg { width: 16px; height: 16px; }
+.review-text { display: grid; gap: 4px; }
+.review-text strong { font-weight: 600; }
+.review-text p { margin: 0; color: var(--muted-foreground); }
+.review-text .row { display: flex; gap: 8px; margin-top: 6px; }
+
 footer { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--border); background: var(--background); }
 footer .fine { justify-content: center; }
 
