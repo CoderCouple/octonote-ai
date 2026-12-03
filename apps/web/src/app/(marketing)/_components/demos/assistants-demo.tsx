@@ -44,10 +44,10 @@ import { Typed } from "./typed";
 const DURATIONS = [3200, 1500, 2600, 3800, 1600, 1300, 2000, 1500, 1800, 3400];
 
 const CHAPTERS = [
-  { label: "Ask Claude", at: 0, caption: "Ask in the chat. Claude saves it to Octonote.", soon: false },
-  { label: "A real note", at: 3, caption: "…and it's a real note, with math and a diagram.", soon: false },
-  { label: "Clip answers", at: 4, caption: "Clip the best answers from Gemini, ChatGPT or Claude.", soon: true },
-  { label: "Bring notes in", at: 7, caption: "Type #octonote to bring a note into any of them.", soon: true },
+  { label: "Ask Claude", at: 0, caption: "Ask in the chat. Claude saves it to Octonote." },
+  { label: "A real note", at: 3, caption: "…and it's a real note, with math and a diagram." },
+  { label: "Clip answers", at: 4, caption: "Clip the best answers from Gemini, ChatGPT or Claude." },
+  { label: "Bring notes in", at: 7, caption: "Type #octonote to bring a note into any of them." },
 ] as const;
 
 const PROMPT =
@@ -96,7 +96,6 @@ export function AssistantsDemo() {
       <div className="mt-5 flex flex-col items-center gap-3">
         <p className="text-foreground-strong flex items-center gap-2 text-center text-base font-medium md:text-lg" aria-live="polite">
           {chapter.caption}
-          {chapter.soon ? <Soon /> : null}
         </p>
         <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Parts of the demo">
           {CHAPTERS.map((c, i) => (
@@ -118,10 +117,6 @@ export function AssistantsDemo() {
       </div>
     </div>
   );
-}
-
-function Soon() {
-  return <span className="text-muted-foreground rounded-full border px-2 py-0.5 text-xs font-medium">Coming soon</span>;
 }
 
 /* ───────────── Chrome: tabs and toolbar ───────────── */

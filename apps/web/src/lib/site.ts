@@ -20,3 +20,7 @@ export const DEMO_URL: string | null = null;
 
 /** The docs site (Mintlify, deployed from docs/ on main). */
 export const DOCS_URL = "https://docs.octonote.ai";
+
+/** Octonote Clipper on the Chrome Web Store (live 2026-12-03). */
+export const CLIPPER_URL =
+  "https://chromewebstore.google.com/detail/octonote-clipper/nodgcdncnakmjegdjllaainjcgfkmapi";

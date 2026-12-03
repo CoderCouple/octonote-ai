@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@octonote/api-client";
 import { Button } from "@/components/ui/button";
 import { clientApi } from "@/lib/api/client-fetch";
+import { CLIPPER_URL } from "@/lib/site";
 
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const DETECT_MS = 1500;
@@ -174,16 +175,20 @@ export function ConnectExtension({
               extension…
             </p>
           ) : state.kind === "missing" ? (
-            <Notice
-              icon={<Puzzle className="size-4" />}
-              title="The extension isn't installed in this browser yet"
-            >
-              While it&apos;s in preview, install it from the repo: build it
-              with <code>pnpm --filter @octonote/extension build</code>, open{" "}
-              <code>chrome://extensions</code>, turn on Developer mode, choose
-              “Load unpacked” and pick <code>apps/extension/dist</code>. Then
-              open this page again from the Octonote Clipper side panel.
-            </Notice>
+            <div className="space-y-4">
+              <Notice
+                icon={<Puzzle className="size-4" />}
+                title="The extension isn't installed in this browser yet"
+              >
+                Add Octonote Clipper from the Chrome Web Store, then open this
+                page again from the Octonote Clipper side panel.
+              </Notice>
+              <Button asChild className="w-full">
+                <a href={CLIPPER_URL} target="_blank" rel="noopener noreferrer">
+                  <Puzzle className="size-4" /> Add to Chrome
+                </a>
+              </Button>
+            </div>
           ) : state.kind === "connected" ? (
             <div className="space-y-4">
               <Notice

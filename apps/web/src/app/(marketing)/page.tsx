@@ -19,6 +19,7 @@ import { HomeStructuredData } from "./_components/structured-data";
 import { TerminalWindow } from "./cli/_components/terminal-window";
 import { INSTALL, INSTALL_BACKUP } from "./cli/_data/install";
 import { MCP_URL } from "./_data/assistants";
+import { CLIPPER_URL } from "@/lib/site";
 
 /** The three setup commands in one copyable terminal, with a link to the CLI docs. */
 function AgentSetup() {
@@ -72,6 +73,17 @@ function AssistantSetup() {
           </Link>
         </Button>
       </div>
+      <p className="text-muted-foreground text-lg">
+        Clip from Claude, ChatGPT and Gemini:{" "}
+        <a
+          href={CLIPPER_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-foreground-strong inline-flex items-center gap-1 underline underline-offset-4"
+        >
+          Add Octonote Clipper to Chrome <ArrowUpRight className="size-4" />
+        </a>
+      </p>
     </div>
   );
 }
@@ -179,7 +191,7 @@ export default function LandingPage() {
             Now inside <RotatingWord words={["Claude", "ChatGPT", "Gemini"]} />.
           </>
         }
-        body="Connect Octonote to Claude or ChatGPT once and ask in the chat: answers become real notes, diagrams become editable canvases, and everything is filed in your notebooks. Coming soon: a Chrome extension for Claude, ChatGPT and Gemini to clip answers as you go and bring your notes back into any chat."
+        body="Connect Octonote to Claude or ChatGPT once and ask in the chat: answers become real notes, diagrams become editable canvases, and everything is filed in your notebooks. Add the Octonote Clipper for Chrome to clip answers from Claude, ChatGPT and Gemini as you go and bring your notes back into any chat."
         demo={<AssistantsDemo />}
         points={[
           {
@@ -187,11 +199,11 @@ export default function LandingPage() {
             body: "Paste the connector URL in Claude.ai or ChatGPT, sign in, and choose Allow. No install.",
           },
           {
-            title: "Clip as you chat (coming soon)",
+            title: "Clip as you chat",
             body: "The Octonote Clipper extension adds a Clip button to ChatGPT, Claude and Gemini. Clips collect in a side panel, ready to turn into a note.",
           },
           {
-            title: "Bring your notes in (coming soon)",
+            title: "Bring your notes in",
             body: "Type #octonote in the chat box to insert a note, canvas or project. Note access is off until you turn it on.",
           },
         ]}
