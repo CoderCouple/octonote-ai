@@ -23,7 +23,11 @@ export const SITES: Site[] = [
     app: "chatgpt",
     name: "ChatGPT",
     hosts: ["chatgpt.com", "chat.openai.com"],
-    answers: ['[data-message-author-role="assistant"]'],
+    answers: [
+      "[data-chatgpt-assistant-response]",
+      '[data-markdown-text-style="assistant-message"]',
+      '[data-message-author-role="assistant"]',
+    ],
     composers: ["#prompt-textarea", 'div.ProseMirror[contenteditable="true"]', "form textarea"],
     title: strip(/\s*[-|]\s*ChatGPT\s*$|^ChatGPT$/i),
   },

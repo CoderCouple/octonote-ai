@@ -57,13 +57,18 @@ function tex(el: HTMLElement): string | null {
   return annotation?.textContent?.trim() ?? null;
 }
 
+/** Not shown to readers: hidden from everyone, or screen-reader only ("ChatGPT said:"). */
+function unseen(el: Element): boolean {
+  return el.getAttribute("aria-hidden") === "true" || el.classList.contains("sr-only");
+}
+
 function inline(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE)
     return (node.textContent ?? "").replace(/\s+/g, " ");
   if (
     !isElement(node) ||
     SKIP.has(node.tagName.toUpperCase()) ||
-    node.getAttribute("aria-hidden") === "true"
+    unseen(node)
   )
     return "";
   const el = node;
@@ -109,7 +114,7 @@ function block(node: Node, depth: number): string {
   if (
     !isElement(node) ||
     SKIP.has(node.tagName.toUpperCase()) ||
-    node.getAttribute("aria-hidden") === "true"
+    unseen(node)
   )
     return "";
   const el = node;

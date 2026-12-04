@@ -62,6 +62,10 @@ describe("selections as Markdown", () => {
     ).toBe("Answer");
   });
 
+  it("drops screen-reader-only labels like ChatGPT's \"ChatGPT said:\"", () => {
+    expect(md('<div><h5 class="sr-only">ChatGPT said:</h5><p>Answer</p></div>')).toBe("Answer");
+  });
+
   it("doesn't turn whitespace between blocks into stray lines, but keeps code indentation", () => {
     expect(
       md(

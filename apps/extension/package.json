@@ -1,6 +1,6 @@
 {
   "name": "@octonote/extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Octonote Clipper: keep the parts of ChatGPT, Claude and Gemini answers you want, in an Octonote collection.",
