@@ -7,6 +7,7 @@
  * ⌘B), a sheet on phones. AdminShell adds the 48px top bar, as in the app.
  */
 import {
+  Activity,
   ArrowLeft,
   CalendarCheck,
   ChartColumnBig,
@@ -59,6 +60,7 @@ const GROUPS: {
     label: "Outreach",
     items: [
       { href: "/admin", label: "Overview", icon: LayoutDashboard },
+      { href: "/admin/engagement", label: "Engagement", icon: Activity },
       { href: "/admin/explore", label: "Explore", icon: ChartColumnBig },
       { href: "/admin/inbox", label: "Inbox", icon: Inbox },
       { href: "/admin/followups", label: "Follow-ups", icon: CalendarCheck },

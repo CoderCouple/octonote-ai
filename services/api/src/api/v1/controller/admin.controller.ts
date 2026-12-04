@@ -8,7 +8,7 @@ import {
   type AdminCancelInput,
   type AdminGrantInput,
   type AdminUserDetail,
-  type AdminUserRow,
+  type AdminUserPage,
   type AdminWorkspaceDetail,
   type StudentDomain,
   type StudentDomainCreate,
@@ -23,7 +23,7 @@ import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
 import { AdminService } from "../../../service/admin.service";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
-const SearchQuery = z.object({ q: z.string().max(200).default("") });
+const SearchQuery = z.object({ q: z.string().max(200).default(""), page: z.coerce.number().int().min(1).max(10_000).default(1) });
 const AuditQuery = z.object({
   before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -45,8 +45,8 @@ export class AdminController {
   }
 
   @Get("users")
-  users(@Query(new ZodValidationPipe(SearchQuery)) query: { q: string }): Promise<AdminUserRow[]> {
-    return this.admin.searchUsers(query.q);
+  users(@Query(new ZodValidationPipe(SearchQuery)) query: { q: string; page: number }): Promise<AdminUserPage> {
+    return this.admin.searchUsers(query.q, query.page);
   }
 
   @Get("users/:id")

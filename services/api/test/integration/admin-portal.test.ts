@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { StudentDomainCreateSchema, StudentDomainUpdateSchema } from "@octonote/shared";
 import { studentEmailSuffixes } from "../../src/db/schemas/billing";
 import { users } from "../../src/db/schemas/users";
+import { USER_PAGE_SIZE } from "../../src/service/admin.service";
 import { createHarness, statusOf, type Harness } from "./harness";
 
 let h: Harness;
@@ -28,10 +29,21 @@ const actions = async () => (await h.adminAudit.list()).map((e) => e.action);
 
 describe("lookup", () => {
   it("finds people by email, name or id", async () => {
-    expect((await h.admin.searchUsers("ALICE@")).map((u) => u.email)).toEqual(["alice@example.com"]);
-    expect((await h.admin.searchUsers(alice.id)).map((u) => u.id)).toEqual([alice.id]);
-    expect(await h.admin.searchUsers("100%_")).toEqual([]); // wildcards are literal
-    expect((await h.admin.searchUsers("")).length).toBe(2);
+    expect((await h.admin.searchUsers("ALICE@")).rows.map((u) => u.email)).toEqual(["alice@example.com"]);
+    expect((await h.admin.searchUsers(alice.id)).rows.map((u) => u.id)).toEqual([alice.id]);
+    expect((await h.admin.searchUsers("100%_")).rows).toEqual([]); // wildcards are literal
+    expect(await h.admin.searchUsers("")).toMatchObject({ total: 2, page: 1 });
+  });
+
+  it("pages through everyone, newest first, with the total", async () => {
+    for (let i = 0; i < USER_PAGE_SIZE; i++) await h.signIn(`p${i}@example.com`);
+    const first = await h.admin.searchUsers("");
+    const second = await h.admin.searchUsers("", 2);
+    expect(first.total).toBe(USER_PAGE_SIZE + 2);
+    expect(first.rows).toHaveLength(USER_PAGE_SIZE);
+    expect(second.rows.map((u) => u.email)).toEqual(["alice@example.com", "staff@octonote.ai"]);
+    expect(new Set([...first.rows, ...second.rows].map((u) => u.id)).size).toBe(USER_PAGE_SIZE + 2);
+    expect((await h.admin.searchUsers("", 3)).rows).toEqual([]);
   });
 
   it("shows a person's workspaces, plan and activity", async () => {

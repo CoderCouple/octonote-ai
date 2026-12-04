@@ -12,6 +12,7 @@ import type {
   AdminGrantInput,
   AdminPlan,
   AdminUserDetail,
+  AdminUserPage,
   AdminUserRow,
   AdminWorkspaceDetail,
   StudentDomain,
@@ -19,7 +20,7 @@ import type {
   StudentDomainUpdate,
 } from "@octonote/shared";
 import { emailDomainSuffixes } from "@octonote/shared";
-import { and, desc, eq, gt, ilike, isNull, max, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { SUPABASE_CLIENT } from "../auth/supabase.tokens";
 import { AdminAuditService } from "../common/admin-audit.service";
 import { BadRequest, Conflict, NotFound } from "../common/error/error-factory";
@@ -34,7 +35,8 @@ import { workspaceMembers, workspaces } from "../db/schemas/workspaces";
 import { BillingService } from "./billing.service";
 import { describeCode } from "./promotions.service";
 
-const SEARCH_LIMIT = 25;
+/** People per page in Admin → People. */
+export const USER_PAGE_SIZE = 50;
 
 @Injectable()
 export class AdminService {
@@ -64,20 +66,27 @@ export class AdminService {
 
   // --- People ------------------------------------------------------------------
 
-  /** People by email, name or id (newest first when the search is empty). */
-  async searchUsers(q: string): Promise<AdminUserRow[]> {
+  /** People by email, name or id, newest sign-ups first, a page at a time (`page` from 1). */
+  async searchUsers(q: string, page = 1): Promise<AdminUserPage> {
     const term = q.trim();
     const where = term
       ? or(eq(users.id, term), ilike(users.email, `%${escapeLike(term)}%`), ilike(users.name, `%${escapeLike(term)}%`))
       : undefined;
-    const rows = await this.db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(SEARCH_LIMIT);
-    return Promise.all(rows.map((u) => this.userRow(u)));
+    const [count] = await this.db.select({ n: sql<number>`count(*)::int` }).from(users).where(where);
+    const rows = await this.db
+      .select()
+      .from(users)
+      .where(where)
+      .orderBy(desc(users.createdAt), desc(users.id))
+      .limit(USER_PAGE_SIZE)
+      .offset((page - 1) * USER_PAGE_SIZE);
+    return { rows: await this.userRows(rows), total: Number(count?.n ?? 0), page, pageSize: USER_PAGE_SIZE };
   }
 
   async user(userId: string): Promise<AdminUserDetail> {
     const [u] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u) throw NotFound("User not found.");
-    const row = await this.userRow(u);
+    const [row] = await this.userRows([u]);
     const monthAgo = new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
     const activity = await this.db
       .select({ day: activityDays.day, source: activityDays.source })
@@ -105,28 +114,38 @@ export class AdminService {
     };
   }
 
-  private async userRow(u: typeof users.$inferSelect): Promise<AdminUserRow> {
-    const [last] = await this.db
-      .select({ day: max(activityDays.day) })
+  /** Table rows for these people, with three queries for the whole page rather than three per person. */
+  private async userRows(list: (typeof users.$inferSelect)[]): Promise<AdminUserRow[]> {
+    if (!list.length) return [];
+    const ids = list.map((u) => u.id);
+    const last = await this.db
+      .select({ userId: activityDays.userId, day: max(activityDays.day) })
       .from(activityDays)
-      .where(eq(activityDays.userId, u.id));
+      .where(inArray(activityDays.userId, ids))
+      .groupBy(activityDays.userId);
+    const lastBy = new Map(last.map((r) => [r.userId, r.day]));
     const memberships = await this.db
-      .select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
+      .select({ userId: workspaceMembers.userId, workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
       .from(workspaceMembers)
-      .where(eq(workspaceMembers.userId, u.id));
-    const ownedIds = memberships.filter((m) => m.role === "OWNER").map((m) => m.workspaceId);
-    let pro = false;
-    for (const id of ownedIds) if ((await this.planLimits.planOf(id)) === "pro") pro = true;
-    return {
-      id: u.id,
-      email: u.email,
-      name: u.name,
-      createdAt: u.createdAt.toISOString(),
-      isAdmin: u.isAdmin,
-      lastActive: last?.day ? String(last.day).slice(0, 10) : null,
-      workspaces: memberships.length,
-      pro,
-    };
+      .where(inArray(workspaceMembers.userId, ids));
+    const owned = [...new Set(memberships.filter((m) => m.role === "OWNER").map((m) => m.workspaceId))];
+    const proWorkspaces = new Set(
+      (await Promise.all(owned.map(async (id) => ((await this.planLimits.planOf(id)) === "pro" ? id : null)))).filter(Boolean),
+    );
+    return list.map((u) => {
+      const mine = memberships.filter((m) => m.userId === u.id);
+      const day = lastBy.get(u.id);
+      return {
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        createdAt: u.createdAt.toISOString(),
+        isAdmin: u.isAdmin,
+        lastActive: day ? String(day).slice(0, 10) : null,
+        workspaces: mine.length,
+        pro: mine.some((m) => m.role === "OWNER" && proWorkspaces.has(m.workspaceId)),
+      };
+    });
   }
 
   // --- Workspaces --------------------------------------------------------------

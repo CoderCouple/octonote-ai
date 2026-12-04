@@ -92,6 +92,77 @@ export interface AdminMetrics {
   };
 }
 
+/**
+ * Admin → Engagement (GET /admin/engagement): is Octonote sticky? Built from
+ * `activity_days`, so a "visit" is a UTC day someone used any app; several
+ * sessions on one day count once. Only sign-ups since tracking began
+ * (`trackingSince`) go into cohorts, since earlier ones have no history.
+ */
+export interface AdminEngagement {
+  generatedAt: string;
+  excludeStaff: boolean;
+  /** First day with activity data ("YYYY-MM-DD"). */
+  trackingSince: string;
+  summary: {
+    /** Distinct people active in the last 7 and 30 days. */
+    activeWeek: number;
+    activeMonth: number;
+    /** Average people active per day over the last 30 days. */
+    avgDailyActive: number;
+    /** Average daily active ÷ monthly active (0–1): the share of a month the typical user shows up. */
+    stickiness: number;
+    /** Weekly active ÷ monthly active (0–1). */
+    weeklyStickiness: number;
+    /** People active on 2+ days in the last 30 days. */
+    returningMonth: number;
+    /** Days active in the last 30 days, per person active in them. */
+    avgActiveDays: number;
+    medianActiveDays: number;
+    /** Median days between one visit and the next (last 90 days), null without repeat visits. */
+    medianGapDays: number | null;
+    /** Sign-ups since tracking began (at least a day ago) never seen after their first day. */
+    neverReturned: { cohort: number; n: number };
+  };
+  /** How many days people were active on, in the last 30 days and since tracking began. */
+  frequency: { label: string; month: number; allTime: number }[];
+  /** Of sign-ups at least `afterDays` ago, how many were active on day `afterDays` or later. */
+  returnCurve: { label: string; afterDays: number; eligible: number; returned: number }[];
+  /** Weekly active people split by where they came from (weeks start Monday, newest last). */
+  weeks: {
+    week: string;
+    active: number;
+    /** Signed up that week. */
+    new: number;
+    /** Also active the week before. */
+    retained: number;
+    /** Back after a week or more away. */
+    resurrected: number;
+    /** Active the week before, not this week. */
+    churned: number;
+  }[];
+  /** Sign-up week cohorts: `active[k]` = people active in week k after signing up (null = not reached yet). */
+  cohorts: { week: string; size: number; active: (number | null)[] }[];
+  /** Week-one return of people who made something on their first day vs those who didn't. */
+  activation: {
+    created: { cohort: number; returned: number };
+    didNot: { cohort: number; returned: number };
+  };
+  /** Per app, the last 30 days: people, and how many of them used it on 2+ days. */
+  bySource: { source: "web" | "mobile" | "cli" | "mcp"; users: number; returning: number }[];
+  /** The most engaged people over the last 30 days. */
+  top: {
+    id: string;
+    name: string;
+    email: string;
+    createdAt: string;
+    activeDays30: number;
+    activeDaysAll: number;
+    lastActive: string;
+    items: number;
+    sources: string[];
+  }[];
+}
+
 // --- Admin portal: people, workspaces, grants, student domains, audit -------
 
 export type PlanSource = "stripe" | "promo" | "student" | "grant" | null;
@@ -107,6 +178,15 @@ export interface AdminUserRow {
   workspaces: number;
   /** Whether any workspace they own is on Pro. */
   pro: boolean;
+}
+
+/** One page of Admin → People (newest sign-ups first). */
+export interface AdminUserPage {
+  rows: AdminUserRow[];
+  /** Everyone matching the search. */
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface AdminPlan {

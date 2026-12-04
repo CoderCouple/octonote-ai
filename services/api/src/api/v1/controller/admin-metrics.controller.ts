@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from "@nestjs/common";
-import { ADMIN_METRIC_RANGES, type AdminMetrics, type AdminTraffic, type ExploreQuery, type ExploreResult } from "@octonote/shared";
+import { ADMIN_METRIC_RANGES, type AdminEngagement, type AdminMetrics, type AdminTraffic, type ExploreQuery, type ExploreResult } from "@octonote/shared";
 import { z } from "zod";
 import { AdminGuard } from "../../../auth/admin.guard";
 import { SupabaseAuthGuard } from "../../../auth/supabase-auth.guard";
 import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
+import { AdminEngagementService } from "../../../service/admin-engagement.service";
 import { AdminExploreService } from "../../../service/admin-explore.service";
 import { AdminMetricsService } from "../../../service/admin-metrics.service";
 import { AdminTrafficService } from "../../../service/admin-traffic.service";
@@ -17,6 +18,7 @@ const DaysQuery = z.object({
   /** "1" leaves staff out (admins, @octonote.ai, STAFF_EMAILS). */
   excludeStaff: z.preprocess((v) => v === "1" || v === "true", z.boolean()),
 });
+const StaffQuery = z.object({ excludeStaff: z.preprocess((v) => v === "1" || v === "true", z.boolean()) });
 type RangeQuery = { days: number; excludeStaff: boolean };
 
 /** Shape only; the service checks every name against EXPLORE_DATASETS. */
@@ -39,7 +41,14 @@ export class AdminMetricsController {
     private readonly metrics: AdminMetricsService,
     private readonly traffic: AdminTrafficService,
     private readonly exploreService: AdminExploreService,
+    private readonly engagementService: AdminEngagementService,
   ) {}
+
+  /** Engagement, retention and stickiness (Admin → Engagement). */
+  @Get("engagement")
+  engagement(@Query(new ZodValidationPipe(StaffQuery)) query: { excludeStaff: boolean }): Promise<AdminEngagement> {
+    return this.engagementService.engagement(query.excludeStaff);
+  }
 
   @Get("metrics")
   get(@Query(new ZodValidationPipe(DaysQuery)) query: RangeQuery): Promise<AdminMetrics> {

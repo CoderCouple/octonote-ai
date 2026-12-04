@@ -2,13 +2,14 @@ import type {
   AdminAuditEntry,
   AdminCancelInput,
   AdminGrantInput,
+  AdminEngagement,
   AdminMetricRange,
   AdminMetrics,
   AdminTraffic,
   ExploreQuery,
   ExploreResult,
   AdminUserDetail,
-  AdminUserRow,
+  AdminUserPage,
   AdminWorkspaceDetail,
   StudentDomain,
   StudentDomainCreate,
@@ -48,8 +49,12 @@ export const getAdminTraffic = (days: AdminMetricRange, excludeStaff = false) =>
 export const adminHandoff = () =>
   clientApi.post<{ tokenHash: string }>("/admin/handoff");
 
-export const searchAdminUsers = (q: string) =>
-  clientApi.get<AdminUserRow[]>(`/admin/users?q=${encodeURIComponent(q)}`);
+export const searchAdminUsers = (q: string, page = 1) =>
+  clientApi.get<AdminUserPage>(`/admin/users?q=${encodeURIComponent(q)}&page=${page}`);
+
+/** Engagement, retention and stickiness (Admin → Engagement). */
+export const getAdminEngagement = (excludeStaff = false) =>
+  clientApi.get<AdminEngagement>(`/admin/engagement?excludeStaff=${excludeStaff ? 1 : 0}`);
 
 export const getAdminUser = (id: string) =>
   clientApi.get<AdminUserDetail>(`/admin/users/${id}`);

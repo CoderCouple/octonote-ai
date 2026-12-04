@@ -51,6 +51,7 @@ import { AdminPartnersController } from "../api/v1/controller/admin-partners.con
 import { AdminPromoController } from "../api/v1/controller/admin-promo.controller";
 import { AdminGuard } from "../auth/admin.guard";
 import { AdminService } from "../service/admin.service";
+import { AdminEngagementService } from "../service/admin-engagement.service";
 import { AdminMetricsService } from "../service/admin-metrics.service";
 import { AdminExploreService } from "../service/admin-explore.service";
 import { AdminTrafficService } from "../service/admin-traffic.service";
@@ -148,6 +149,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     PartnersService,
     AdminCrmService,
     AdminMetricsService,
+    AdminEngagementService,
     AdminTrafficService,
     AdminExploreService,
     AdminService,

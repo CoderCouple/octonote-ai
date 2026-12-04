@@ -22,7 +22,7 @@ import { describeCode, discountInForce } from "./promotions.service";
 const KINDS: ItemKind[] = ["note", "canvas", "project", "notebook"];
 
 /** Standalone, live items per kind (a project's own note and canvas belong to the project). */
-const ITEM_SOURCES: Record<ItemKind, { table: string; live: string }> = {
+export const ITEM_SOURCES: Record<ItemKind, { table: string; live: string }> = {
   note: { table: "pages", live: "deleted_at is null and project_id is null" },
   canvas: {
     table: "canvases",
@@ -35,7 +35,7 @@ const ITEM_SOURCES: Record<ItemKind, { table: string; live: string }> = {
 type Row = Record<string, unknown>;
 
 /** SQL fragments that leave staff out (empty when staff are counted). */
-interface StaffFilter {
+export interface StaffFilter {
   /** On `users` (column `id`). */
   user: SQL;
   /** On tables with `user_id` (activity_days, cli_tokens). */
@@ -50,7 +50,7 @@ interface StaffFilter {
   share: SQL;
 }
 
-function staffFilter(exclude: boolean): StaffFilter {
+export function staffFilter(exclude: boolean): StaffFilter {
   if (!exclude) return { user: sql``, userId: sql``, u: sql``, workspace: sql``, item: sql``, share: sql`` };
   const staff = staffUserIds();
   return {
