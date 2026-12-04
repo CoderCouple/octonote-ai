@@ -63,6 +63,25 @@ describe("AI design", () => {
     expect(deckProblems(deck)).toEqual([]);
   });
 
+  it("puts code and equations on slides as themselves, and drops the ones the plan leaves out", () => {
+    const code: NoteBlock = { id: "code", type: "codeBlock", props: { language: "python" }, content: [{ type: "text", text: "output = np.dot(w, x) + b", styles: {} }], children: [] };
+    const math: NoteBlock = { id: "math", type: "mathBlock", props: { latex: "y = w \\cdot x + b" }, children: [] };
+    const spare: NoteBlock = { id: "spare", type: "codeBlock", props: { language: "python" }, content: [{ type: "text", text: "print(x)", styles: {} }], children: [] };
+    const b = designBrief("Neurons", [{ kind: "note", title: "Neurons", blocks: [heading("A neuron", 2), code, math, spare] }]);
+    expect(b.text).toContain("[B1: code (python)]");
+    expect(b.text).toContain("output = np.dot(w, x) + b");
+    expect(b.text).toContain("[B2: equation]");
+    const deck = planFromDesign(
+      { slides: [{ layout: "split", title: "One neuron", points: ["Weights times inputs, plus a bias"], refs: ["B1"] }, { layout: "media", title: "The formula", refs: ["B2"] }] },
+      b,
+    );
+    const ids = deck.slides.flatMap((s) => [...s.main, ...s.side].map((x) => x.id));
+    expect(ids).toContain("code");
+    expect(ids).toContain("math");
+    // B3 wasn't planned: optional blocks get no slide of their own at the end.
+    expect(ids).not.toContain("spare");
+  });
+
   it("caps points and text", () => {
     const deck = planFromDesign({ slides: [{ layout: "content", title: "x".repeat(500), points: Array(20).fill("p") }] }, designBrief("T", []));
     expect(slideTitle(deck.slides[0]!).length).toBe(90);

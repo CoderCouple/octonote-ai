@@ -20,8 +20,8 @@ export interface DesignBrief {
   title: string;
   /** What the model reads. */
   text: string;
-  /** B1, B2… → a block; C1, C2… → a canvas part. */
-  refs: Map<string, { block: NoteBlock } | { canvas: CanvasSource; itemId: string | null; title: string }>;
+  /** B1, B2… → a block; C1, C2… → a canvas part. Optional blocks (code, equations) aren't added when the plan leaves them out. */
+  refs: Map<string, { block: NoteBlock; optional?: boolean } | { canvas: CanvasSource; itemId: string | null; title: string }>;
   canvases: CanvasSource[];
 }
 
@@ -76,6 +76,7 @@ export const DESIGN_SYSTEM = `You design presentation slides from a source the p
 - Start with a title slide (the talk's title, one subtitle line). Use section slides between major parts.
 - One idea per slide. Points are short (a few words to one line), at most ${DESIGN_LIMITS.points}; never paste paragraphs onto a slide.
 - Put every block (B…) on its own slide: split when a few points explain it, media when it should fill the slide. Put canvas parts (C…) on canvas slides. Use each ref once.
+- Code and equations (code B…, equation B…) are optional: show the ones that carry an idea, on a split slide beside a few points that explain them; leave minor ones out rather than describing code or maths in words.
 - Write the presenter notes from the source: what to say, the explanation and examples the points leave out.
 - Use only what the source says, in its language. Keep the source's order unless another order clearly teaches better.`;
 
@@ -140,6 +141,12 @@ export function designBrief(title: string, items: DesignItem[]): DesignBrief {
         const ref = `B${refs.size + 1}`;
         refs.set(ref, { block });
         lines.push(`[${ref}: ${blockLabel(block)}]`);
+      } else if (block.type === "codeBlock" || block.type === "mathBlock") {
+        // Shown as themselves on a slide, never retold as bullet points; the model sees what they say.
+        const ref = `B${refs.size + 1}`;
+        refs.set(ref, { block, optional: true });
+        const label = block.type === "codeBlock" ? `code${block.props?.language ? ` (${block.props.language})` : ""}` : "equation";
+        lines.push(`[${ref}: ${label}]`, describe(block));
       } else {
         const line = describe(block);
         if (line.trim()) lines.push(line);
@@ -195,7 +202,9 @@ export function planFromDesign(plan: unknown, brief: DesignBrief): LegacyDeck {
   // Blocks the plan left out still get a slide: the author made them for a reason.
   for (const [ref, target] of brief.refs) {
     if (used.has(ref)) continue;
-    if ("block" in target) slides.push(newSlide("media", { main: [target.block] }));
+    if ("block" in target) {
+      if (!target.optional) slides.push(newSlide("media", { main: [target.block] }));
+    }
     else {
       shownCanvases.add(target.canvas.canvasId);
       slides.push(newSlide("canvas", { main: [heading(target.title, 2)], canvas: { canvasId: target.canvas.canvasId, itemId: target.itemId } }));
