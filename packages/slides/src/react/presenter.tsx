@@ -326,7 +326,13 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
           <div className="osl-slide osl-empty">This deck has no slides to show.</div>
         )}
       </SlideStage>
-      {black ? <button type="button" className="osl-black" aria-label="Screen off. Press B or click to show the slide." onClick={() => setBlack(false)} /> : null}
+      {black ? (
+        <button type="button" className="osl-black" aria-label="Screen off. Press B or click to show the slide." onClick={() => setBlack(false)}>
+          <span className="osl-black-hint" aria-hidden="true">
+            Click or press B to show the slide
+          </span>
+        </button>
+      ) : null}
       {overlay ? <div className="osl-overlay">{overlay}</div> : null}
       {laser && dot ? (
         <svg className="osl-laser" aria-hidden="true">
@@ -392,7 +398,7 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
             <Glyph d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
           </button>
         ) : null}
-        <button type="button" className="osl-icon" onClick={() => setBlack(true)} title="Black screen (B)" aria-label="Black screen">
+        <button type="button" className="osl-icon" aria-pressed={black} onClick={() => setBlack((on) => !on)} title="Black screen (B)" aria-label="Black screen">
           <Glyph d="M3 5h18v12H3zM8 21h8M12 17v4M4 6l16 10" />
         </button>
         <button type="button" className="osl-icon" aria-pressed={!!presenterWin} onClick={openPresenterView} title="Presenter view: this slide, the next one, notes and timer in a separate window" aria-label="Presenter view">

@@ -274,7 +274,24 @@ html[data-osl-transition="zoom"]::view-transition-new(osl-slide) {
   inset: 0;
   border: 0;
   background: #000;
+  cursor: pointer;
+}
+/* How to come back, shown with the controls and hidden with them. */
+.osl-black-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: 500 14px/1 inherit;
+  font-family: inherit;
+  color: var(--osl-ui-muted);
+  transition: opacity 200ms ease;
+}
+.osl-idle .osl-black {
   cursor: none;
+}
+.osl-idle .osl-black-hint {
+  opacity: 0;
 }
 .osl-overlay {
   position: absolute;

@@ -100,6 +100,15 @@ describe("Presenter", () => {
     expect(screen.getByLabelText(/Screen off/)).toBeTruthy();
     key("ArrowLeft");
     expect(screen.queryByLabelText(/Screen off/)).toBeNull();
+    // The Black button turns it on and off again; a click on the black screen also brings the slide back.
+    const blackButton = screen.getByRole("button", { name: "Black screen" });
+    fireEvent.click(blackButton);
+    expect(screen.getByLabelText(/Screen off/)).toBeTruthy();
+    fireEvent.click(blackButton);
+    expect(screen.queryByLabelText(/Screen off/)).toBeNull();
+    fireEvent.click(blackButton);
+    fireEvent.click(screen.getByLabelText(/Screen off/));
+    expect(screen.queryByLabelText(/Screen off/)).toBeNull();
     key("Escape");
     expect(onExit).toHaveBeenCalledTimes(1);
   });
