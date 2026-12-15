@@ -88,18 +88,101 @@
   height: 100%;
 }
 /*
- * A table alone in its object fills the box: resizing the box stretches or
- * narrows the table, and the rows share the height. (A box smaller than the
- * table's columns shrinks it to fit, as any object does.)
+ * A block alone in its object fills the box: resizing the object stretches or
+ * narrows what's inside (a table's rows and columns, an app, a mind map, a
+ * picture, a diagram, a video) instead of leaving it at its own size. What
+ * still can't fit is shrunk to fit, as any object is (FitBox). Custom blocks
+ * sit in BlockNote's .react-renderer, one level deeper.
  */
-.osl-el-block .bn-block-group > .bn-block-outer:only-child:has(> .bn-block > .bn-block-content[data-content-type="table"]),
-.osl-el-block .bn-block-outer:only-child > .bn-block:has(> .bn-block-content[data-content-type="table"]),
-.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"],
-.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] .tableWrapper,
-.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] .tableWrapper-inner {
+.osl-el-block .bn-block-group > .bn-block-outer:only-child,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content {
   height: 100%;
 }
-.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] table {
+/* A block's card takes the whole box, the card's body the rest of it. */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div {
+  flex: 1;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div > div,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div > div {
+  flex: 1;
+  min-height: 0;
+  width: 100% !important;
+  height: auto !important;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div > div > :last-child,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="interactive"], [data-content-type="manimVideo"], [data-content-type="math"], [data-content-type="mermaid"]) > div > div > :last-child,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .wg-root,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .wg-root > .ix-root,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .ix-activity,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .ix-activity > div,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .cx-custom {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+/* Widgets with a fixed-height area give it the room left: a mind map's map, a flashcard. */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .ix-mindmap__viewport {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .ix-fc__stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .ix-fc__stage > .ix-card {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+}
+/* An app's frame takes the box's height; the app scrolls inside it if it needs more. */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child .cx-custom__frame {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+}
+/* Pictures, diagrams and videos scale into the box, keeping their shape. */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="image"], [data-content-type="figure"], [data-content-type="video"], [data-content-type="manimVideo"], [data-content-type="mermaid"]) :is(.bn-file-block-content-wrapper, .bn-visual-media-wrapper, .group\/figure, .group\/figure > div),
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="image"], [data-content-type="figure"], [data-content-type="video"], [data-content-type="manimVideo"], [data-content-type="mermaid"]) :is(.bn-file-block-content-wrapper, .bn-visual-media-wrapper, .group\/figure, .group\/figure > div) {
+  width: 100% !important;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="image"], [data-content-type="figure"], [data-content-type="video"], [data-content-type="manimVideo"], [data-content-type="mermaid"]) :is(img, video, svg),
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="image"], [data-content-type="figure"], [data-content-type="video"], [data-content-type="manimVideo"], [data-content-type="mermaid"]) :is(img, video, svg) {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="codeBlock"]) > pre,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="codeBlock"]) > pre {
+  height: 100%;
+}
+/* A table: rows share the height, columns the width. */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="table"]) :is(.tableWrapper, .tableWrapper-inner),
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="table"]) :is(.tableWrapper, .tableWrapper-inner) {
+  height: 100%;
+}
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .bn-block-content:is([data-content-type="table"]) table,
+.osl-el-block .bn-block-group > .bn-block-outer:only-child > .bn-block > .react-renderer > .bn-block-content:is([data-content-type="table"]) table {
   width: 100% !important;
   height: 100%;
 }
