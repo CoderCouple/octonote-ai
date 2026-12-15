@@ -104,6 +104,37 @@ describe("Presenter", () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the slide strip on S to jump to a slide, toggles the laser on L, and shows notes", () => {
+    render(<Presenter deck={deck} fullscreen={false} renderBlocks={renderBlocks} onExit={() => {}} />);
+    expect(screen.queryByRole("list", { name: "Slides" })).toBeNull();
+    key("s");
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(3); // the hidden slide is skipped
+    expect(items[0]!.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByRole("listitem", { name: "Slide 3" }));
+    expect(slideTitleShown()).toBe("The end");
+    expect(screen.getByRole("listitem", { name: "Slide 3" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+
+    const laser = screen.getByRole("button", { name: "Laser pointer" });
+    expect(laser.getAttribute("aria-pressed")).toBe("false");
+    key("l");
+    expect(laser.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.pointerMove(screen.getByRole("dialog"), { pointerType: "mouse", clientX: 40, clientY: 50 });
+    expect(document.querySelector(".osl-laser circle")).toBeTruthy();
+    key("l");
+    expect(document.querySelector(".osl-laser")).toBeNull();
+
+    key("Home");
+    fireEvent.click(screen.getByRole("button", { name: "Presenter notes" }));
+    expect(screen.getByLabelText("Presenter notes", { selector: "div" }).textContent).toBe("Welcome everyone.");
+  });
+
+  it("hides the notes button when no slide has notes", () => {
+    render(<Presenter deck={{ ...deck, slides: deck.slides.map((s) => ({ ...s, notes: "" })) }} fullscreen={false} renderBlocks={renderBlocks} onExit={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Presenter notes" })).toBeNull();
+  });
+
   it("leaves keys alone while someone types into a block", () => {
     render(<Presenter deck={deck} fullscreen={false} renderBlocks={(blocks) => [...renderBlocks(blocks), <input key="field" aria-label="answer" />]} onExit={() => {}} />);
     fireEvent.keyDown(screen.getAllByLabelText("answer")[0]!, { key: "ArrowRight" });

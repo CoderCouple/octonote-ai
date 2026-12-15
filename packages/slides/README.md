@@ -33,7 +33,7 @@ const deck = deckFromNote({ title: note.title, blocks: note.document.blocks });
 - **React:**
   - `SlideStage` lays a slide out at 960 × 540 (or 720 × 540), close to a note's column so blocks keep their proportions, and scales it to fit.
   - `SlideView` draws one slide with your `renderBlocks` and `renderCanvas`.
-  - `Presenter` is full screen, with keys and clickers (→ ← Space PageDown PageUp Home End, a number then Enter), swipe, B for a black screen, Esc, and auto-hiding controls.
+  - `Presenter` is full screen, with keys and clickers (→ ← Space PageDown PageUp Home End, a number then Enter), swipe, B for a black screen, L for a laser pointer, S for a strip of small slides to jump between, a notes panel, Esc, and auto-hiding controls (the same set as presenting a canvas).
   - `PresenterView` (its own window) shows the current and next slide, notes with adjustable size, a timer, and a slide list.
   - `SlideOutline` is a light thumbnail.
 - **The host owns blocks.** Slides never import an editor. `renderBlocks` must put each block's id in `data-id` (BlockNote does), or in the attribute named by `blockIdAttribute`, for builds and morphs to find it.

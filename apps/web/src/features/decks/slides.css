@@ -87,6 +87,26 @@
 .osl-el-block .bn-block-group {
   height: 100%;
 }
+/*
+ * A table alone in its object fills the box: resizing the box stretches or
+ * narrows the table, and the rows share the height. (A box smaller than the
+ * table's columns shrinks it to fit, as any object does.)
+ */
+.osl-el-block .bn-block-group > .bn-block-outer:only-child:has(> .bn-block > .bn-block-content[data-content-type="table"]),
+.osl-el-block .bn-block-outer:only-child > .bn-block:has(> .bn-block-content[data-content-type="table"]),
+.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"],
+.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] .tableWrapper,
+.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] .tableWrapper-inner {
+  height: 100%;
+}
+.osl-el-block .bn-block-outer:only-child > .bn-block > .bn-block-content[data-content-type="table"] table {
+  width: 100% !important;
+  height: 100%;
+}
+/* The room BlockNote keeps around a table for its handles, only while editing it. */
+.osl-el-block .bn-editor:not([contenteditable="true"]) [data-content-type="table"] .tableWrapper {
+  padding: 0;
+}
 
 /* ---- the editor: selection, handles, guides (slide units; sizes set inline per zoom) ---- */
 .oxd-stage {

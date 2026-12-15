@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { visibleDeckSlides, type DeckDocument, type DeckSlide } from "../model.js";
+import { slideTitle, visibleDeckSlides, type DeckDocument, type DeckSlide } from "../model.js";
 import { clampPosition, nextPosition, previousPosition, type DeckPosition } from "../navigation.js";
 import { PresenterView } from "./presenter-view.js";
 import { SlideView, type SlideRenderers } from "./slide-view.js";
-import { SlideStage } from "./stage.js";
+import { SlideStage, STAGE_SIZE } from "./stage.js";
+import { SlideThumbnail } from "./thumbnail.js";
 import { morphPairs, runSlideTransition } from "./transition.js";
 
 export interface PresenterProps extends SlideRenderers {
@@ -65,7 +66,8 @@ function copyStyles(from: Document, to: Document) {
 /**
  * Full-screen presenting: one slide at a time, builds on each click,
  * transitions between slides, a presenter view in its own window, swipe on
- * touch screens, and B for a black screen.
+ * touch screens, B for a black screen, L for a laser pointer and S for a strip
+ * of small slides to jump between.
  */
 export function Presenter({ deck, start, onExit, onPositionChange, overlay, renderNotes, presenterAside, fullscreen = true, ...renderers }: PresenterProps) {
   const slides = useMemo(() => visibleDeckSlides(deck), [deck]);
@@ -76,6 +78,12 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
   const [black, setBlack] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [presenterWin, setPresenterWin] = useState<Window | null>(null);
+  const [laser, setLaser] = useState(false);
+  /** Recent laser positions (relative to the presenter) for the fading trail. */
+  const [trail, setTrail] = useState<{ x: number; y: number; t: number }[]>([]);
+  const [stripOpen, setStripOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
   const [startedAt] = useState(() => Date.now());
   const root = useRef<HTMLDivElement>(null);
   const positionRef = useRef(position);
@@ -168,6 +176,8 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
       else if (key === "Home") go({ slide: 0, step: 0 });
       else if (key === "End") go({ slide: slides.length - 1, step: 0 });
       else if (key === "b" || key === "B" || key === ".") setBlack((b) => !b);
+      else if (key === "l" || key === "L") setLaser((on) => !on);
+      else if (key === "s" || key === "S") setStripOpen((on) => !on);
       else if (key === "Escape") end();
       else return;
       event.preventDefault();
@@ -216,6 +226,25 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
     };
   }, []);
 
+  // The laser trail fades: old points drop every frame while there are any.
+  useEffect(() => {
+    if (!trail.length) return;
+    const frame = requestAnimationFrame(() => {
+      const now = performance.now();
+      setTrail((t) => (t.length && now - t.at(-1)!.t > 1500 ? [] : t.filter((p, i) => i === t.length - 1 || now - p.t < 500)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [trail]);
+  useEffect(() => {
+    if (!laser) setTrail([]);
+  }, [laser]);
+
+  // The strip keeps the current slide in view.
+  useEffect(() => {
+    if (!stripOpen) return;
+    strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [stripOpen, position.slide]);
+
   // Swipe left or right on touch screens.
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
@@ -236,6 +265,9 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
   };
 
   const slide = slides[position.slide];
+  const atEnd = nextPosition(slides, position).slide === position.slide && nextPosition(slides, position).step === position.step;
+  // Published decks carry no notes, so the button shows only when there are some.
+  const hasNotes = slides.some((s) => s.notes.trim());
   const presenterView = (
     <PresenterView
       deck={deck}
@@ -255,12 +287,18 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
   return (
     <div
       ref={root}
-      className={`osl-presenter osl-chrome ${chrome ? "" : "osl-idle"}`}
+      className={`osl-presenter osl-chrome ${chrome ? "" : "osl-idle"}${laser ? " osl-lasering" : ""}`}
       role="dialog"
       aria-label="Presentation"
       aria-modal="true"
       onPointerDown={(e) => {
         if (e.pointerType === "touch") swipe.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        if (!laser || e.pointerType === "touch") return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const now = performance.now();
+        setTrail((t) => [...t.filter((p) => now - p.t < 500), { x: e.clientX - rect.left, y: e.clientY - rect.top, t: now }]);
       }}
       onPointerUp={(e) => {
         const s = swipe.current;
@@ -281,22 +319,73 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
       </SlideStage>
       {black ? <button type="button" className="osl-black" aria-label="Screen off. Press B or click to show the slide." onClick={() => setBlack(false)} /> : null}
       {overlay ? <div className="osl-overlay">{overlay}</div> : null}
+      {laser && trail.length > 0 ? (
+        <svg className="osl-laser" aria-hidden="true">
+          <polyline points={trail.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#ef4444" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />
+          <circle cx={trail.at(-1)!.x} cy={trail.at(-1)!.y} r={7} fill="#ef4444" />
+          <circle cx={trail.at(-1)!.x} cy={trail.at(-1)!.y} r={14} fill="#ef4444" opacity={0.25} />
+        </svg>
+      ) : null}
+      {stripOpen && slides.length ? (
+        <div
+          ref={strip}
+          className="osl-strip"
+          role="list"
+          aria-label="Slides"
+          // A swipe along the strip scrolls it; it must not change slides.
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+        >
+          {slides.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              role="listitem"
+              className="osl-strip-slide"
+              style={{ aspectRatio: `${STAGE_SIZE[deck.aspect].width} / ${STAGE_SIZE[deck.aspect].height}` }}
+              aria-current={i === position.slide}
+              aria-label={`Slide ${i + 1}`}
+              onClick={() => go({ slide: i, step: 0 })}
+            >
+              <SlideThumbnail deck={deck} slide={s} {...renderers} />
+              <span className="osl-strip-num">{i + 1}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {notesOpen && slide ? (
+        <div className="osl-notes" aria-label="Presenter notes">
+          {slide.notes.trim() ? (renderNotes ? renderNotes(slide.notes) : <div className="osl-notes-text">{slide.notes}</div>) : <span className="osl-notes-empty">No notes for this slide.</span>}
+        </div>
+      ) : null}
       <div className="osl-bar" role="toolbar" aria-label="Presentation controls">
-        <button type="button" onClick={goBack} aria-label="Back">
-          ←
+        <button type="button" className="osl-icon" onClick={goBack} disabled={position.slide === 0 && position.step === 0} aria-label="Back">
+          <Glyph d="M15 6l-6 6 6 6" />
         </button>
         <span className="osl-count" aria-live="polite">
           {slides.length ? `${position.slide + 1} / ${slides.length}` : "0 / 0"}
         </span>
-        <button type="button" onClick={goNext} aria-label="Next">
-          →
+        {slide && slideTitle(slide) ? <span className="osl-title">{slideTitle(slide)}</span> : null}
+        <button type="button" className="osl-icon" onClick={goNext} disabled={atEnd} aria-label="Next">
+          <Glyph d="M9 6l6 6-6 6" />
         </button>
         <span className="osl-sep" />
-        <button type="button" onClick={openPresenterView}>
-          Presenter view
+        <button type="button" className="osl-icon" aria-pressed={stripOpen} onClick={() => setStripOpen((on) => !on)} title="Slide strip (S)" aria-label="Slide strip">
+          <Glyph d="M3 15h5v5H3zM10 15h5v5h-5zM17 15h4v5h-4zM5 4h14v8H5z" />
         </button>
-        <button type="button" onClick={() => setBlack(true)} title="Black screen (B)">
-          Black
+        <button type="button" className="osl-icon" aria-pressed={laser} onClick={() => setLaser((on) => !on)} title="Laser pointer (L)" aria-label="Laser pointer">
+          <Glyph d="M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 3v3M12 18v3M3 12h3M18 12h3" />
+        </button>
+        {hasNotes ? (
+          <button type="button" className="osl-icon" aria-pressed={notesOpen} onClick={() => setNotesOpen((on) => !on)} title="Presenter notes" aria-label="Presenter notes">
+            <Glyph d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
+          </button>
+        ) : null}
+        <button type="button" className="osl-icon" onClick={() => setBlack(true)} title="Black screen (B)" aria-label="Black screen">
+          <Glyph d="M3 5h18v12H3zM8 21h8M12 17v4M4 6l16 10" />
+        </button>
+        <button type="button" className="osl-icon" aria-pressed={!!presenterWin} onClick={openPresenterView} title="Presenter view: this slide, the next one, notes and timer in a separate window" aria-label="Presenter view">
+          <Glyph d="M3 5h12v9H3zM17 9h4v10h-9v-3M6 18h6" />
         </button>
         <button type="button" onClick={end} title="End (Esc)">
           End
@@ -304,5 +393,14 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
       </div>
       {presenterWin && !presenterWin.closed ? createPortal(presenterView, presenterWin.document.body) : null}
     </div>
+  );
+}
+
+/** A line icon for the controls (the canvas's presenting icons). */
+function Glyph({ d }: { d: string }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }
