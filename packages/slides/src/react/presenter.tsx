@@ -79,7 +79,9 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
   const [chrome, setChrome] = useState(true);
   const [presenterWin, setPresenterWin] = useState<Window | null>(null);
   const [laser, setLaser] = useState(false);
-  /** Recent laser positions (relative to the presenter) for the fading trail. */
+  /** Where the laser dot is (relative to the presenter), while the pointer is over it. */
+  const [dot, setDot] = useState<{ x: number; y: number } | null>(null);
+  /** Recent positions while the button is held, for the fading line. */
   const [trail, setTrail] = useState<{ x: number; y: number; t: number }[]>([]);
   const [stripOpen, setStripOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -236,7 +238,9 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
     return () => cancelAnimationFrame(frame);
   }, [trail]);
   useEffect(() => {
-    if (!laser) setTrail([]);
+    if (laser) return;
+    setTrail([]);
+    setDot(null);
   }, [laser]);
 
   // The strip keeps the current slide in view.
@@ -297,9 +301,14 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
       onPointerMove={(e) => {
         if (!laser || e.pointerType === "touch") return;
         const rect = e.currentTarget.getBoundingClientRect();
+        const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        setDot(at);
+        // The line draws only while the button (or the trackpad) is pressed.
+        if (!(e.buttons & 1)) return;
         const now = performance.now();
-        setTrail((t) => [...t.filter((p) => now - p.t < 500), { x: e.clientX - rect.left, y: e.clientY - rect.top, t: now }]);
+        setTrail((t) => [...t.filter((p) => now - p.t < 500), { ...at, t: now }]);
       }}
+      onPointerLeave={() => setDot(null)}
       onPointerUp={(e) => {
         const s = swipe.current;
         swipe.current = null;
@@ -319,11 +328,13 @@ export function Presenter({ deck, start, onExit, onPositionChange, overlay, rend
       </SlideStage>
       {black ? <button type="button" className="osl-black" aria-label="Screen off. Press B or click to show the slide." onClick={() => setBlack(false)} /> : null}
       {overlay ? <div className="osl-overlay">{overlay}</div> : null}
-      {laser && trail.length > 0 ? (
+      {laser && dot ? (
         <svg className="osl-laser" aria-hidden="true">
-          <polyline points={trail.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#ef4444" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />
-          <circle cx={trail.at(-1)!.x} cy={trail.at(-1)!.y} r={7} fill="#ef4444" />
-          <circle cx={trail.at(-1)!.x} cy={trail.at(-1)!.y} r={14} fill="#ef4444" opacity={0.25} />
+          {trail.length > 1 ? (
+            <polyline points={trail.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#ef4444" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />
+          ) : null}
+          <circle cx={dot.x} cy={dot.y} r={7} fill="#ef4444" />
+          <circle cx={dot.x} cy={dot.y} r={14} fill="#ef4444" opacity={0.25} />
         </svg>
       ) : null}
       {stripOpen && slides.length ? (

@@ -366,7 +366,9 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const [presentStartedAt, setPresentStartedAt] = useState(0);
   const laserRef = useRef(false);
   laserRef.current = laser;
-  /** Recent laser positions (screen coordinates) for the fading trail. */
+  /** Where the laser dot is (screen coordinates), while the pointer is over the canvas. */
+  const [laserDot, setLaserDot] = useState<{ x: number; y: number } | null>(null);
+  /** Recent laser positions while the button is held, for the fading line. */
   const [laserTrail, setLaserTrail] = useState<{ x: number; y: number; t: number }[]>([]);
   const readOnly = !!props.readOnly || presenting !== null;
   const templates = props.templates ?? CANVAS_TEMPLATES;
@@ -1752,12 +1754,20 @@ export function OctoCanvas(props: OctoCanvasProps) {
       onPointerMove={(e) => {
         if (presenting !== null && laser) {
           const rect = rootRef.current!.getBoundingClientRect();
-          const now = performance.now();
-          setLaserTrail((trail) => [...trail.filter((p) => now - p.t < 500), { x: e.clientX - rect.left, y: e.clientY - rect.top, t: now }]);
+          const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+          setLaserDot(at);
+          // The line draws only while the button (or the trackpad) is pressed.
+          if (e.buttons & 1) {
+            const now = performance.now();
+            setLaserTrail((trail) => [...trail.filter((p) => now - p.t < 500), { ...at, t: now }]);
+          }
         }
         if (props.onPresenceChange) reportCursor(toWorld(e.clientX, e.clientY));
       }}
-      onPointerLeave={props.onPresenceChange ? () => reportCursor(null) : undefined}
+      onPointerLeave={() => {
+        setLaserDot(null);
+        if (props.onPresenceChange) reportCursor(null);
+      }}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
@@ -2113,11 +2123,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
           {slides[presenting]?.notes ? slides[presenting]!.notes : <span className="occ-muted">No notes for this slide. Add them in the Slides panel.</span>}
         </div>
       )}
-      {presenting !== null && laser && laserTrail.length > 0 && (
+      {presenting !== null && laser && laserDot && (
         <svg className="occ-laser" aria-hidden="true">
-          <polyline points={laserTrail.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#ef4444" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />
-          <circle cx={laserTrail.at(-1)!.x} cy={laserTrail.at(-1)!.y} r={7} fill="#ef4444" />
-          <circle cx={laserTrail.at(-1)!.x} cy={laserTrail.at(-1)!.y} r={14} fill="#ef4444" opacity={0.25} />
+          {laserTrail.length > 1 && <polyline points={laserTrail.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#ef4444" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.45} />}
+          <circle cx={laserDot.x} cy={laserDot.y} r={7} fill="#ef4444" />
+          <circle cx={laserDot.x} cy={laserDot.y} r={14} fill="#ef4444" opacity={0.25} />
         </svg>
       )}
       {slidesOpen && presenting === null && (

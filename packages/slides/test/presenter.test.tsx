@@ -120,8 +120,15 @@ describe("Presenter", () => {
     expect(laser.getAttribute("aria-pressed")).toBe("false");
     key("l");
     expect(laser.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.pointerMove(screen.getByRole("dialog"), { pointerType: "mouse", clientX: 40, clientY: 50 });
+    const stage = screen.getByRole("dialog");
+    // Moving shows the dot; the line draws only while the button is held.
+    fireEvent.pointerMove(stage, { pointerType: "mouse", clientX: 40, clientY: 50 });
+    fireEvent.pointerMove(stage, { pointerType: "mouse", clientX: 60, clientY: 70 });
     expect(document.querySelector(".osl-laser circle")).toBeTruthy();
+    expect(document.querySelector(".osl-laser polyline")).toBeNull();
+    fireEvent.pointerMove(stage, { pointerType: "mouse", buttons: 1, clientX: 80, clientY: 90 });
+    fireEvent.pointerMove(stage, { pointerType: "mouse", buttons: 1, clientX: 100, clientY: 110 });
+    expect(document.querySelector(".osl-laser polyline")).toBeTruthy();
     key("l");
     expect(document.querySelector(".osl-laser")).toBeNull();
 
