@@ -186,6 +186,16 @@
   width: 100% !important;
   height: 100%;
 }
+/*
+ * Clicking into a block on a slide (an app, a mind map) makes BlockNote select
+ * it and draw its blue "selected block" outline. On a slide that's only being
+ * shown, nothing is being edited, so no outline; editing a block in place keeps it.
+ */
+.osl-slide .bn-editor:not([contenteditable="true"]) .ProseMirror-selectednode,
+.osl-slide .bn-editor:not([contenteditable="true"]) .ProseMirror-selectednode > *,
+.osl-slide .bn-editor:not([contenteditable="true"]) .ProseMirror-selectednode > .bn-block-content > * {
+  outline: none;
+}
 /* The room BlockNote keeps around a table for its handles, only while editing it. */
 .osl-el-block .bn-editor:not([contenteditable="true"]) [data-content-type="table"] .tableWrapper {
   padding: 0;
