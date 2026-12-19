@@ -207,6 +207,12 @@ export interface NeuralItem extends ItemBase {
   cut?: string[];
   /** Neurons marked for dropout (switched off). */
   dropped?: number[];
+  /** Layers: false hides the parameters shown under it (W and b, or an input layer's x). */
+  params?: boolean;
+  /** Layers: W as the book shapes it, `weights[input][neuron]` (inputs from the layer feeding it). */
+  weights?: number[][];
+  /** Layers: b, one per neuron. */
+  biases?: number[];
 }
 
 export type CanvasItem = ShapeItem | TextItem | StickyItem | PenItem | LineItem | IconItem | ImageItem | FrameItem | CodeItem | FigureItem | NeuralItem;

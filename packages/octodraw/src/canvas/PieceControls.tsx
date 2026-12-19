@@ -1,5 +1,6 @@
 import type { Activation } from '../neural/model';
 import type { NeuralItem } from './model';
+import { randomParams } from '../neural/pieces';
 import { ActivationPicker, Stepper } from './NeuralControls';
 
 // Controls right under a selected neural piece: change it in place.
@@ -10,7 +11,7 @@ const ROLES = [
   ['output', 'Output'],
 ] as const;
 
-export function PieceControls({ item, left, top, onPatch }: { item: NeuralItem; left: number; top: number; onPatch: (patch: Partial<NeuralItem>) => void }) {
+export function PieceControls({ item, left, top, inputs, onPatch }: { item: NeuralItem; left: number; top: number; inputs?: number; onPatch: (patch: Partial<NeuralItem>) => void }) {
   const activation = item.activation && item.activation !== 'linear' ? (item.activation as Activation) : undefined;
   return (
     <div className="occ-piece-bar occ-chrome" style={{ left, top }} role="toolbar" aria-label="Change this piece" onPointerDown={(e) => e.stopPropagation()}>
@@ -26,6 +27,19 @@ export function PieceControls({ item, left, top, onPatch }: { item: NeuralItem; 
           <span className="occ-piece-label">{item.role === 'input' ? 'Inputs' : 'Neurons'}</span>
           <Stepper label={item.role === 'input' ? 'inputs' : 'neurons'} value={item.size} onChange={(size) => onPatch({ size })} />
           {item.role !== 'input' && <ActivationPicker label="Activation" value={activation} onChange={(a) => onPatch({ activation: a })} />}
+          <button type="button" className="occ-piece-btn" aria-pressed={item.params !== false} title={item.role === 'input' ? 'Show the input vector x under the layer' : 'Show the weight matrix W and bias vector b under the layer'} onClick={() => onPatch({ params: item.params === false ? undefined : false })}>
+            {item.role === 'input' ? 'x' : 'W & b'}
+          </button>
+          {item.role !== 'input' && !!inputs && (
+            <button type="button" className="occ-piece-btn" title="Fill W with small random numbers (0.01 × normal) and b with zeros, as the book starts" onClick={() => onPatch({ ...randomParams(inputs, item.size, Date.now() % 100000), params: undefined })}>
+              Random
+            </button>
+          )}
+          {item.role !== 'input' && (item.weights || item.biases) && (
+            <button type="button" className="occ-piece-btn" title="Back to symbols (w₁₁, b₁…)" onClick={() => onPatch({ weights: undefined, biases: undefined })}>
+              Clear
+            </button>
+          )}
         </>
       )}
       {item.piece === 'neuron' && (
@@ -70,6 +84,9 @@ export const PIECE_CONTROLS_CSS = `
 .occ-pick-bar button:disabled { opacity: 0.4; cursor: default; }
 .occ-piece-bar { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--od-color-raised); border: 1px solid var(--od-color-border); border-radius: var(--od-radius-lg); box-shadow: var(--od-shadow-chrome); white-space: nowrap; font-size: 12.5px; color: var(--od-color-text); }
 .occ-piece-bar .occ-seg button { padding: 0 8px; }
+.occ-piece-btn { height: 26px; padding: 0 9px; border: 1px solid var(--od-color-border); border-radius: var(--od-radius-sm); background: var(--od-color-surface); color: var(--od-color-text); font: inherit; font-size: 12px; cursor: pointer; }
+.occ-piece-btn:hover { background: var(--od-color-hover); }
+.occ-piece-btn[aria-pressed="true"] { border-color: var(--od-color-accent); color: var(--od-color-accent); }
 .occ-piece-label { color: var(--od-color-text-muted); font-size: 12px; }
 .occ-piece-bar .occ-nn-select { width: 112px; }
 `;

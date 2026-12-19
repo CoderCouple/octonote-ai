@@ -91,7 +91,7 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
-import { connectLayers, connectNeurons, forgetLayers, layerCentres, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
+import { connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
@@ -1782,6 +1782,8 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const enteredFigure = entered ? (shown.items.find((i) => i.id === entered && i.type === 'figure') as FigureItem | undefined) : undefined;
   const selBox = boundsOf(selectedItems);
   const single = selectedItems.length === 1 ? selectedItems[0]! : undefined;
+  // How many inputs each neural layer gets (its W has that many rows).
+  const layerInputCounts = useMemo(() => layerInputs(shown.items), [shown.items]);
   const k = cam.k;
   // Presenting a frame or figure shows only that slide, not what sits next to it
   // on the canvas (the camera's margin would). Clipped in world units, with room
@@ -1963,7 +1965,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
             case 'neural':
               return (
                 <svg key={item.id} data-item-id={item.id} className="occ-item" style={{ position: 'absolute', left: item.x, top: item.y, width: item.w, height: item.h, opacity: item.opacity, overflow: 'visible' }} width={item.w} height={item.h}>
-                  <PieceSvg item={item} theme={theme} selectedNeuron={neuronPick?.item === item.id ? neuronPick.index : undefined} />
+                  <PieceSvg item={item} theme={theme} selectedNeuron={neuronPick?.item === item.id ? neuronPick.index : undefined} inputs={layerInputCounts.get(item.id)} />
                 </svg>
               );
             case 'figure':
@@ -2165,12 +2167,16 @@ export function OctoCanvas(props: OctoCanvasProps) {
       {single?.type === 'neural' && !single.locked && !preview && !editing && !readOnly && !neuronPick && (
         <PieceControls
           item={single}
+          inputs={layerInputCounts.get(single.id)}
           // Kept inside the view (the bar is up to ~460px wide).
           left={Math.round(Math.max(8, Math.min(cam.x + single.x * cam.k, (rootRef.current?.clientWidth ?? Infinity) - 470)))}
           top={(() => {
             // Under the piece, or above it when it sits near the bottom of the view.
             const below = cam.y + (single.y + single.h) * cam.k + 10;
-            return Math.round(below + 44 > (rootRef.current?.clientHeight ?? Infinity) - 56 ? cam.y + single.y * cam.k - 50 : below);
+            const above = cam.y + single.y * cam.k - 50;
+            // Layers show W and b underneath, so their bar goes above them.
+            const layerWithParams = single.piece === 'layer' && single.params !== false;
+            return Math.round(layerWithParams && above > 8 ? above : below + 44 > (rootRef.current?.clientHeight ?? Infinity) - 56 ? above : below);
           })()}
           onPatch={(patch) => {
             const current = getItem(docRef.current, single.id);

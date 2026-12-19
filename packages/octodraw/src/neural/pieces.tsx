@@ -236,6 +236,33 @@ export function pieceLinks(items: CanvasItem[]): PieceLink[] {
   return out;
 }
 
+/** How many inputs each layer gets: the size of the layer feeding it (snapped or linked). */
+export function layerInputs(items: CanvasItem[]): Map<string, number> {
+  const chain = layerChain(items);
+  const out = new Map<string, number>();
+  for (const a of items.filter(isLayer)) {
+    const targets = new Set([...(a.next ?? []), ...(chain.has(a.id) ? [chain.get(a.id)!] : [])]);
+    for (const id of targets) out.set(id, (out.get(id) ?? 0) + a.size);
+  }
+  return out;
+}
+
+/** Starting weights as the book makes them (0.01 · a normal sample, seeded) and zero biases. */
+export function randomParams(inputs: number, neurons: number, seed: number): { weights: number[][]; biases: number[] } {
+  let a = seed >>> 0 || 1;
+  const uniform = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296 || 1e-9;
+  };
+  const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  const n = Math.min(inputs, 2048);
+  const m = Math.min(neurons, 2048);
+  return { weights: Array.from({ length: n }, () => Array.from({ length: m }, () => Number((0.01 * normal()).toFixed(4)))), biases: Array.from({ length: m }, () => 0) };
+}
+
 type Patch = Partial<NeuralItem>;
 const patchItems = (doc: CanvasDocument, patches: Map<string, Patch>): CanvasDocument =>
   patches.size ? { ...doc, items: doc.items.map((i) => (patches.has(i.id) ? ({ ...i, ...patches.get(i.id)! } as CanvasItem) : i)) } : doc;
@@ -324,9 +351,15 @@ const SUB = '₀₁₂₃₄₅₆₇₈₉';
 const sub = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 
 /** A piece drawn in its own box (0,0 top-left). */
-export function PieceSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Theme; selectedNeuron?: number }) {
+export function PieceSvg({ item, theme, selectedNeuron, inputs }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
   if (item.piece === 'matrix' || item.piece === 'vector') return <DataSvg item={item} theme={theme} />;
-  return item.piece === 'layer' ? <LayerSvg item={item} theme={theme} selectedNeuron={selectedNeuron} /> : <NeuronSvg item={item} theme={theme} />;
+  if (item.piece !== 'layer') return <NeuronSvg item={item} theme={theme} />;
+  return (
+    <>
+      <LayerSvg item={item} theme={theme} selectedNeuron={selectedNeuron} />
+      {item.params !== false && <ParamsSvg item={item} theme={theme} inputs={inputs} />}
+    </>
+  );
 }
 
 function LayerSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Theme; selectedNeuron?: number }) {
@@ -365,6 +398,99 @@ function LayerSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Th
       <text x={LAYER_W / 2} y={h - 18} textAnchor="middle" fontFamily={theme.font.sans} fontSize={11.5} fill={theme.color.textMuted}>
         {detail}
       </text>
+    </g>
+  );
+}
+
+// --- A layer's parameters, drawn under it --------------------------------------
+
+const P = { cell: 38, row: 22, max: 4, font: 10 } as const;
+
+/** Compact matrix: first and last rows / columns around ⋮ / ⋯. */
+function MiniMatrix({ x, y, rows, cols, cell, theme, color, width = P.cell }: { x: number; y: number; rows: number; cols: number; cell: (r: number, c: number) => string; theme: Theme; color: string; width?: number }) {
+  const pick = (n: number) => {
+    const vis = visibleNeurons(Math.max(1, n), P.max);
+    const out: (number | undefined)[] = [];
+    vis.indices.forEach((i, k) => {
+      out.push(i);
+      if (vis.gapAfter === k) out.push(undefined);
+    });
+    return out;
+  };
+  const rs = pick(rows);
+  const cs = pick(cols);
+  const w = cs.length * width;
+  const h = rs.length * P.row;
+  return (
+    <g>
+      {rs.map((r, ri) =>
+        cs.map((c, ci) => (
+          <text key={`${ri}:${ci}`} x={x + ci * width + width / 2} y={y + ri * P.row + P.row / 2} dy="0.35em" textAnchor="middle" fontFamily={theme.font.mono} fontSize={P.font} fill={r === undefined || c === undefined ? theme.color.textMuted : theme.color.text}>
+            {r === undefined ? (c === undefined ? '' : '⋮') : c === undefined ? '⋯' : cell(r, c)}
+          </text>
+        )),
+      )}
+      <path d={`M${x + 4} ${y} H${x} V${y + h} H${x + 4}`} fill="none" stroke={color} strokeWidth={1.25} />
+      <path d={`M${x + w - 4} ${y} H${x + w} V${y + h} H${x + w - 4}`} fill="none" stroke={color} strokeWidth={1.25} />
+    </g>
+  );
+}
+
+/** Size of a compact matrix, for laying out. */
+/** Numbers need wider cells than symbols. */
+const WIDE = 48;
+const miniSize = (rows: number, cols: number, width: number = P.cell) => {
+  const slots = (n: number) => {
+    const vis = visibleNeurons(Math.max(1, n), P.max);
+    return vis.indices.length + (vis.gapAfter !== undefined ? 1 : 0);
+  };
+  return { w: slots(cols) * width, h: slots(rows) * P.row };
+};
+
+/** The box a piece draws in, including a layer's parameters under it (for export bounds). */
+export function pieceBounds(item: NeuralItem, inputs?: number): { x: number; y: number; w: number; h: number } {
+  if (item.piece !== 'layer' || item.params === false) return item;
+  const extra = item.role === 'input' ? 26 + miniSize(1, item.size).h : inputs ? 26 + miniSize(inputs, item.size).h + 26 + miniSize(1, item.size).h + 4 : 24;
+  const w = Math.max(LAYER_W, item.role === 'input' ? miniSize(1, item.size).w : inputs ? miniSize(inputs, item.size, item.weights ? WIDE : P.cell).w : 220);
+  return { x: item.x + LAYER_W / 2 - w / 2, y: item.y, w, h: item.h + extra };
+}
+
+/** W and b under a hidden or output layer (book shapes: W is inputs × neurons, b is 1 × neurons); x under an input layer. */
+function ParamsSvg({ item, theme, inputs }: { item: NeuralItem; theme: Theme; inputs?: number }) {
+  const { h } = pieceSize(item);
+  const cx = LAYER_W / 2;
+  const label = (x: number, y: number, text: string) => (
+    <text x={x} y={y} textAnchor="middle" fontFamily={theme.font.sans} fontSize={11} fill={theme.color.textMuted}>
+      {text}
+    </text>
+  );
+  const paint = neuralPaint(theme, item.role ?? 'hidden', item.color);
+  if (item.role === 'input') {
+    const values = item.values as number[] | undefined;
+    const s = miniSize(1, item.size);
+    const top = h + 26;
+    return (
+      <g pointerEvents="none">
+        {label(cx, h + 18, `x · (1, ${item.size})`)}
+        <MiniMatrix x={cx - s.w / 2} y={top} rows={1} cols={item.size} cell={(_, c) => (values?.[c] !== undefined ? formatNumber(values[c]!) : `x${sub(c + 1)}`)} theme={theme} color={paint.stroke} />
+      </g>
+    );
+  }
+  if (!inputs) {
+    return <g pointerEvents="none">{label(cx, h + 18, 'connect a layer before it to get W and b')}</g>;
+  }
+  const wWidth = item.weights ? WIDE : P.cell;
+  const bWidth = item.biases ? WIDE : P.cell;
+  const W = miniSize(inputs, item.size, wWidth);
+  const B = miniSize(1, item.size, bWidth);
+  const wTop = h + 26;
+  const bLabel = wTop + W.h + 18;
+  return (
+    <g pointerEvents="none">
+      {label(cx, h + 18, `W · (${inputs}, ${item.size})`)}
+      <MiniMatrix x={cx - W.w / 2} y={wTop} rows={inputs} cols={item.size} cell={(r, c) => (item.weights?.[r]?.[c] !== undefined ? formatNumber(item.weights[r]![c]!) : `w${sub(r + 1)}${sub(c + 1)}`)} theme={theme} color={paint.stroke} width={wWidth} />
+      {label(cx, bLabel, `b · (1, ${item.size})`)}
+      <MiniMatrix x={cx - B.w / 2} y={bLabel + 8} rows={1} cols={item.size} cell={(_, c) => (item.biases?.[c] !== undefined ? formatNumber(item.biases[c]!) : `b${sub(c + 1)}`)} theme={theme} color={paint.stroke} width={bWidth} />
     </g>
   );
 }

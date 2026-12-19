@@ -1,4 +1,4 @@
-import { PieceLinks, PieceSvg } from '../neural/pieces';
+import { layerInputs, pieceBounds, PieceLinks, PieceSvg } from '../neural/pieces';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { resolveIcon, type IconSet } from '../icons/resolve';
@@ -119,7 +119,7 @@ function itemSvg(item: CanvasItem, doc: CanvasDocument, o: CanvasSvgOptions): Re
     case 'neural':
       return (
         <g transform={`translate(${item.x} ${item.y})`}>
-          <PieceSvg item={item} theme={theme} />
+          <PieceSvg item={item} theme={theme} inputs={layerInputs(doc.items).get(item.id)} />
         </g>
       );
     case 'figure': {
@@ -148,7 +148,8 @@ export function renderCanvasSvg(doc: CanvasDocument, options: CanvasSvgOptions):
   const wanted = options.ids ? new Set(options.ids) : undefined;
   const items = wanted ? doc.items.filter((i) => wanted.has(i.id)) : doc.items;
   // Figures' titles sit above their boxes; make room for them.
-  const box = boundsOf(items.map((i) => (i.type === 'figure' ? { ...i, y: i.y - FIGURE_TITLE.space, h: i.h + FIGURE_TITLE.space } : i))) ?? { x: 0, y: 0, w: 1, h: 1 };
+  const inputs = layerInputs(doc.items);
+  const box = boundsOf(items.map((i) => (i.type === 'figure' ? { ...i, y: i.y - FIGURE_TITLE.space, h: i.h + FIGURE_TITLE.space } : i.type === 'neural' ? { ...i, ...pieceBounds(i, inputs.get(i.id)) } : i))) ?? { x: 0, y: 0, w: 1, h: 1 };
   const width = Math.ceil(box.w + padding * 2);
   const height = Math.ceil(box.h + padding * 2);
   const body = renderToStaticMarkup(createElement('g', { transform: `translate(${padding - box.x} ${padding - box.y})` }, createElement(PieceLinks, { key: 'occ-nn-links', items, theme: options.theme }), ...items.map((item) => createElement('g', { key: item.id, transform: item.rotation ? `rotate(${item.rotation} ${item.x + item.w / 2} ${item.y + item.h / 2})` : undefined, opacity: item.opacity }, itemSvg(item, doc, options)))));

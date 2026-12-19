@@ -21,6 +21,9 @@ Press **N** on a canvas (or **+ › Neural Network**) to open the shelf. The **P
   - Layers: the layer type (Input, Hidden, Output), − / + or a typed number of neurons, and the activation.
   - Neurons: the number of inputs and the activation.
   - Matrices: the shape, rows × columns. Vectors: the length.
+- **Weights and biases:** under each hidden and output layer are its weight matrix **W** and bias vector **b**, shaped as in the book: W is (inputs, neurons), where the inputs are the neurons of the layer feeding it, and b is (1, neurons). An input layer shows its inputs **x** (1, inputs). The shapes follow the connections, so adding a neuron to one layer adds a row to the next layer's W.
+  - **Random** fills W with small random numbers (0.01 × a normal sample) and b with zeros, the way the book starts a layer. **Clear** goes back to symbols (w₁₁, b₁…).
+  - **W & b** (or **x**) in the layer's bar hides or shows them.
 - **One neuron:** click a neuron in a layer to pick it, then **Mark for dropout** (it's crossed out and its connections fade) or **Delete** it (or press Delete).
 - **Connections:**
   - Click a connection to pick it, then **Delete** it.
