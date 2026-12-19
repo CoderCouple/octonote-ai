@@ -4,6 +4,7 @@ import { renderSourceSvg } from '../src/export/source';
 import { validateDiagram } from '../src/ai/generate';
 import { droppedNeurons, layoutNeural, visibleNeurons } from '../src/neural/layout';
 import { activate, formatNumber } from '../src/neural/math';
+import { addHiddenLayer, dropTileOnNeural } from '../src/neural/edit';
 import { parseNeural } from '../src/neural/parse';
 import { NEURAL_TEMPLATES } from '../src/neural/templates';
 import { lightTheme } from '../src/theme/tokens';
@@ -101,5 +102,21 @@ describe('neural figures', () => {
     expect(formatNumber(-0.5)).toBe('−0.5');
     expect(formatNumber(-0.0001)).toBe('0');
     expect(activate('softmax', [1, 1]).map((v) => formatNumber(v))).toEqual(['0.5', '0.5']);
+  });
+
+  it('a Layer dropped on a network adds a hidden layer before the output', () => {
+    const source = 'nn network\n// my net\ninput x [size: 3]\ndense Hidden 1 [size: 4]\ndense Out [size: 2]\n';
+    const next = dropTileOnNeural(source, 'nn-layer')!;
+    expect(next).toBe('nn network\n// my net\ninput x [size: 3]\ndense Hidden 1 [size: 4]\ndense Hidden 2 [size: 4, activation: relu]\ndense Out [size: 2]\n');
+    expect(parseNeural(next).diagnostics).toEqual([]);
+    expect(addHiddenLayer('nn network\ninput x [size: 3]')).toBe('nn network\ninput x [size: 3]\ndense Hidden 1 [size: 4, activation: relu]');
+  });
+
+  it('a Set dropped on a batch adds a set; other drops make a new figure', () => {
+    const batch = 'nn batch\nset 1, 2 [label: a]\nset 3, 4\nbiases 1';
+    expect(dropTileOnNeural(batch, 'nn-set')).toBe('nn batch\nset 1, 2 [label: a]\nset 3, 4\nset 3, 4\nbiases 1');
+    expect(dropTileOnNeural('nn batch\nsets 5 [inputs: 3]', 'nn-set')).toBe('nn batch\nsets 5 [inputs: 3]\nset 0, 0, 0');
+    expect(dropTileOnNeural(batch, 'nn-layer')).toBeUndefined();
+    expect(dropTileOnNeural('A > B', 'nn-layer')).toBeUndefined();
   });
 });

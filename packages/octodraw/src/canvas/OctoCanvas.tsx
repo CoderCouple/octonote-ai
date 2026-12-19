@@ -10,7 +10,7 @@ import { OctoDiagram, useResolvedScheme, type CopyFormat, type ExportFormat, typ
 import { themeCssVariables, themes as builtInThemes, type ColorScheme, type Theme } from '../theme/tokens';
 import { CommentLayer, type DraftThread } from './Comments';
 import { renderCanvasSvg } from './export';
-import { INSERT_PALETTE_CSS, InsertPalette, type InsertChoice, type InsertPage } from './InsertPalette';
+import { FIGURE_DRAG_TYPE, INSERT_PALETTE_CSS, InsertPalette, type InsertChoice, type InsertPage } from './InsertPalette';
 import { TOOL_RAIL_CSS, ToolRail } from './ToolRail';
 import { moveSlide, presentationSlides, setSlideHidden, setSlideNotes } from './present';
 import { CODE_FONT_SIZE, CodeView, cssFont, FrameView, IconView, ImageView, linePath, LineView, PenView, shapeLabel, shapePaint, shapeTextPadding, ShapeView, stickyLabel, stickyTextColor, StickyView, TEXT_LINE_HEIGHT, textFont, textLabel, TextView, type ItemContext } from './items';
@@ -89,6 +89,8 @@ import {
   type ItemPatch,
 } from './model';
 import { renderSourceSvg } from '../export/source';
+import { dropTileOnNeural } from '../neural/edit';
+import { NEURAL_TEMPLATES } from '../neural/templates';
 import { CANVAS_TEMPLATES, FIGURE_TEMPLATES, FIGURE_TITLE, figureLabel, figureTitle, type CanvasTemplate } from './templates';
 import type { CanvasChangeMeta } from './useCanvasHistory';
 
@@ -605,6 +607,25 @@ export function OctoCanvas(props: OctoCanvasProps) {
     fitBox(spot);
   };
 
+  /**
+   * A figure tile dropped on the canvas: merged into the neural figure under the
+   * pointer when it fits there (a Layer on a network), else a new figure centred there.
+   */
+  const dropFigureTile = (tile: { id: string; source: string }, at: Point) => {
+    const target = itemAt(docRef.current, at, 0);
+    if (target?.type === 'figure' && !target.locked) {
+      const merged = dropTileOnNeural(target.source, tile.id);
+      if (merged !== undefined) {
+        commit(updateItem(docRef.current, target.id, { source: merged }));
+        setSelection([target.id]);
+        return;
+      }
+    }
+    const figure: FigureItem = { id: newItemId(), type: 'figure', x: Math.round(at.x - 240), y: Math.round(at.y - 160), w: 480, h: 320, source: tile.source, autoSize: true };
+    insert([figure]);
+    followFigure.current = figure.id;
+  };
+
   const choose = (choice: InsertChoice) => {
     setPalette(null);
     rootRef.current?.focus({ preventScroll: true });
@@ -614,7 +635,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
       insert([figure]);
       follow(figure);
     } else if (choice.kind === 'template') {
-      const figure = newFigure(FIGURE_TEMPLATES.find((t) => t.id === choice.id)!.source);
+      const figure = newFigure([...FIGURE_TEMPLATES, ...NEURAL_TEMPLATES].find((t) => t.id === choice.id)!.source);
       insert([figure]);
       follow(figure);
     }
@@ -1361,6 +1382,9 @@ export function OctoCanvas(props: OctoCanvasProps) {
     } else if (key === 'i' && !mod && !event.altKey) {
       event.preventDefault();
       setPalette('icon');
+    } else if (key === 'n' && !mod && !event.altKey) {
+      event.preventDefault();
+      setPalette('neural');
     } else if (mod && key === 'j' && onAskAi) {
       event.preventDefault();
       onAskAi(null);
@@ -1434,7 +1458,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
       const level = followLevel.current?.id === id && performance.now() < followLevel.current.until;
       if (!resize && !level) return;
       const next = resize ? resolveLines(updateItem(docRef.current, id, { w: size.width, h: size.height })) : docRef.current;
-      if (resize) commit(next, { silent: true });
+      if (resize) {
+        commit(next, { silent: true });
+        // Several figures can report their size before the host re-renders: build each resize on the last.
+        docRef.current = next;
+      }
       const box = resize ? { ...item, w: size.width, h: size.height } : item;
       if (level) {
         cameraTouched.current = true;
@@ -1672,6 +1700,12 @@ export function OctoCanvas(props: OctoCanvasProps) {
 
   const onDrop = (event: React.DragEvent) => {
     if (readOnly) return;
+    const tile = event.dataTransfer.getData(FIGURE_DRAG_TYPE);
+    if (tile) {
+      event.preventDefault();
+      dropFigureTile(JSON.parse(tile) as { id: string; source: string }, toWorld(event.clientX, event.clientY));
+      return;
+    }
     const files = [...event.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
     event.preventDefault();
@@ -1772,7 +1806,13 @@ export function OctoCanvas(props: OctoCanvasProps) {
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
-      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDragOver={(e) => {
+        if (readOnly) return;
+        if (e.dataTransfer.types.includes(FIGURE_DRAG_TYPE)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        } else if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
       onClick={(e) => {
         // After a toolbar action (whose button may be gone now), give keyboard focus back to the canvas.
         if (!(e.target as Element).closest('.occ-chrome button')) return;
@@ -1976,10 +2016,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
       {!readOnly && (
         <ToolRail
           tool={tool}
-          insert={palette === 'icon' ? 'icon' : palette ? 'home' : null}
+          insert={palette === 'icon' || palette === 'neural' ? palette : palette ? 'home' : null}
           onTool={(t) => (setPalette(null), setTool(t))}
           onInsert={() => setPalette((p) => (p === 'home' ? null : 'home'))}
           onIcon={() => setPalette((p) => (p === 'icon' ? null : 'icon'))}
+          onNeural={() => setPalette((p) => (p === 'neural' ? null : 'neural'))}
           onAi={onAskAi ? () => onAskAi(null) : undefined}
         />
       )}

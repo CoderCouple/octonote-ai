@@ -25,6 +25,7 @@ import {
   type GenerateResult,
   type IconSet,
   type OctoCanvasHandle,
+  NEURAL_TEMPLATES,
 } from '@octonote/octodraw';
 import { claudeModel, CLAUDE_MODEL, demoModel } from './ai';
 import { CodeEditor } from './CodeEditor';
@@ -62,6 +63,8 @@ const MIN_CODE_WIDTH = 280;
 /** The saved canvas, or one figure holding the code saved by the single-diagram playground. */
 /** ?figures=N: a generated canvas of N figures (all diagram kinds) for trying performance; not saved. */
 const STRESS = Math.min(500, Number(new URLSearchParams(location.search).get('figures')) || 0);
+/** `?neural` shows every neural network figure (not saved). */
+const NEURAL = new URLSearchParams(location.search).has('neural');
 
 function stressCanvas(count: number): CanvasDocument {
   const sources = [...Object.values(EXAMPLES), ...FIGURE_TEMPLATES.map((t) => t.source)];
@@ -72,8 +75,15 @@ function stressCanvas(count: number): CanvasDocument {
   };
 }
 
+function neuralCanvas(): CanvasDocument {
+  const mnist = 'nn network\ntitle MNIST\ninput Pixels [size: 784]\ndense Hidden [size: 64, activation: relu]\ndropout Hidden [rate: 0.25]\ndense Digits [size: 10, activation: softmax]\nhighlight Digits.3\npass forward\n';
+  const sources = [...NEURAL_TEMPLATES.map((t) => t.source), mnist];
+  return { version: 1, items: sources.map((source, i) => ({ id: `nn-${i}`, type: 'figure' as const, x: (i % 2) * 1000, y: Math.floor(i / 2) * 700, w: 900, h: 600, source, autoSize: true })) };
+}
+
 function initialCanvas(): CanvasDocument {
   if (STRESS) return stressCanvas(STRESS);
+  if (NEURAL) return neuralCanvas();
   // Saved in IndexedDB (too big for localStorage): start empty, App loads it.
   if (inIndexedDb(KEYS.canvas)) return { version: 1, items: [] };
   try {
@@ -136,7 +146,7 @@ export function App() {
     });
   }, [change]);
   useEffect(() => {
-    if (ROOM || STRESS || !canvasLoaded.current) return;
+    if (ROOM || STRESS || NEURAL || !canvasLoaded.current) return;
     const timer = setTimeout(() => {
       void saveLarge(KEYS.canvas, JSON.stringify(liveDoc)).then((where) =>
         setStorageNote(where === 'idb' ? 'This canvas is large (images), so it is saved in IndexedDB.' : where === 'failed' ? 'The canvas could not be saved: browser storage is full.' : null),

@@ -1,4 +1,5 @@
 import { useState, type FocusEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { NEURAL_GLYPH } from './InsertPalette';
 import type { CanvasTool } from './OctoCanvas';
 
 interface RailButton {
@@ -25,6 +26,7 @@ const EXTRAS: RailButton[] = [
   { id: 'figure', tool: 'figure', label: 'Figure', key: 'F', d: 'M4 7V4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4' },
   { id: 'comment', tool: 'comment', label: 'Comment', key: 'C', d: 'M4 5h16v11H10l-4 4v-4H4z' },
 ];
+const NEURAL: RailButton = { id: 'neural', label: 'Neural network', key: 'N', d: NEURAL_GLYPH };
 const AI: RailButton = { id: 'ai', label: 'AI Chat', key: '⌘J', d: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z' };
 
 function RailGlyph({ d }: { d: string }) {
@@ -46,14 +48,17 @@ export function ToolRail({
   onTool,
   onInsert,
   onIcon,
+  onNeural,
   onAi,
 }: {
   tool: CanvasTool;
   /** Which Insert page is open, if any (the Icon button opens the 'icon' page). */
-  insert: 'home' | 'icon' | null;
+  insert: 'home' | 'icon' | 'neural' | null;
   onTool: (tool: CanvasTool) => void;
   onInsert: () => void;
   onIcon: () => void;
+  /** Opens the Insert panel on its Neural Network page. */
+  onNeural?: () => void;
   onAi?: () => void;
 }) {
   const [tip, setTip] = useState<{ label: string; key: string; top: number; left: number } | null>(null);
@@ -96,6 +101,7 @@ export function ToolRail({
         {onAi && <div className="occ-rail-group">{button(AI, false, onAi)}</div>}
         <div className="occ-rail-group">{TOOLS.map((b) => (b.tool ? pick(b) : button(b, insert === 'icon', onIcon, 'occ-rail-icon')))}</div>
         <div className="occ-rail-group">{EXTRAS.map(pick)}</div>
+        {onNeural && <div className="occ-rail-group">{button(NEURAL, insert === 'neural', onNeural, 'occ-rail-icon')}</div>}
       </div>
       {tip && (
         <div className="occ-rail-tip occ-chrome" role="tooltip" style={{ top: tip.top, left: tip.left }}>

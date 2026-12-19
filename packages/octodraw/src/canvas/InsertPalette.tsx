@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { listIconNames, resolveIcon } from '../icons/resolve';
 import { Icon } from '../react/DiagramSvg';
 import type { ItemContext } from './items';
+import { NEURAL_TEMPLATES } from '../neural/templates';
 import { FIGURE_TEMPLATES, type CanvasTemplate } from './templates';
 
 export type InsertChoice =
@@ -18,7 +19,10 @@ export type InsertChoice =
   | { kind: 'ai'; prompt: string };
 
 /** The panel's pages: the category list, or one category. */
-export type InsertPage = 'home' | 'code' | 'catalog' | 'shape' | 'icon' | 'device';
+export type InsertPage = 'home' | 'code' | 'catalog' | 'shape' | 'icon' | 'device' | 'neural';
+
+/** Drag data of a figure tile: `{ id, source }` as JSON. */
+export const FIGURE_DRAG_TYPE = 'application/x-octodraw-figure';
 
 interface Entry {
   key: string;
@@ -33,6 +37,8 @@ interface Entry {
   /** Drawn as a square tile (Figure, Code Block, Image). */
   tile?: boolean;
   glyph?: string;
+  /** Can be dragged onto the canvas as a figure with this code. */
+  drag?: { id: string; source: string };
 }
 
 const G = {
@@ -47,13 +53,26 @@ const G = {
   image: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15 8.5a1.5 1.5 0 1 1 0 .01',
 };
 
+/** A circle as path data (so tile glyphs stay one path). */
+const circle = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const NEURAL_GLYPHS: Record<string, string> = {
+  'nn-neuron': [circle(4, 6, 1.6), circle(4, 12, 1.6), circle(4, 18, 1.6), circle(15, 12, 3.6), 'M5.6 6.6L11.6 10.6M5.6 12H11.4M5.6 17.4L11.6 13.4M18.6 12H22'].join(''),
+  'nn-layer': [circle(5, 6, 1.8), circle(5, 12, 1.8), circle(5, 18, 1.8), circle(19, 8.5, 1.8), circle(19, 15.5, 1.8), 'M6.8 6L17.2 8.5M6.8 12L17.2 8.5M6.8 18L17.2 8.5M6.8 6L17.2 15.5M6.8 12L17.2 15.5M6.8 18L17.2 15.5'].join(''),
+  'nn-network': [circle(3.5, 8, 1.5), circle(3.5, 16, 1.5), circle(12, 5, 1.5), circle(12, 12, 1.5), circle(12, 19, 1.5), circle(20.5, 12, 1.5), 'M5 8L10.5 5M5 8L10.5 12M5 8L10.5 19M5 16L10.5 5M5 16L10.5 12M5 16L10.5 19M13.5 5L19 12M13.5 12H19M13.5 19L19 12'].join(''),
+  'nn-set': 'M3 9h18v6H3zM7.5 9v6M12 9v6M16.5 9v6',
+  'nn-batch': 'M3 5h18v14H3zM3 9.67h18M3 14.33h18M7.5 5v14M12 5v14M16.5 5v14',
+};
+export const NEURAL_GLYPH = NEURAL_GLYPHS['nn-network']!;
+
 const CATEGORIES: Entry[] = [
   { key: 'code', section: 'home', label: 'Diagram as Code', hint: 'Create diagrams using code', page: 'code', glyph: G.code },
   { key: 'catalog', section: 'home', label: 'Diagram Catalog', hint: 'Ready-made boards to start from', page: 'catalog', glyph: G.catalog },
   { key: 'shape', section: 'home', label: 'Shape', hint: 'Rectangles, ellipses, diamonds, notes', page: 'shape', glyph: G.shape },
   { key: 'icon', section: 'home', label: 'Icon', hint: 'Thousands of icons', page: 'icon', glyph: G.icon },
   { key: 'device', section: 'home', label: 'Device Frame', hint: 'Phone, tablet, browser frames', page: 'device', glyph: G.device },
+  { key: 'neural', section: 'home', label: 'Neural Network', hint: 'Neurons, layers, networks, batches', page: 'neural', glyph: NEURAL_GLYPH },
 ];
+const NEURAL: Entry[] = NEURAL_TEMPLATES.map((t) => ({ key: t.id, section: 'Neural Network', label: t.label, hint: t.hint, choice: { kind: 'template', id: t.id }, tile: true, glyph: NEURAL_GLYPHS[t.id], drag: { id: t.id, source: t.source } }));
 const TILES: Entry[] = [
   { key: 'figure', section: 'home', label: 'Figure', hint: 'An empty diagram', choice: { kind: 'figure' }, tile: true, glyph: G.figure },
   { key: 'code-block', section: 'home', label: 'Code Block', hint: 'Monospaced snippet', choice: { kind: 'code' }, tile: true, glyph: G.codeBlock },
@@ -73,7 +92,7 @@ const DEVICES: Entry[] = [
   { key: 'desktop', section: 'Device Frame', label: 'Desktop', choice: { kind: 'frame', device: 'desktop' } },
 ];
 const SUGGESTED_ICONS = ['user', 'server', 'database', 'globe', 'cloud', 'lock', 'mobile', 'aws-lambda', 'postgres', 'kafka', 'react', 'github', 'docker', 'kubernetes', 'mail', 'settings'];
-const PAGE_TITLES: Record<InsertPage, string> = { home: 'All Categories', code: 'Diagram as Code', catalog: 'Diagram Catalog', shape: 'Shape', icon: 'Icon', device: 'Device Frame' };
+const PAGE_TITLES: Record<InsertPage, string> = { home: 'All Categories', code: 'Diagram as Code', catalog: 'Diagram Catalog', shape: 'Shape', icon: 'Icon', device: 'Device Frame', neural: 'Neural Network' };
 /** Columns of the icon grid on the Icon page (arrow keys move by rows). */
 const ICON_COLUMNS = 4;
 
@@ -143,13 +162,14 @@ export function InsertPalette({
     if (page === 'catalog') return catalog.filter(match);
     if (page === 'shape') return SHAPES.filter(match);
     if (page === 'device') return DEVICES.filter(match);
+    if (page === 'neural') return NEURAL.filter(match);
     if (page === 'icon') return icons(120);
     if (!q) {
       const ai: Entry[] = aiEnabled ? [{ key: 'ai', section: 'home', label: 'AI Chat', hint: 'Open the assistant', glyph: G.ai }] : [];
       return [...ai, ...CATEGORIES.filter((c) => c.page !== 'catalog' || catalog.length), ...TILES];
     }
     // Searching from the top page looks through everything.
-    const out = [...code, ...catalog, ...SHAPES, ...TILES.map((t) => ({ ...t, section: 'Media', tile: false, glyph: undefined })), ...DEVICES].filter(match);
+    const out = [...code, ...catalog, ...SHAPES, ...NEURAL.map((t) => ({ ...t, tile: false, glyph: undefined })), ...TILES.map((t) => ({ ...t, section: 'Media', tile: false, glyph: undefined })), ...DEVICES].filter(match);
     // After exact matches, so a short query + Enter inserts the match rather than asking the AI.
     if (aiEnabled) out.push({ key: 'ai-prompt', section: 'Assistant', label: `Draw “${query.trim()}” with AI`, choice: { kind: 'ai', prompt: query.trim() } });
     out.push(...icons(36));
@@ -206,6 +226,14 @@ export function InsertPalette({
       'aria-selected': index === active,
       onMouseEnter: () => setActive(index),
       onClick: () => pick(e),
+      ...(e.drag && {
+        draggable: true,
+        title: `${e.hint ?? e.label}. Drag onto the canvas, or click to add.`,
+        onDragStart: (event: DragEvent<HTMLButtonElement>) => {
+          event.dataTransfer.setData(FIGURE_DRAG_TYPE, JSON.stringify(e.drag));
+          event.dataTransfer.effectAllowed = 'copy';
+        },
+      }),
     };
     if (e.icon)
       return (
@@ -278,6 +306,7 @@ export function InsertPalette({
             </div>
           );
         })}
+        {page === 'neural' && !searching && <p className="occ-palette-note">Drag one onto the canvas, or click to add it. Drop a Layer on a network to add a layer, or a Set on a batch to add a set.</p>}
         {tiles.length > 0 && <div className="occ-palette-tiles">{tiles.map(row)}</div>}
       </div>
       <div className="occ-palette-foot">
@@ -311,6 +340,8 @@ export const INSERT_PALETTE_CSS = `
 .occ-palette-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--od-color-text-muted); font: inherit; font-size: 12.5px; cursor: pointer; }
 .occ-palette-tile-box { display: grid; place-items: center; width: 100%; height: 60px; box-sizing: border-box; border: 1px solid var(--od-color-border); border-radius: var(--od-radius-lg); color: var(--od-color-text); }
 .occ-palette-row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: var(--od-radius-md); background: none; color: var(--od-color-text); font: inherit; text-align: left; cursor: pointer; }
+.occ-palette-note { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--od-color-text-muted); }
+.occ-palette-tile[draggable="true"] { cursor: grab; }
 .occ-palette-hint { color: var(--od-color-text-muted); font-size: 12px; }
 .occ-palette-grid { display: grid; grid-template-columns: repeat(${ICON_COLUMNS}, minmax(0, 1fr)); gap: 2px; }
 .occ-palette-icon { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 8px 4px; border: 0; border-radius: var(--od-radius-md); background: none; color: var(--od-color-text-muted); font: inherit; font-size: 10.5px; cursor: pointer; overflow: hidden; }
