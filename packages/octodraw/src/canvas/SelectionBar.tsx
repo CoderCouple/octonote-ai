@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import type { CopyFormat, ExportFormat } from '../react/OctoDiagram';
 import { swatchFor } from '../react/theme';
 import { PALETTE_NAMES, type Theme } from '../theme/tokens';
+import type { NeuralEdit } from '../neural/edit';
 import { fontFamily, STICKY_FONT_SIZE } from './items';
+import { NeuralControls, neuralMenuLabel } from './NeuralControls';
 import {
   colorPartPatch,
   isColorValue,
@@ -33,7 +35,7 @@ import {
 // "Mixed". Every choice is one `onStyle` call, which the canvas commits as a
 // single undo step.
 
-export type BarMenu = 'shape' | 'color' | 'stroke' | 'text' | 'line' | 'start' | 'end' | 'arrange' | 'more' | 'link' | 'export' | 'share';
+export type BarMenu = 'shape' | 'color' | 'stroke' | 'text' | 'line' | 'start' | 'end' | 'arrange' | 'more' | 'link' | 'export' | 'share' | 'neural';
 
 export interface SelectionBarProps {
   box: Box;
@@ -53,6 +55,8 @@ export interface SelectionBarProps {
   /** The host's contents for a figure's Share menu; no button without it. */
   figureShare?: () => ReactNode;
   onOpenFigure?: () => void;
+  /** A neural figure: its sizes and activations in a menu, each change a code edit. */
+  neural?: { source: string; onEdit: (edit: NeuralEdit) => void };
   onAskAi?: () => void;
   onEnter?: () => void;
   /** Opens the text editor of the one selected shape, arrow, text, sticky or code block. */
@@ -225,6 +229,14 @@ export function SelectionBar(props: SelectionBarProps) {
           <Glyph d="M16 18l6-6-6-6M8 6l-6 6 6 6" /> Code
         </button>
       )}
+      {props.neural &&
+        anchor(
+          'neural',
+          barButton('neural', 'Change sizes and activations', <span>{neuralMenuLabel(props.neural.source)}</span>),
+          <NeuralControls source={props.neural.source} onEdit={props.neural.onEdit} />,
+          'dialog',
+          'Neural network',
+        )}
       {props.onEnter && (
         <button type="button" className="occ-bar-btn" data-bar="" onClick={props.onEnter} title="Work inside the figure: drill down, collapse, flows (Enter)" aria-label="Open figure">
           Open

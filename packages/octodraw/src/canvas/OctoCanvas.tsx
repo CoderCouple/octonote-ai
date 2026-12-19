@@ -89,7 +89,9 @@ import {
   type ItemPatch,
 } from './model';
 import { renderSourceSvg } from '../export/source';
-import { dropTileOnNeural } from '../neural/edit';
+import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
+import { isNeuralSource } from '../neural/parse';
+import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { NEURAL_TEMPLATES } from '../neural/templates';
 import { CANVAS_TEMPLATES, FIGURE_TEMPLATES, FIGURE_TITLE, figureLabel, figureTitle, type CanvasTemplate } from './templates';
 import type { CanvasChangeMeta } from './useCanvasHistory';
@@ -1834,7 +1836,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
         ...style,
       }}
     >
-      <style>{CSS + SELECTION_BAR_CSS + TOOL_RAIL_CSS + INSERT_PALETTE_CSS}</style>
+      <style>{CSS + SELECTION_BAR_CSS + TOOL_RAIL_CSS + INSERT_PALETTE_CSS + NEURAL_CONTROLS_CSS}</style>
       {props.ghosts && props.ghosts.length > 0 && <style>{`${props.ghosts.map((id) => `.occ-world [data-item-id="${id.replace(/["\\]/g, '')}"]`).join(',')} { opacity: 0.3; filter: grayscale(1); }`}</style>}
       <div className={`occ-world${camGliding ? ' occ-world-glide' : ''}`} style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${k})`, clipPath: presentClip }}>
         {shown.items.map((item) => {
@@ -2040,6 +2042,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
           onExportFigure={single?.type === 'figure' ? (action) => (setBarMenu(null), exportFigure(single.id, action)) : undefined}
           figureShare={single?.type === 'figure' && props.figureShare ? () => props.figureShare!(single) : undefined}
           onOpenFigure={single?.type === 'figure' && onOpenFigure ? () => onOpenFigure(single.id) : undefined}
+          neural={
+            single?.type === 'figure' && !single.locked && isNeuralSource(single.source)
+              ? { source: single.source, onEdit: (edit) => commit(updateItem(docRef.current, single.id, { source: applyNeuralEdit(single.source, edit) })) }
+              : undefined
+          }
           onAskAi={single?.type === 'figure' && onAskAi ? () => onAskAi(single.id) : undefined}
           onEnter={single?.type === 'figure' ? () => enterFigure(single.id) : undefined}
           onEditText={single && !single.locked && (single.type === 'shape' || single.type === 'text' || single.type === 'line' || single.type === 'sticky' || single.type === 'code') ? () => (setBarMenu(null), setEditing(single.id)) : undefined}

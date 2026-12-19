@@ -26,6 +26,14 @@ Dropping a tile on a figure that's already there adds to that figure:
 - a **Dropout** dropped on a network adds dropout to its first hidden layer;
 - a **Set** dropped on a batch adds another set.
 
+## Change sizes without code
+
+Select a neural figure and use the menu in its bar:
+- **Layers** (on a network): each layer has − / + and a number you can type, its activation, and × to remove it. **Add a hidden layer** puts a new one before the output.
+- **Sizes** (on a neuron, layer, set or batch): inputs, neurons, sets and activation.
+
+Every change rewrites the figure's code, so the code always matches the picture. New inputs and neurons start with weights of 0; change them in the code.
+
 ## Explore it
 
 Double-click a figure to open it, then:
