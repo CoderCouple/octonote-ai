@@ -80,11 +80,20 @@ Pools and lanes: a top-level group is a pool, groups inside it are its lanes:
 Connections as in architecture diagrams: Order received > In stock? > Ship order: yes. Labels on gateway branches (yes/no).
 Optional: gateway: exclusive|parallel|inclusive|event on gateways, event: message|timer|error|signal on events; type: subprocess (a task with its own process), type: data (data object), type: store (data store), linked with -- ; attached: <task> puts an event on that task's edge (a boundary event). Connections between pools are drawn as message flows.`;
 
+export const NEURAL = `NEURAL NETWORK FIGURES (first line: nn <component>; one component per figure)
+nn neuron: inputs 1, 2, 3 (or a count: inputs 3) · weights 0.2, 0.8, -0.5 · bias 2 · activation relu · show sum. With numbers it computes the sum and output.
+nn layer: inputs 1, 2, 3, 2.5 (or a count) · neurons 3 [activation: relu] · weights followed by one indented row of numbers per neuron · biases 2, 3, 0.5. With numbers it computes the outputs.
+nn network: input Name [size: 3, labels: x1 x2 x3] then dense Name [size: 64, activation: relu, labels: …] per layer (the last is the output); dropout Name [rate: 0.1]; max 8 (bigger layers show first/last neurons around ⋮); show sizes, weights, biases; highlight Layer name.2 (a neuron and its incoming edges); pass forward|backward; direction right|down.
+nn set: one set of inputs (one sample): inputs 1, 2, 3, 2.5 · features x1 x2 x3 x4 · label cat.
+nn batch: one or more sets of inputs: one line per set (set 1, 2, 3, 2.5 [label: cat]) or sets 32 [inputs: 4] for a shape only; features …; optional weights (rows) + biases + activation, which draws X · Wᵀ + b = outputs with computed values.
+Activations: linear, step, sigmoid, tanh, relu, leaky-relu, softmax. Every figure may start with a title line.`;
+
 const TYPE_HINT: Record<DiagramType, string> = {
   flow: 'The diagram is an architecture diagram or flowchart.',
   erd: 'The diagram is an entity relationship diagram. Its first line must be `notation crows-feet` (or chen) so the type is recognised.',
   sequence: 'The diagram is a sequence diagram.',
   bpmn: 'The diagram is a BPMN swimlane diagram: give every flow object a type (activity, event or gateway) so the type is recognised.',
+  neural: 'The diagram is a neural network figure: its first line is `nn network`, `nn layer`, `nn neuron`, `nn set` or `nn batch`.',
 };
 
 export interface SystemPromptOptions {
@@ -99,7 +108,7 @@ export interface SystemPromptOptions {
  * writes diagrams as one of several tasks (Octonote's chat assistant).
  */
 export function diagramSyntax(type?: DiagramType, replyRule?: string): string {
-  const sections = type ? [{ flow: ARCHITECTURE, erd: ERD, sequence: SEQUENCE, bpmn: BPMN }[type]] : [ARCHITECTURE, ERD, SEQUENCE, BPMN];
+  const sections = type ? [{ flow: ARCHITECTURE, erd: ERD, sequence: SEQUENCE, bpmn: BPMN, neural: NEURAL }[type]] : [ARCHITECTURE, ERD, SEQUENCE, BPMN, NEURAL];
   return [
     ["Rules for every diagram type:", replyRule, COMMON].filter(Boolean).join("\n"),
     ...sections,

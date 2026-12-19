@@ -44,7 +44,7 @@ const STARTERS: { type: DiagramType; label: string; hint: string; example: strin
   { type: 'sequence', label: 'Sequence', hint: 'Who calls whom, in order', example: 'OAuth login between browser, app server and identity provider' },
 ];
 
-const TYPE_LABEL: Record<DiagramType, string> = { flow: 'Architecture / flowchart', erd: 'Data model', sequence: 'Sequence', bpmn: 'Process (BPMN)' };
+const TYPE_LABEL: Record<DiagramType, string> = { flow: 'Architecture / flowchart', erd: 'Data model', sequence: 'Sequence', bpmn: 'Process (BPMN)', neural: 'Neural network' };
 
 /** A chat panel that writes and edits diagrams through the host's model. */
 export function DiagramChat(props: DiagramChatProps) {

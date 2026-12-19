@@ -9,6 +9,9 @@ import type { IconSet } from '../icons/resolve';
 import type { IconResolver } from '../icons/types';
 import { arrangeLayout, type ViewPlacements } from '../layout/arrange';
 import { layoutView, type TextMeasurer } from '../layout/layout';
+import { layoutNeural } from '../neural/layout';
+import { NeuralSvg } from '../neural/NeuralSvg';
+import { parseNeural } from '../neural/parse';
 import { layoutSequence, SequenceSvg } from '../sequence/sequence';
 import type { Theme } from '../theme/tokens';
 import { buildView } from '../view/view';
@@ -45,6 +48,11 @@ export async function renderSourceSvg(source: string, options: SourceSvgOptions)
     const sequence = parseSequence(source);
     const layout = layoutSequence(sequence, { measureText });
     return renderDiagramSvg({ measureText, layout: { width: layout.width, height: layout.height, nodes: [], edges: [] }, settings: parseDiagram('').settings, theme, icons, iconSet, padding, title: options.title ? sequence.settings?.title : undefined, body: createElement(SequenceSvg, { layout, theme, icons, iconSet, styleMode: sequence.settings.styleMode }) });
+  }
+  if (type === 'neural') {
+    const neural = parseNeural(source);
+    const layout = layoutNeural(neural, { measureText });
+    return renderDiagramSvg({ measureText, layout: { width: layout.width, height: layout.height, nodes: [], edges: [] }, settings: parseDiagram('').settings, theme, icons, iconSet, padding, title: options.title ? neural.settings.title : undefined, body: createElement(NeuralSvg, { layout, theme }) });
   }
   if (type === 'bpmn') {
     const diagram = parseDiagram(source);

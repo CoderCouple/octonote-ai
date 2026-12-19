@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { detectDiagramType } from '../src/dsl/detect';
+import { renderSourceSvg } from '../src/export/source';
+import { validateDiagram } from '../src/ai/generate';
+import { droppedNeurons, layoutNeural, visibleNeurons } from '../src/neural/layout';
+import { activate, formatNumber } from '../src/neural/math';
+import { parseNeural } from '../src/neural/parse';
+import { NEURAL_TEMPLATES } from '../src/neural/templates';
+import { lightTheme } from '../src/theme/tokens';
+
+const round = (rows: number[][]) => rows.map((r) => r.map((v) => Number(v.toFixed(3))));
+
+describe('neural figures', () => {
+  it('is detected from its first line only', () => {
+    expect(detectDiagramType('// lesson\nnn network\ninput x [size: 2]')).toBe('neural');
+    expect(detectDiagramType('title nn\nA > B')).toBe('flow');
+    expect(detectDiagramType('nnx > y')).toBe('flow');
+  });
+
+  it.each(NEURAL_TEMPLATES)('template $label parses cleanly, lays out and renders', async ({ source }) => {
+    const doc = parseNeural(source);
+    expect(doc.diagnostics).toEqual([]);
+    expect(doc.body).toBeDefined();
+    const layout = layoutNeural(doc);
+    expect(layout.parts.length).toBeGreaterThan(0);
+    for (const p of layout.parts) for (const v of Object.values(p)) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
+    expect(layout.width).toBeGreaterThan(0);
+    const { svg } = await renderSourceSvg(source, { theme: lightTheme });
+    expect(svg).toContain('od-neural');
+    expect(validateDiagram(source).errors).toEqual([]);
+  });
+
+  it('a neuron computes the book’s 2.3', () => {
+    const doc = parseNeural('nn neuron\ninputs 1, 2, 3\nweights 0.2, 0.8, -0.5\nbias 2\nshow sum');
+    const text = layoutNeural(doc).parts.filter((p) => p.kind === 'text').map((p) => (p as { text: string }).text);
+    expect(text).toContain('1·0.2 + 2·0.8 + 3·(−0.5) + 2 = 2.3');
+  });
+
+  it('a layer computes its outputs', () => {
+    const doc = parseNeural(NEURAL_TEMPLATES.find((t) => t.id === 'nn-layer')!.source);
+    if (doc.body?.component !== 'layer') throw new Error('not a layer');
+    expect(doc.body.layers[1]!.values!.map((v) => Number(v.toFixed(3)))).toEqual([4.8, 1.21, 2.385]);
+  });
+
+  it('a batch is its sets stacked, and computes X · Wᵀ + b', () => {
+    const doc = parseNeural(NEURAL_TEMPLATES.find((t) => t.id === 'nn-batch')!.source);
+    if (doc.body?.component !== 'batch') throw new Error('not a batch');
+    expect(doc.body.inputs).toMatchObject({ rows: 3, cols: 4 });
+    expect(round(doc.body.outputs!)).toEqual([
+      [4.8, 1.21, 2.385],
+      [8.9, -1.81, 0.2],
+      [1.41, 1.051, 0.026],
+    ]);
+  });
+
+  it('a batch of a shape only needs no values', () => {
+    const doc = parseNeural('nn batch\nsets 32 [inputs: 4]');
+    expect(doc.diagnostics).toEqual([]);
+    expect(doc.body).toMatchObject({ component: 'batch', inputs: { rows: 32, cols: 4 } });
+  });
+
+  it('flags sets of different sizes in one batch', () => {
+    const doc = parseNeural('nn batch\nset 1, 2, 3\nset 1, 2');
+    expect(doc.diagnostics.map((d) => d.line)).toContain(3);
+  });
+
+  it('keeps going past bad lines', () => {
+    const doc = parseNeural('nn network\ninput x [size: 3]\ndense [size: 2]\ndense Hidden [size: lots]\ndense Out [size: 2, activation: magic]');
+    expect(doc.diagnostics.map((d) => d.line)).toEqual([3, 4, 5]);
+    if (doc.body?.component !== 'network') throw new Error('not a network');
+    expect(doc.body.layers.map((l) => l.name)).toEqual(['x', 'Out']);
+    expect(doc.body.layers[1]!.role).toBe('output');
+  });
+
+  it('names unknown components', () => {
+    expect(parseNeural('nn transformer').diagnostics[0]!.message).toMatch(/Unknown component 'transformer'/);
+  });
+
+  it('big layers show the first and last neurons around ⋮', () => {
+    expect(visibleNeurons(5, 8)).toEqual({ indices: [0, 1, 2, 3, 4] });
+    expect(visibleNeurons(784, 8)).toEqual({ indices: [0, 1, 2, 3, 781, 782, 783], gapAfter: 3 });
+    const layout = layoutNeural(parseNeural('nn network\ninput Pixels [size: 784]\ndense Out [size: 10]'));
+    expect(layout.parts.some((p) => p.kind === 'text' && p.text === '⋮')).toBe(true);
+    expect(layout.parts.some((p) => p.kind === 'text' && p.text === '784 inputs')).toBe(true);
+  });
+
+  it('dropout switches off the same neurons every time', () => {
+    expect([...droppedNeurons(10, 0.2)]).toEqual([2, 7]);
+    const layout = layoutNeural(parseNeural('nn network\ninput x [size: 4]\ndense H [size: 8]\ndropout H [rate: 0.2]\ndense y [size: 2]'));
+    expect(layout.parts.filter((p) => p.kind === 'circle' && p.crossed)).toHaveLength(2);
+  });
+
+  it('highlights a neuron and its incoming edges', () => {
+    const layout = layoutNeural(parseNeural('nn network\ninput x [size: 3]\ndense H [size: 4]\nhighlight H.2'));
+    const lit = layout.parts.filter((p) => p.kind === 'line' && p.role === 'accent');
+    expect(lit).toHaveLength(3);
+  });
+
+  it('formats numbers like the book', () => {
+    expect(formatNumber(2.3000000000000003)).toBe('2.3');
+    expect(formatNumber(-0.5)).toBe('−0.5');
+    expect(formatNumber(-0.0001)).toBe('0');
+    expect(activate('softmax', [1, 1]).map((v) => formatNumber(v))).toEqual(['0.5', '0.5']);
+  });
+});

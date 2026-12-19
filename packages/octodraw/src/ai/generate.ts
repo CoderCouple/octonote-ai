@@ -1,3 +1,4 @@
+import { parseNeural } from '../neural/parse';
 import { detectDiagramType, type DiagramType } from '../dsl/detect';
 import { parseErd } from '../dsl/erd';
 import { parseDiagram } from '../dsl/parse';
@@ -106,6 +107,10 @@ export function validateDiagram(source: string, type: DiagramType = detectDiagra
     const seq = parseSequence(source);
     diagnostics = seq.diagnostics;
     empty = seq.participants.size === 0;
+  } else if (type === 'neural') {
+    const neural = parseNeural(source);
+    diagnostics = neural.diagnostics;
+    empty = !neural.body;
   } else {
     const diagram = parseDiagram(source);
     diagnostics = diagram.diagnostics;
@@ -121,7 +126,7 @@ export function buildUserMessage(prompt: string, references: DiagramReference[] 
     [`${i === 0 ? 'Figure to edit' : 'Reference figure'}: "${ref.label}"`, '```octodraw', ref.source.trim(), '```'].join('\n'),
   );
   if (attachments.length) parts.push(attachmentsText(attachments));
-  const kind = type ? ` (${{ flow: 'architecture diagram or flowchart', erd: 'entity relationship diagram', sequence: 'sequence diagram', bpmn: 'BPMN swimlane diagram' }[type]})` : '';
+  const kind = type ? ` (${{ flow: 'architecture diagram or flowchart', erd: 'entity relationship diagram', sequence: 'sequence diagram', bpmn: 'BPMN swimlane diagram', neural: 'neural network figure' }[type]})` : '';
   const ask = prompt.trim() || (attachments.length ? 'Draw a diagram of the attached files.' : '');
   parts.push(references.length ? `Request${kind}: ${ask}` : `Create a diagram${kind}: ${ask}`);
   return parts.join('\n\n');

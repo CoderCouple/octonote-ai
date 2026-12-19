@@ -324,7 +324,7 @@ export function figureTitle(source: string): string | undefined {
   return /^\s*title\s+(.+?)\s*$/m.exec(source)?.[1];
 }
 
-const KIND_LABEL = { flow: 'Diagram', erd: 'Data model', sequence: 'Sequence diagram', bpmn: 'Process' } as const;
+const KIND_LABEL = { flow: 'Diagram', erd: 'Data model', sequence: 'Sequence diagram', bpmn: 'Process', neural: 'Neural network' } as const;
 
 /** What a figure is called above its border: its `title`, else its kind. */
 export function figureLabel(source: string): string {

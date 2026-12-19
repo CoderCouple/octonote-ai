@@ -20,6 +20,9 @@ import { detectDiagramType, type DiagramType } from '../dsl/detect';
 import { parseErd } from '../dsl/erd';
 import { parseSequence } from '../dsl/sequence';
 import { BpmnSvg, bpmnAsDiagramLayout, layoutBpmn, type BpmnLayout } from '../bpmn/bpmn';
+import { layoutNeural } from '../neural/layout';
+import { NeuralSvg } from '../neural/NeuralSvg';
+import { parseNeural } from '../neural/parse';
 import { arrangeErd, ERD_COLLAPSED_KEY, erdCollapsedFrom, ErdSvg, layoutErd, ERD_METRICS, withErdCollapsed, type ErdLayout } from '../erd/erd';
 import { layoutSequence, SEQUENCE_METRICS, SequenceSvg, type SequenceLayout } from '../sequence/sequence';
 import { erdControls, erdEditableText, pruneErdSelection, runErdAction, type ErdToolbarAction } from './toolbar/erd';
@@ -265,6 +268,7 @@ export function OctoDiagram({
   const erd = useMemo(() => (diagramType === 'erd' ? parseErd(source) : null), [diagramType, source]);
   const sequence = useMemo(() => (diagramType === 'sequence' ? parseSequence(source) : null), [diagramType, source]);
   const bpmn = useMemo(() => (diagramType === 'bpmn' ? parseDiagram(source) : null), [diagramType, source]);
+  const neural = useMemo(() => (diagramType === 'neural' ? parseNeural(source) : null), [diagramType, source]);
   const [erdLayout, setErdLayout] = useState<ErdLayout | null>(null);
   const [uncontrolledFocus, setUncontrolledFocus] = useState<string | null>(null);
   const focus = controlledFocus !== undefined ? controlledFocus : uncontrolledFocus;
@@ -301,14 +305,14 @@ export function OctoDiagram({
 
   const animation: DiagramAnimation = animationProp ?? 'smooth';
   useEffect(() => {
-    let diagnostics = imported ? imported.diagnostics : erd ? erd.diagnostics : sequence ? sequence.diagnostics : bpmn ? bpmn.diagnostics : diagram.diagnostics;
+    let diagnostics = imported ? imported.diagnostics : erd ? erd.diagnostics : sequence ? sequence.diagnostics : bpmn ? bpmn.diagnostics : neural ? neural.diagnostics : diagram.diagnostics;
     if (streaming) {
       // The last line is usually mid-token while streaming; don't flag it.
       const lastLine = source.trimEnd().split('\n').length;
       diagnostics = diagnostics.filter((d) => d.line < lastLine && !/Missing closing '\}'/.test(d.message));
     }
     onDiagnostics?.(diagnostics);
-  }, [imported, diagram, erd, sequence, bpmn, onDiagnostics, streaming, source]);
+  }, [imported, diagram, erd, sequence, bpmn, neural, onDiagnostics, streaming, source]);
 
   // The full icon catalog loads in the background; re-render when it lands.
   const [iconEpoch, setIconEpoch] = useState(0);
@@ -362,8 +366,14 @@ export function OctoDiagram({
     const order = [...base.participants].sort((a, b) => (placed[a.participant.name]?.x ?? a.x) - (placed[b.participant.name]?.x ?? b.x)).map((p) => p.participant.name);
     return layoutSequence(sequence, { measureText, order });
   }, [sequence, theme, fontEpoch, placements, dragPlacement, arrange]);
+  const neuralLayout = useMemo(() => (neural ? layoutNeural(neural, { measureText: canvasMeasurer(theme.font.sans) }) : null), [neural, theme, fontEpoch]);
   useEffect(() => {
-    // ERD, sequence and BPMN views hand the camera a size-only layout.
+    // ERD, sequence, BPMN and neural views hand the camera a size-only layout.
+    if (neuralLayout) {
+      setLayout({ width: neuralLayout.width, height: neuralLayout.height, nodes: [], edges: [] });
+      setLayoutError(null);
+      return;
+    }
     if (bpmnLayout) {
       setLayout({ width: bpmnLayout.width, height: bpmnLayout.height, nodes: [], edges: [] });
       setLayoutError(null);
@@ -415,7 +425,7 @@ export function OctoDiagram({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [imported, erd, erdCollapsed, sequenceLayout, bpmnLayout, view, diagram.settings.direction, diagram.settings.wrap, diagram.settings.typeface, typography, theme, fontEpoch, streaming]);
+  }, [imported, erd, erdCollapsed, sequenceLayout, bpmnLayout, neuralLayout, view, diagram.settings.direction, diagram.settings.wrap, diagram.settings.typeface, typography, theme, fontEpoch, streaming]);
 
   /** Alignment guides while dragging a node (layout coordinates). */
   const [snapGuides, setSnapGuides] = useState<SnapResult['guides'] | null>(null);
@@ -477,7 +487,7 @@ export function OctoDiagram({
   const [revealCount, setRevealCount] = useState<number | undefined>(drawIn ? 0 : undefined);
   const drawInStarted = useRef(false);
   // Boxes first, then the lines: groups and nodes then edges; tables then relationships; participants then messages.
-  const drawCounts = bpmnLayout ? [bpmnLayout.elements.length, bpmnLayout.edges.length] : arrangedErd ? [arrangedErd.tables.length, arrangedErd.links.length] : sequenceLayout ? [sequenceLayout.participants.length, sequenceLayout.messages.length] : layout ? [layout.nodes.length, layout.edges.length] : [0, 0];
+  const drawCounts = neuralLayout ? [neuralLayout.steps, 0] : bpmnLayout ? [bpmnLayout.elements.length, bpmnLayout.edges.length] : arrangedErd ? [arrangedErd.tables.length, arrangedErd.links.length] : sequenceLayout ? [sequenceLayout.participants.length, sequenceLayout.messages.length] : layout ? [layout.nodes.length, layout.edges.length] : [0, 0];
   const drawCountsRef = useRef(drawCounts);
   drawCountsRef.current = drawCounts;
   const drawTimer = useRef(0);
@@ -1186,7 +1196,7 @@ export function OctoDiagram({
   }, [closeMenus]);
 
   // --- Export -----------------------------------------------------------------
-  const exportTitle = imported?.title || erd?.settings.title || sequence?.settings.title || bpmn?.settings.title || diagram.settings.title || undefined;
+  const exportTitle = imported?.title || erd?.settings.title || sequence?.settings.title || bpmn?.settings.title || neural?.settings.title || diagram.settings.title || undefined;
   const interactive = !!(detailsPanel || onSelect);
   const otherBody =
     erd && arrangedErd ? (
@@ -1234,6 +1244,8 @@ export function OctoDiagram({
             : undefined
         }
       />
+    ) : neuralLayout ? (
+      <NeuralSvg layout={neuralLayout} theme={theme} reveal={revealCount} />
     ) : bpmnLayout ? (
       <BpmnSvg
         layout={bpmnLayout}
@@ -1249,7 +1261,7 @@ export function OctoDiagram({
       />
     ) : undefined;
   // Exports show the whole diagram, without selection or step highlighting.
-  const exportBody = erd && arrangedErd ? <ErdSvg layout={arrangedErd} diagram={erd} theme={theme} icons={icons} iconSet={iconSet} /> : sequence && sequenceLayout ? <SequenceSvg layout={sequenceLayout} styleMode={sequence.settings.styleMode} theme={theme} icons={icons} iconSet={iconSet} /> : bpmnLayout ? <BpmnSvg layout={bpmnLayout} styleMode={bpmn?.settings.styleMode} theme={theme} icons={icons} iconSet={iconSet} /> : undefined;
+  const exportBody = neuralLayout ? <NeuralSvg layout={neuralLayout} theme={theme} /> : erd && arrangedErd ? <ErdSvg layout={arrangedErd} diagram={erd} theme={theme} icons={icons} iconSet={iconSet} /> : sequence && sequenceLayout ? <SequenceSvg layout={sequenceLayout} styleMode={sequence.settings.styleMode} theme={theme} icons={icons} iconSet={iconSet} /> : bpmnLayout ? <BpmnSvg layout={bpmnLayout} styleMode={bpmn?.settings.styleMode} theme={theme} icons={icons} iconSet={iconSet} /> : undefined;
   const fileBase = (exportTitle ?? 'diagram').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'diagram';
   const renderSvg = useCallback(
     async ({ embedFonts = true, title = true }: { embedFonts?: boolean; title?: boolean } = {}) => {
