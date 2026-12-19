@@ -21,7 +21,7 @@ import { parseErd } from '../dsl/erd';
 import { parseSequence } from '../dsl/sequence';
 import { BpmnSvg, bpmnAsDiagramLayout, layoutBpmn, type BpmnLayout } from '../bpmn/bpmn';
 import { layoutNeural } from '../neural/layout';
-import { NeuralSvg } from '../neural/NeuralSvg';
+import { neuralHasBackward, neuralPassMs, NeuralSvg } from '../neural/NeuralSvg';
 import { parseNeural } from '../neural/parse';
 import { arrangeErd, ERD_COLLAPSED_KEY, erdCollapsedFrom, ErdSvg, layoutErd, ERD_METRICS, withErdCollapsed, type ErdLayout } from '../erd/erd';
 import { layoutSequence, SEQUENCE_METRICS, SequenceSvg, type SequenceLayout } from '../sequence/sequence';
@@ -336,6 +336,12 @@ export function OctoDiagram({
   const lastLayoutAt = useRef(0);
   // Sequence step-through: the message being explained.
   const [seqStep, setSeqStep] = useState<number | null>(null);
+  // Neural figures: the clicked neuron, and the forward pass playing (a nonce, 0 = still).
+  const [nnSelected, setNnSelected] = useState<string | null>(null);
+  const [nnPlay, setNnPlay] = useState(0);
+  const [nnPlaying, setNnPlaying] = useState(false);
+  const nnTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(nnTimer.current), []);
   // Hand placements (dragged nodes, resized groups) for the current drill level.
   const [ownPlacements, setOwnPlacements] = useState<ViewPlacements>({});
   const placements = placementsProp ?? ownPlacements;
@@ -366,7 +372,8 @@ export function OctoDiagram({
     const order = [...base.participants].sort((a, b) => (placed[a.participant.name]?.x ?? a.x) - (placed[b.participant.name]?.x ?? b.x)).map((p) => p.participant.name);
     return layoutSequence(sequence, { measureText, order });
   }, [sequence, theme, fontEpoch, placements, dragPlacement, arrange]);
-  const neuralLayout = useMemo(() => (neural ? layoutNeural(neural, { measureText: canvasMeasurer(theme.font.sans) }) : null), [neural, theme, fontEpoch]);
+  // Each forward pass drops a new random set of neurons (dropout); still figures keep the even spread.
+  const neuralLayout = useMemo(() => (neural ? layoutNeural(neural, { measureText: canvasMeasurer(theme.font.sans), seed: nnPlay || undefined }) : null), [neural, theme, fontEpoch, nnPlay]);
   useEffect(() => {
     // ERD, sequence, BPMN and neural views hand the camera a size-only layout.
     if (neuralLayout) {
@@ -1245,7 +1252,21 @@ export function OctoDiagram({
         }
       />
     ) : neuralLayout ? (
-      <NeuralSvg layout={neuralLayout} theme={theme} reveal={revealCount} />
+      <NeuralSvg
+        layout={neuralLayout}
+        theme={theme}
+        reveal={revealCount}
+        play={nnPlay}
+        selected={nnSelected}
+        onSelect={(id) => {
+          // The click that ends a pan isn't a selection.
+          if (panned.current) {
+            panned.current = false;
+            return;
+          }
+          setNnSelected(id);
+        }}
+      />
     ) : bpmnLayout ? (
       <BpmnSvg
         layout={bpmnLayout}
@@ -1641,6 +1662,25 @@ export function OctoDiagram({
               <span className="od-player-hint">{sequenceLayout.messages.length} messages</span>
             </button>
           )}
+        </div>
+      )}
+
+      {neuralLayout && neuralPassMs(neuralLayout) > 0 && revealCount === undefined && (chrome || !embedded) && (
+        <div className={`od-player${nnPlaying ? ' od-player-active' : ''}`} role="group" aria-label="Forward pass">
+          <button
+            type="button"
+            className="od-player-start"
+            onClick={() => {
+              setNnSelected(null);
+              setNnPlay((n) => n + 1);
+              setNnPlaying(true);
+              window.clearTimeout(nnTimer.current);
+              nnTimer.current = window.setTimeout(() => setNnPlaying(false), neuralPassMs(neuralLayout));
+            }}
+          >
+            {nnPlaying ? '↻ Replay' : neuralHasBackward(neuralLayout) ? '▶ Forward and backward' : '▶ Forward pass'}
+            <span className="od-player-hint">{neuralHasBackward(neuralLayout) ? 'values, then gradients' : nnSelected ? 'click a neuron again to hide its weights' : 'click a neuron to see its weights'}</span>
+          </button>
         </div>
       )}
 

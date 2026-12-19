@@ -1,5 +1,6 @@
 import { findClosingBracket, splitOutsideQuotes, stripComment, unquote } from '../dsl/parse';
 import type { Diagnostic, Severity } from '../dsl/types';
+import { evaluateGraph, parseExpression, type ComputeNode } from './autograd';
 import { activate, layerSums } from './math';
 import {
   ACTIVATIONS,
@@ -29,7 +30,7 @@ export function isNeuralSource(source: string): boolean {
 }
 
 const MAX_SIZE = 100_000;
-const SHOW_WORDS = ['sizes', 'activations', 'weights', 'biases', 'sum', 'output', 'outputs', 'labels', 'values'];
+const SHOW_WORDS = ['local', 'sizes', 'activations', 'weights', 'biases', 'sum', 'output', 'outputs', 'labels', 'values'];
 
 interface Line {
   no: number;
@@ -80,6 +81,10 @@ export function parseNeural(source: string): NeuralDoc {
   let color: string | undefined;
   let setLabel: string | undefined;
   let setInputs: { count?: number; values?: number[]; line: Line } | undefined;
+  // Computational graph state.
+  const graph = new Map<string, ComputeNode>();
+  let backward: { from: string; seed: number; line: Line } | undefined;
+  let constants = 0;
   let highlightRaw: { text: string; line: Line } | undefined;
 
   for (const line of lines) {
@@ -189,6 +194,37 @@ export function parseNeural(source: string): NeuralDoc {
         const values = parseNumbers(rest);
         if (values) biases = values;
         else report(line, 'biases is a list of numbers, one per neuron', 'error', restAt);
+        continue;
+      }
+    }
+
+    if (component === 'compute') {
+      if (keyword === 'backward') {
+        const m = /^([A-Za-z_][\w.']*)\s*(?:=\s*(.+))?$/.exec(rest);
+        const seed = m?.[2] === undefined ? 1 : Number(m[2].replace(/−/g, '-'));
+        if (m && Number.isFinite(seed)) backward = { from: m[1]!, seed, line };
+        else report(line, 'Write backward <output> (= 1), e.g. backward y = 1', 'error', restAt);
+        continue;
+      }
+      const eq = line.text.indexOf('=');
+      const name = eq > 0 ? line.text.slice(0, eq).trim() : '';
+      if (eq > 0 && /^[A-Za-z_][\w.']*$/.test(name)) {
+        const parsed = parseExpression(line.text.slice(eq + 1));
+        if ('error' in parsed) {
+          report(line, parsed.error, 'error', line.at + eq + 1);
+          continue;
+        }
+        if (graph.has(name)) report(line, `'${name}' is already defined; the later line wins`, 'warning', line.at, line.at + name.length);
+        if ('value' in parsed) graph.set(name, { name, args: [], value: parsed.value, line: line.no });
+        else {
+          const args = parsed.args.map((arg) => {
+            if (!/^-?\d*\.?\d+$/.test(arg)) return arg;
+            const id = `${arg}#${++constants}`;
+            graph.set(id, { name: id, args: [], value: Number(arg), line: line.no, constant: true });
+            return id;
+          });
+          graph.set(name, { name, op: parsed.op, args, line: line.no });
+        }
         continue;
       }
     }
@@ -328,6 +364,17 @@ export function parseNeural(source: string): NeuralDoc {
     const size = setInputs?.count ?? setInputs?.values?.length ?? features?.length ?? 4;
     if (features && features.length !== size) report(setInputs?.line ?? header!, `${size} inputs but ${features.length} feature names`, 'warning');
     body = { component: 'set', size, values: setInputs?.values, features, label: setLabel, color };
+  } else if (component === 'compute') {
+    for (const node of graph.values()) {
+      const missing = node.args.find((a) => !graph.has(a));
+      if (missing) {
+        const line = lines[node.line - 1]!;
+        report(line, `'${missing}' isn't defined. Give it a value first, e.g. ${missing} = 1`);
+      }
+    }
+    if (backward && !graph.has(backward.from)) report(backward.line, `'${backward.from}' isn't defined`);
+    for (const problem of evaluateGraph(graph).problems.filter((p) => /itself/.test(p.message))) report(lines[graph.get(problem.name)!.line - 1]!, problem.message);
+    body = { component: 'compute', nodes: graph, backward: backward && graph.has(backward.from) ? { from: backward.from, seed: backward.seed } : undefined };
   } else if (component === 'batch') {
     body = buildBatch(sets, inputRows, shapeOnly, matrix, biases, activation, features, color, report, header!);
   }

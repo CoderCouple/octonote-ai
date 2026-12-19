@@ -1,0 +1,147 @@
+---
+title: "Neural network figures"
+description: "Draw neurons, layers, whole networks, batches, dropout and computational graphs on a canvas, with the numbers worked out for you."
+---
+
+Neural network figures explain how a network computes, one picture per idea. Each one is a canvas [figure](/guides/canvases#figures) whose code starts with `nn`. Change a number in the code and the picture redraws. Give it real numbers and it works out the sums, outputs and gradients.
+
+## Add one
+
+Press **N** on a canvas (or **+ › Neural Network**) to open the shelf:
+
+| Tile | What you get |
+| --- | --- |
+| **Neuron** | Inputs × weights → Σ → bias → activation → output |
+| **Layer** | Inputs fully connected to a layer of neurons, with each neuron's output |
+| **Network** | Layers side by side, fully connected, each captioned with its size and activation |
+| **Set of inputs** | One sample: its feature values |
+| **Batch** | One or more sets of inputs together, and X · Wᵀ + b = outputs |
+| **Dropout** | A network with some neurons switched off |
+| **Computational graph** | Values forward, gradients back |
+
+Drag a tile onto the canvas, or click it to add it in the middle of the view.
+
+Dropping a tile on a figure that's already there adds to that figure:
+- a **Layer** dropped on a network adds a hidden layer before the output;
+- a **Dropout** dropped on a network adds dropout to its first hidden layer;
+- a **Set** dropped on a batch adds another set.
+
+## Explore it
+
+Double-click a figure to open it, then:
+
+- **Click a neuron** to see its connections and their weights. The rest of the network fades, and a card lists the neuron's incoming weights, bias, activation and output. Click it again to hide them.
+- **Forward pass** plays the network: signals run along the connections one layer at a time, and each layer lights up as they arrive. With dropout, every pass drops a different random set of neurons, as it does in training.
+- On a computational graph the button is **Forward and backward**: values flow forward, then the gradients run back in orange.
+
+When you present the canvas, figures draw themselves in one layer at a time.
+
+## The code
+
+Every figure starts with `nn` and the component, then one statement per line. Lines starting with `//` are comments. A mistake is underlined and that line is skipped, so the rest still draws.
+
+These work in every component:
+
+| Line | Does |
+| --- | --- |
+| `title One neuron` | The figure's title |
+| `direction down` | Layers top to bottom instead of left to right |
+| `max 8` | Bigger layers show the first and last neurons around ⋮ (the caption keeps the real size) |
+| `show weights, biases, sum, local` | Write more on the figure |
+| `highlight Hidden 1.2` | Light up neuron 2 of `Hidden 1` and its incoming connections |
+| `pass forward` / `pass backward` | An arrow under the network naming the pass |
+
+Activations: `linear`, `step`, `sigmoid`, `tanh`, `relu`, `leaky-relu`, `softmax`.
+
+### Neuron
+
+```text
+nn neuron
+title One neuron
+inputs 1, 2, 3        // or a count: inputs 3
+weights 0.2, 0.8, -0.5
+bias 2
+activation relu
+show sum              // writes 1·0.2 + 2·0.8 + 3·(−0.5) + 2 = 2.3
+```
+
+### Layer
+
+```text
+nn layer
+inputs 1, 2, 3, 2.5
+weights               // one row per neuron
+  0.2, 0.8, -0.5, 1
+  0.5, -0.91, 0.26, -0.5
+  -0.26, -0.27, 0.17, 0.87
+biases 2, 3, 0.5
+```
+
+Each neuron's output is written beside it (4.8, 1.21, 2.385). Without numbers, write `inputs 4` and `neurons 3 [activation: relu]`.
+
+### Network
+
+```text
+nn network
+title MNIST
+input Pixels [size: 784]
+dense Hidden [size: 64, activation: relu]
+dropout Hidden [rate: 0.25]
+dense Digits [size: 10, activation: softmax, labels: 0 1 2 3 4 5 6 7 8 9]
+```
+
+- **`input`:** the first layer.
+- **`dense`:** each layer after it; the last one is the output.
+- **`labels`:** names the neurons (features or classes).
+- **`color`:** changes a layer's colour.
+
+### Set of inputs
+
+```text
+nn set
+inputs 1, 2, 3, 2.5
+features x1 x2 x3 x4
+label cat
+```
+
+### Batch
+
+A batch is one or more sets of inputs, one per line:
+
+```text
+nn batch
+set 1, 2, 3, 2.5
+set 2, 5, -1, 2
+set -1.5, 2.7, 3.3, -0.8
+weights
+  0.2, 0.8, -0.5, 1
+  0.5, -0.91, 0.26, -0.5
+  -0.26, -0.27, 0.17, 0.87
+biases 2, 3, 0.5
+```
+
+With weights and biases it draws **X · Wᵀ + b = outputs** with every value worked out. Add `activation relu` to apply it to the outputs. For a shape alone, write `sets 32 [inputs: 4]`. Give a set a name with `set 1, 2, 3 [label: cat]`.
+
+### Computational graph
+
+Name each value, then each step on its own line:
+
+```text
+nn compute
+x0 = 1
+w0 = -3
+x1 = -2
+w1 = -1
+b = 1
+m0 = x0 * w0
+m1 = x1 * w1
+z = m0 + m1 + b
+y = relu(z)
+backward y = 1
+```
+
+- **Steps:** `+`, `-`, `*`, `/` (one kind per line, e.g. `a + b + c`), and `relu()`, `max(a, b)`, `exp()`, `log()`, `sigmoid()`, `tanh()`.
+- **Values:** the value going into each step is written above its arrow.
+- **`backward y = 1`:** adds the gradient each arrow carries back, below it in orange.
+- **`show local`:** adds each step's local derivative too.
+

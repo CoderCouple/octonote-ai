@@ -1,12 +1,13 @@
 import { estimateTextWidth, type TextMeasurer } from '../layout/layout';
+import { evaluateGraph, OP_SYMBOL } from './autograd';
 import { ACTIVATION_LABEL, activate, formatNumber, weightedSum } from './math';
-import type { NeuralBatch, NeuralDoc, NeuralLayer, NeuralNetwork, NeuralNeuron, NeuralSet, NeuralSettings } from './model';
+import type { NeuralBatch, NeuralCompute, NeuralDoc, NeuralLayer, NeuralNetwork, NeuralNeuron, NeuralSet, NeuralSettings } from './model';
 
 // Pure layout: neural code → positioned primitives with colour *roles*; the
 // renderer turns roles into theme colours, so light/dark never re-lays out.
 
 /** What a part is painted as. Neurons by layer role; the rest structural. */
-export type NeuralRole = 'input' | 'hidden' | 'output' | 'op' | 'edge' | 'accent' | 'text' | 'muted' | 'band';
+export type NeuralRole = 'input' | 'hidden' | 'output' | 'op' | 'edge' | 'accent' | 'text' | 'muted' | 'band' | 'grad';
 
 interface PartBase {
   id: string;
@@ -19,11 +20,32 @@ interface PartBase {
 }
 
 export type NeuralPart =
-  | (PartBase & { kind: 'circle'; x: number; y: number; r: number; text?: string; textSize?: number; dashed?: boolean; crossed?: boolean; strong?: boolean })
-  | (PartBase & { kind: 'line'; x1: number; y1: number; x2: number; y2: number; width?: number; dashed?: boolean; arrow?: boolean })
+  | (PartBase & { kind: 'circle'; x: number; y: number; r: number; text?: string; textSize?: number; dashed?: boolean; crossed?: boolean; strong?: boolean; info?: NeuronInfo; pulse?: number })
+  | (PartBase & { kind: 'line'; x1: number; y1: number; x2: number; y2: number; width?: number; dashed?: boolean; arrow?: boolean; link?: EdgeLink })
   | (PartBase & { kind: 'text'; x: number; y: number; text: string; size: number; weight?: number; anchor: 'start' | 'middle' | 'end'; mono?: boolean; halo?: boolean })
   | (PartBase & { kind: 'rect'; x: number; y: number; w: number; h: number; rx: number; text?: string; textSize?: number; mono?: boolean; outline?: boolean })
   | (PartBase & { kind: 'path'; d: string; width?: number });
+
+/** What clicking a neuron of a network or layer shows. */
+export interface NeuronInfo {
+  /** e.g. "Hidden 1 · neuron 2". */
+  title: string;
+  /** Its incoming weights, one line each ("x₁ × 0.2"), then bias and output when known. */
+  lines: string[];
+}
+
+/** An edge between two neurons (part ids) and its weight as written ("0.2" or "w₂₁"). */
+export interface EdgeLink {
+  from: string;
+  to: string;
+  weight: string;
+  /** Where along the edge (0–1) its weight label sits. */
+  t: number;
+  /** Forward-pass slot (1 first) when a signal runs along it. */
+  gap: number;
+  /** Backward-pass slot, after every forward slot, when a gradient runs back along it. */
+  back?: number;
+}
 
 export interface NeuralLayout {
   width: number;
@@ -35,6 +57,8 @@ export interface NeuralLayout {
 
 export interface NeuralLayoutOptions {
   measureText?: TextMeasurer;
+  /** Picks which neurons dropout switches off (each forward pass a new one); fixed spread without it. */
+  seed?: number;
   padding?: number;
 }
 
@@ -56,7 +80,8 @@ export function layoutNeural(doc: NeuralDoc, options: NeuralLayoutOptions = {}):
   if (body.component === 'neuron') layoutNeuron(b, body, doc.settings);
   else if (body.component === 'set') layoutSet(b, body);
   else if (body.component === 'batch') layoutBatch(b, body, doc.settings);
-  else layoutNetwork(b, body, doc.settings);
+  else if (body.component === 'compute') layoutCompute(b, body, doc.settings);
+  else layoutNetwork(b, body, doc.settings, options.seed);
   return finish(b, measure, options.padding);
 }
 
@@ -77,17 +102,39 @@ export function visibleNeurons(size: number, max: number): { indices: number[]; 
 }
 
 /** Evenly spread neurons a dropout rate switches off (the same ones every time). */
-export function droppedNeurons(shown: number, rate: number): Set<number> {
+export function droppedNeurons(shown: number, rate: number, seed?: number): Set<number> {
   const count = Math.round(rate * shown);
   const out = new Set<number>();
+  if (seed !== undefined && seed !== 0) {
+    // A seeded shuffle: the same seed drops the same neurons, a new seed others.
+    const random = mulberry32(seed * 7919 + shown);
+    const order = Array.from({ length: shown }, (_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j]!, order[i]!];
+    }
+    order.slice(0, count).forEach((i) => out.add(i));
+    return out;
+  }
   for (let k = 0; k < count; k++) out.add(Math.floor(((k + 0.5) * shown) / count));
   return out;
+}
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 const SUB = '₀₁₂₃₄₅₆₇₈₉';
 const subscript = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 
-function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings) {
+function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings, seed?: number) {
   const { layers } = net;
   if (!layers.length) return;
   const down = settings.direction === 'down';
@@ -116,7 +163,7 @@ function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings)
   });
   const highlight = settings.highlight;
   const highlighted = (l: number, j: number) => !!highlight && layers[l]!.name === highlight.layer && j === highlight.index;
-  const dropped = columns.map((col) => (col.layer.dropout ? new Set([...droppedNeurons(col.vis.indices.length, col.layer.dropout)].map((k) => col.vis.indices[k]!)) : new Set<number>()));
+  const dropped = columns.map((col, l) => (col.layer.dropout ? new Set([...droppedNeurons(col.vis.indices.length, col.layer.dropout, seed === undefined ? undefined : seed + l)].map((k) => col.vis.indices[k]!)) : new Set<number>()));
 
   // Edges between consecutive layers (drawn first, under the neurons).
   for (let l = 1; l < layers.length; l++) {
@@ -135,13 +182,12 @@ function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings)
           from.y = prev.along + R;
           to.y = cur.along - R;
         }
-        b.add({ kind: 'line', id: `e${l}:${i}>${j}`, step: 2 * l - 1, role: lit ? 'accent' : 'edge', x1: from.x, y1: from.y, x2: to.x, y2: to.y, width: lit ? 1.5 : 0.75, opacity: highlight && !lit ? Math.min(base, 0.15) : base });
-        if (label) {
-          const w = net.weights?.[l]?.[j]?.[i];
-          // Staggered along the edge by target neuron, so a source's labels don't stack where its edges start.
-          const t = cur.map.size > 1 ? 0.25 + (0.45 * [...cur.map.keys()].indexOf(j)) / (cur.map.size - 1) : 0.4;
-          b.add({ kind: 'text', id: `w${l}:${i}>${j}`, step: 2 * l - 1, role: lit ? 'accent' : 'muted', x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t + 4, text: w !== undefined ? formatNumber(w) : `w${subscript(j + 1)}${subscript(i + 1)}`, size: 10, anchor: 'middle', halo: true, mono: w !== undefined });
-        }
+        const w = net.weights?.[l]?.[j]?.[i];
+        const weight = w !== undefined ? formatNumber(w) : `w${subscript(j + 1)}${subscript(i + 1)}`;
+        // Staggered along the edge by target neuron, so a source's labels don't stack where its edges start.
+        const t = cur.map.size > 1 ? 0.25 + (0.45 * [...cur.map.keys()].indexOf(j)) / (cur.map.size - 1) : 0.4;
+        b.add({ kind: 'line', id: `e${l}:${i}>${j}`, step: 2 * l - 1, role: lit ? 'accent' : 'edge', x1: from.x, y1: from.y, x2: to.x, y2: to.y, width: lit ? 1.5 : 0.75, opacity: highlight && !lit ? Math.min(base, 0.15) : base, link: { from: `n${l - 1}:${i}`, to: `n${l}:${j}`, weight, t, gap: l } });
+        if (label) b.add({ kind: 'text', id: `w${l}:${i}>${j}`, step: 2 * l - 1, role: lit ? 'accent' : 'muted', x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t + 4, text: weight, size: 10, anchor: 'middle', halo: true, mono: w !== undefined });
       }
     }
   }
@@ -157,7 +203,7 @@ function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings)
       const p = at(c.along, across);
       const off = dropped[l]!.has(j);
       const bias = settings.show.has('biases') && biases?.[j] !== undefined ? formatNumber(biases[j]!) : undefined;
-      b.add({ kind: 'circle', id: `n${l}:${j}`, step, role, color: layer.color, x: p.x, y: p.y, r: R, dashed: off, crossed: off, strong: highlighted(l, j), opacity: off ? 0.6 : undefined, text: bias, textSize: 9 });
+      b.add({ kind: 'circle', id: `n${l}:${j}`, step, role, color: layer.color, x: p.x, y: p.y, r: R, dashed: off, crossed: off, strong: highlighted(l, j), opacity: off ? 0.6 : undefined, text: bias, textSize: 9, info: neuronInfo(net, l, j), pulse: off ? undefined : l });
       const label = layer.labels?.[j];
       const value = layer.values?.[j];
       const words = [label, value !== undefined ? (label ? `= ${formatNumber(value)}` : formatNumber(value)) : undefined].filter(Boolean).join(' ');
@@ -199,9 +245,115 @@ function layoutNetwork(b: Builder, net: NeuralNetwork, settings: NeuralSettings)
   }
 }
 
+/** The card for one neuron: its incoming weights, bias and output. */
+function neuronInfo(net: NeuralNetwork, l: number, j: number): NeuronInfo {
+  const layer = net.layers[l]!;
+  const title = `${layer.name} · ${layer.role === 'input' ? 'input' : 'neuron'} ${j + 1}`;
+  const lines: string[] = [];
+  const prev = net.layers[l - 1];
+  const name = (i: number) => prev?.labels?.[i] ?? `${prev?.role === 'input' ? 'x' : 'a'}${subscript(i + 1)}`;
+  if (prev) {
+    const shown = Math.min(prev.size, 8);
+    for (let i = 0; i < shown; i++) {
+      const w = net.weights?.[l]?.[j]?.[i];
+      lines.push(`${name(i)} × ${w !== undefined ? formatNumber(w) : `w${subscript(j + 1)}${subscript(i + 1)}`}`);
+    }
+    if (prev.size > shown) lines.push(`… ${prev.size - shown} more weights`);
+    const b = net.biases?.[l]?.[j];
+    lines.push(`bias ${b !== undefined ? formatNumber(b) : `b${subscript(j + 1)}`}`);
+    if (layer.activation && layer.activation !== 'linear') lines.push(`activation ${ACTIVATION_LABEL[layer.activation]}`);
+  }
+  const value = layer.values?.[j];
+  if (value !== undefined) lines.push(`${prev ? 'output' : 'value'} ${formatNumber(value)}`);
+  if (!prev) lines.push(`feeds ${net.layers[l + 1]?.size ?? 0} neurons`);
+  return { title, lines };
+}
+
 function captionDetail(layer: NeuralLayer): string {
   const unit = layer.role === 'input' ? (layer.size === 1 ? 'input' : 'inputs') : layer.size === 1 ? 'neuron' : 'neurons';
   return [`${layer.size.toLocaleString('en-US')} ${unit}`, layer.activation && layer.activation !== 'linear' ? ACTIVATION_LABEL[layer.activation] : undefined, layer.dropout ? `dropout ${formatNumber(layer.dropout)}` : undefined].filter(Boolean).join(' · ');
+}
+
+// --- Computational graph -----------------------------------------------------
+
+function layoutCompute(b: Builder, graph: NeuralCompute, settings: NeuralSettings) {
+  const result = evaluateGraph(graph.nodes, graph.backward);
+  const { order, values, grads, edges, depth } = result;
+  if (!order.length) return;
+  const deepest = Math.max(...order.map((n) => depth.get(n)!));
+  const columns: string[][] = Array.from({ length: deepest + 1 }, () => []);
+  for (const name of graph.nodes.keys()) if (depth.has(name)) columns[depth.get(name)!]!.push(name);
+  const COL = 190;
+  const ROW = 96;
+  const tallest = Math.max(...columns.map((c) => c.length));
+  const pos = new Map<string, { x: number; y: number; half: number; circle: boolean }>();
+  const label = (name: string) => (graph.nodes.get(name)!.constant ? '' : name.replace(/\d+$/, (d) => subscript(Number(d))));
+  columns.forEach((names, d) => {
+    const offset = ((tallest - names.length) * ROW) / 2;
+    names.forEach((name, k) => {
+      const node = graph.nodes.get(name)!;
+      const y = offset + k * ROW;
+      const x = d * COL;
+      if (node.op) pos.set(name, { x, y, half: 22, circle: true });
+      else {
+        const text = node.constant ? formatNumber(node.value!) : `${label(name)} = ${formatNumber(node.value!)}`;
+        const w = Math.max(52, b.width(text, SIZE.value) + 22);
+        pos.set(name, { x, y, half: w / 2, circle: false });
+      }
+    });
+  });
+  const backSlot = (d: number) => deepest + 1 + (deepest - d);
+  const backward = !!graph.backward;
+  const consumers = new Map<string, number>();
+  for (const node of graph.nodes.values()) for (const a of node.args) consumers.set(a, (consumers.get(a) ?? 0) + 1);
+
+  for (const name of order) {
+    const node = graph.nodes.get(name)!;
+    const p = pos.get(name)!;
+    const d = depth.get(name)!;
+    if (node.op) {
+      for (const arg of node.args) {
+        const q = pos.get(arg)!;
+        const dx = p.x - q.x;
+        const dy = p.y - q.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const x1 = q.circle ? q.x + (dx / len) * q.half : q.x + q.half;
+        const y1 = q.circle ? q.y + (dy / len) * q.half : q.y;
+        const x2 = p.x - (dx / len) * p.half;
+        const y2 = p.y - (dy / len) * p.half;
+        const edge = edges.get(`${arg}>${name}`);
+        b.add({ kind: 'line', id: `e${d}:${arg}>${name}`, step: d, role: 'edge', x1, y1, x2, y2, width: 1, arrow: true, link: { from: `c:${arg}`, to: `c:${name}`, weight: '', t: 0.5, gap: d, back: edge ? backSlot(d) : undefined } });
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        b.add({ kind: 'text', id: `fv:${arg}>${name}`, step: d, role: 'text', x: mx, y: my - 7, text: formatNumber(values.get(arg)!), size: SIZE.small, anchor: 'middle', mono: true, halo: true });
+        if (edge) {
+          const words = settings.show.has('local') ? `${formatNumber(edge.grad)}  (×${formatNumber(edge.local)})` : formatNumber(edge.grad);
+          b.add({ kind: 'text', id: `gv:${arg}>${name}`, step: backSlot(d), role: 'grad', x: mx, y: my + 15, text: words, size: SIZE.small, anchor: 'middle', mono: true, halo: true });
+        }
+      }
+      b.add({ kind: 'circle', id: `c:${name}`, step: d, role: 'op', x: p.x, y: p.y, r: p.half, text: OP_SYMBOL[node.op], textSize: OP_SYMBOL[node.op].length > 2 ? 11 : 16, pulse: d });
+      b.add({ kind: 'text', id: `cn:${name}`, step: d, role: 'muted', x: p.x, y: p.y - p.half - 8, text: label(name), size: SIZE.small, anchor: 'middle' });
+    } else {
+      const text = node.constant ? formatNumber(node.value!) : `${label(name)} = ${formatNumber(node.value!)}`;
+      b.add({ kind: 'rect', id: `c:${name}`, step: 0, role: 'input', x: p.x - p.half, y: p.y - 17, w: p.half * 2, h: 34, rx: 6, text, textSize: SIZE.value, mono: true });
+      const g = grads.get(name);
+      // A name used more than once adds up its gradients: write the total under it.
+      if (backward && g !== undefined && !node.constant && (consumers.get(name) ?? 0) > 1) b.add({ kind: 'text', id: `gt:${name}`, step: backSlot(0), role: 'grad', x: p.x, y: p.y + 32, text: `∂ ${formatNumber(g)}`, size: SIZE.small, anchor: 'middle', mono: true });
+    }
+    // Outputs (nothing takes them): an arrow out with the value, and the seed gradient.
+    if (!consumers.has(name) && node.op) {
+      const x1 = p.x + p.half;
+      const x2 = x1 + 64;
+      b.add({ kind: 'line', id: `out:${name}`, step: d, role: 'edge', x1, y1: p.y, x2, y2: p.y, width: 1, arrow: true });
+      b.add({ kind: 'text', id: `ov:${name}`, step: d, role: 'text', x: x2 + 8, y: p.y + 4, text: `${label(name)} = ${formatNumber(values.get(name)!)}`, size: SIZE.value, weight: 600, anchor: 'start', mono: true });
+      const g = grads.get(name);
+      if (backward && g !== undefined) b.add({ kind: 'text', id: `og:${name}`, step: deepest + 1, role: 'grad', x: (x1 + x2) / 2, y: p.y + 15, text: formatNumber(g), size: SIZE.small, anchor: 'middle', mono: true, halo: true });
+    }
+  }
+  // Legend.
+  const bottom = tallest * ROW - ROW / 2 + 40;
+  b.add({ kind: 'text', id: 'legend-f', step: 0, role: 'text', x: -pos.get(columns[0]![0]!)!.half, y: bottom, text: 'values (forward) above the arrows', size: SIZE.small, anchor: 'start' });
+  if (backward) b.add({ kind: 'text', id: 'legend-b', step: backSlot(0), role: 'grad', x: -pos.get(columns[0]![0]!)!.half, y: bottom + 16, text: `gradients of ${label(graph.backward!.from)} (backward) below them`, size: SIZE.small, anchor: 'start' });
 }
 
 // --- One neuron --------------------------------------------------------------

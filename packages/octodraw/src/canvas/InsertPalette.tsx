@@ -61,6 +61,8 @@ const NEURAL_GLYPHS: Record<string, string> = {
   'nn-network': [circle(3.5, 8, 1.5), circle(3.5, 16, 1.5), circle(12, 5, 1.5), circle(12, 12, 1.5), circle(12, 19, 1.5), circle(20.5, 12, 1.5), 'M5 8L10.5 5M5 8L10.5 12M5 8L10.5 19M5 16L10.5 5M5 16L10.5 12M5 16L10.5 19M13.5 5L19 12M13.5 12H19M13.5 19L19 12'].join(''),
   'nn-set': 'M3 9h18v6H3zM7.5 9v6M12 9v6M16.5 9v6',
   'nn-batch': 'M3 5h18v14H3zM3 9.67h18M3 14.33h18M7.5 5v14M12 5v14M16.5 5v14',
+  'nn-dropout': [circle(5, 6, 1.8), circle(5, 18, 1.8), circle(12, 6, 1.8), circle(12, 18, 1.8), circle(19, 12, 1.8), 'M10.6 10.6l2.8 2.8M13.4 10.6l-2.8 2.8M6.8 6h3.4M6.8 18h3.4M13.8 6.6L17.4 11M13.8 17.4L17.4 13'].join(''),
+  'nn-compute': ['M2 4h6v4H2zM2 16h6v4H2z', circle(14, 12, 3), circle(20.5, 12, 1.5), 'M8 6l3.6 4.4M8 18l3.6-4.4M17 12h2'].join(''),
 };
 export const NEURAL_GLYPH = NEURAL_GLYPHS['nn-network']!;
 
@@ -70,7 +72,7 @@ const CATEGORIES: Entry[] = [
   { key: 'shape', section: 'home', label: 'Shape', hint: 'Rectangles, ellipses, diamonds, notes', page: 'shape', glyph: G.shape },
   { key: 'icon', section: 'home', label: 'Icon', hint: 'Thousands of icons', page: 'icon', glyph: G.icon },
   { key: 'device', section: 'home', label: 'Device Frame', hint: 'Phone, tablet, browser frames', page: 'device', glyph: G.device },
-  { key: 'neural', section: 'home', label: 'Neural Network', hint: 'Neurons, layers, networks, batches', page: 'neural', glyph: NEURAL_GLYPH },
+  { key: 'neural', section: 'home', label: 'Neural Network', hint: 'Neurons, layers, networks, dropout, gradients', page: 'neural', glyph: NEURAL_GLYPH },
 ];
 const NEURAL: Entry[] = NEURAL_TEMPLATES.map((t) => ({ key: t.id, section: 'Neural Network', label: t.label, hint: t.hint, choice: { kind: 'template', id: t.id }, tile: true, glyph: NEURAL_GLYPHS[t.id], drag: { id: t.id, source: t.source } }));
 const TILES: Entry[] = [
@@ -306,7 +308,7 @@ export function InsertPalette({
             </div>
           );
         })}
-        {page === 'neural' && !searching && <p className="occ-palette-note">Drag one onto the canvas, or click to add it. Drop a Layer on a network to add a layer, or a Set on a batch to add a set.</p>}
+        {page === 'neural' && !searching && <p className="occ-palette-note">Drag one onto the canvas, or click to add it. Drop a Layer or Dropout on a network to add it there, or a Set on a batch to add a set.</p>}
         {tiles.length > 0 && <div className="occ-palette-tiles">{tiles.map(row)}</div>}
       </div>
       <div className="occ-palette-foot">

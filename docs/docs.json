@@ -52,6 +52,7 @@
             "pages": [
               "guides/notes",
               "guides/canvases",
+              "guides/neural-networks",
               "guides/projects",
               "guides/presentations",
               "guides/notebooks",

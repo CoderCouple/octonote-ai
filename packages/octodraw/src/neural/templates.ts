@@ -65,4 +65,37 @@ weights
 biases 2, 3, 0.5
 `,
   },
+  {
+    id: 'nn-dropout',
+    label: 'Dropout',
+    hint: 'Neurons switched off at random while training',
+    source: `nn network
+title Dropout
+input Inputs [size: 4]
+dense Hidden [size: 8, activation: relu]
+dropout Hidden [rate: 0.5]
+dense Output [size: 3, activation: softmax]
+`,
+  },
+  {
+    id: 'nn-compute',
+    label: 'Computational graph',
+    hint: 'Values forward, gradients back',
+    source: `nn compute
+title Backprop through one neuron
+x0 = 1
+w0 = -3
+x1 = -2
+w1 = -1
+x2 = 3
+w2 = 2
+b = 1
+m0 = x0 * w0
+m1 = x1 * w1
+m2 = x2 * w2
+z = m0 + m1 + m2 + b
+y = relu(z)
+backward y = 1
+`,
+  },
 ];

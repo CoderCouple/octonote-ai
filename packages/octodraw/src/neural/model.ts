@@ -4,7 +4,9 @@ import type { Diagnostic } from '../dsl/types';
 // is one component (a neuron, a layer, a whole network); a lesson is several
 // figures on a canvas.
 
-export const NEURAL_COMPONENTS = ['network', 'layer', 'neuron', 'batch', 'set'] as const;
+import type { ComputeNode } from './autograd';
+
+export const NEURAL_COMPONENTS = ['network', 'layer', 'neuron', 'batch', 'set', 'compute'] as const;
 export type NeuralComponent = (typeof NEURAL_COMPONENTS)[number];
 
 export const ACTIVATIONS = ['linear', 'step', 'sigmoid', 'tanh', 'relu', 'leaky-relu', 'softmax'] as const;
@@ -80,6 +82,14 @@ export interface NeuralBatch {
   color?: string;
 }
 
+/** A computational graph: named values and the operations between them. */
+export interface NeuralCompute {
+  component: 'compute';
+  nodes: Map<string, ComputeNode>;
+  /** `backward y = 1`: gradients of `from`, seeded with `seed`. */
+  backward?: { from: string; seed: number };
+}
+
 export interface NeuralSettings {
   title?: string;
   direction: NeuralDirection;
@@ -94,7 +104,7 @@ export interface NeuralSettings {
 
 export interface NeuralDoc {
   /** Undefined when the first line names no known component. */
-  body?: NeuralNetwork | NeuralNeuron | NeuralBatch | NeuralSet;
+  body?: NeuralNetwork | NeuralNeuron | NeuralBatch | NeuralSet | NeuralCompute;
   settings: NeuralSettings;
   diagnostics: Diagnostic[];
 }
