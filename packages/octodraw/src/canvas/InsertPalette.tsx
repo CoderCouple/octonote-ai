@@ -7,6 +7,8 @@ import { FIGURE_TEMPLATES, type CanvasTemplate } from './templates';
 
 export type InsertChoice =
   | { kind: 'template'; id: string }
+  /** A neural piece: `piece:<neuron|layer|matrix|vector>[:<role>]`. */
+  | { kind: 'piece'; spec: string }
   | { kind: 'board'; id: string }
   | { kind: 'figure' }
   | { kind: 'shape'; shape: 'rectangle' | 'ellipse' | 'diamond' }
@@ -72,9 +74,24 @@ const CATEGORIES: Entry[] = [
   { key: 'shape', section: 'home', label: 'Shape', hint: 'Rectangles, ellipses, diamonds, notes', page: 'shape', glyph: G.shape },
   { key: 'icon', section: 'home', label: 'Icon', hint: 'Thousands of icons', page: 'icon', glyph: G.icon },
   { key: 'device', section: 'home', label: 'Device Frame', hint: 'Phone, tablet, browser frames', page: 'device', glyph: G.device },
-  { key: 'neural', section: 'home', label: 'Neural Network', hint: 'Neurons, layers, networks, dropout, gradients', page: 'neural', glyph: NEURAL_GLYPH },
+  { key: 'neural', section: 'home', label: 'Neural Network', hint: 'Neurons, layers, matrices, networks, gradients', page: 'neural', glyph: NEURAL_GLYPH },
 ];
-const NEURAL: Entry[] = NEURAL_TEMPLATES.map((t) => ({ key: t.id, section: 'Neural Network', label: t.label, hint: t.hint, choice: { kind: 'template', id: t.id }, tile: true, glyph: NEURAL_GLYPHS[t.id], drag: { id: t.id, source: t.source } }));
+const column = (cx: number) => [circle(cx, 5, 2), circle(cx, 12, 2), circle(cx, 19, 2)].join('');
+/** Pieces the canvas draws itself: drag them, then change them in place. */
+const PIECES: { spec: string; label: string; hint: string; glyph: string }[] = [
+  { spec: 'piece:neuron', label: 'Neuron', hint: 'Inputs, weights, bias, activation, output', glyph: NEURAL_GLYPHS['nn-neuron']! },
+  { spec: 'piece:layer:input', label: 'Input layer', hint: 'Where the inputs come in', glyph: `${column(12)}M4 5h4M4 12h4M4 19h4` },
+  { spec: 'piece:layer:hidden', label: 'Hidden layer', hint: 'Place beside another layer to connect it', glyph: `${column(12)}M3 12h4M17 12h4` },
+  { spec: 'piece:layer:output', label: 'Output layer', hint: 'The network’s answers', glyph: `${column(12)}M16 5h4M16 12h4M16 19h4` },
+  { spec: 'piece:matrix', label: 'Matrix', hint: 'A batch: one row per set of inputs', glyph: 'M5 4H3v16h2M19 4h2v16h-2M7 8h2M11 8h2M15 8h2M7 12h2M11 12h2M15 12h2M7 16h2M11 16h2M15 16h2' },
+  { spec: 'piece:vector', label: 'Vector', hint: 'A list of values', glyph: 'M5 8H3v8h2M19 8h2v8h-2M7 12h1.5M11.25 12h1.5M15.5 12h1.5' },
+];
+/** Figures written as code (open them to edit the code). */
+const FIGURE_IDS = ['nn-network', 'nn-batch', 'nn-dropout', 'nn-compute'];
+const NEURAL: Entry[] = [
+  ...PIECES.map((p): Entry => ({ key: p.spec, section: 'Pieces', label: p.label, hint: p.hint, choice: { kind: 'piece', spec: p.spec }, tile: true, glyph: p.glyph, drag: { id: p.spec, source: '' } })),
+  ...NEURAL_TEMPLATES.filter((t) => FIGURE_IDS.includes(t.id)).map((t): Entry => ({ key: t.id, section: 'Figures (code)', label: t.label, hint: t.hint, choice: { kind: 'template', id: t.id }, tile: true, glyph: NEURAL_GLYPHS[t.id], drag: { id: t.id, source: t.source } })),
+];
 const TILES: Entry[] = [
   { key: 'figure', section: 'home', label: 'Figure', hint: 'An empty diagram', choice: { kind: 'figure' }, tile: true, glyph: G.figure },
   { key: 'code-block', section: 'home', label: 'Code Block', hint: 'Monospaced snippet', choice: { kind: 'code' }, tile: true, glyph: G.codeBlock },
@@ -308,8 +325,19 @@ export function InsertPalette({
             </div>
           );
         })}
-        {page === 'neural' && !searching && <p className="occ-palette-note">Drag one onto the canvas, or click to add it. Drop a Layer or Dropout on a network to add it there, or a Set on a batch to add a set.</p>}
-        {tiles.length > 0 && <div className="occ-palette-tiles">{tiles.map(row)}</div>}
+        {page === 'neural' && !searching ? (
+          <>
+            <p className="occ-palette-note">Drag a piece onto the canvas. Put layers side by side and they connect. Select a piece to change it; select several and use To diagram to make them one figure.</p>
+            {[...new Set(tiles.map((t) => t.section))].map((section) => (
+              <div key={section} className="occ-palette-section">
+                <div className="occ-palette-label">{section}</div>
+                <div className="occ-palette-tiles">{tiles.filter((t) => t.section === section).map(row)}</div>
+              </div>
+            ))}
+          </>
+        ) : (
+          tiles.length > 0 && <div className="occ-palette-tiles">{tiles.map(row)}</div>
+        )}
       </div>
       <div className="occ-palette-foot">
         <span>{current?.label ?? PAGE_TITLES[page]}</span>

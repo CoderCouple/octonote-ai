@@ -1,0 +1,61 @@
+import type { Activation } from '../neural/model';
+import type { NeuralItem } from './model';
+import { ActivationPicker, Stepper } from './NeuralControls';
+
+// Controls right under a selected neural piece: change it in place.
+
+const ROLES = [
+  ['input', 'Input'],
+  ['hidden', 'Hidden'],
+  ['output', 'Output'],
+] as const;
+
+export function PieceControls({ item, left, top, onPatch }: { item: NeuralItem; left: number; top: number; onPatch: (patch: Partial<NeuralItem>) => void }) {
+  const activation = item.activation && item.activation !== 'linear' ? (item.activation as Activation) : undefined;
+  return (
+    <div className="occ-piece-bar occ-chrome" style={{ left, top }} role="toolbar" aria-label="Change this piece" onPointerDown={(e) => e.stopPropagation()}>
+      {item.piece === 'layer' && (
+        <>
+          <div className="occ-seg" role="group" aria-label="Layer type">
+            {ROLES.map(([role, label]) => (
+              <button key={role} type="button" aria-pressed={(item.role ?? 'hidden') === role} onClick={() => onPatch({ role, ...(role === 'input' ? { activation: undefined } : !item.activation ? { activation: role === 'output' ? 'softmax' : 'relu' } : {}) })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="occ-piece-label">{item.role === 'input' ? 'Inputs' : 'Neurons'}</span>
+          <Stepper label={item.role === 'input' ? 'inputs' : 'neurons'} value={item.size} onChange={(size) => onPatch({ size })} />
+          {item.role !== 'input' && <ActivationPicker label="Activation" value={activation} onChange={(a) => onPatch({ activation: a })} />}
+        </>
+      )}
+      {item.piece === 'neuron' && (
+        <>
+          <span className="occ-piece-label">Inputs</span>
+          <Stepper label="inputs" value={item.size} onChange={(size) => onPatch({ size })} />
+          <ActivationPicker label="Activation" value={activation} onChange={(a) => onPatch({ activation: a })} />
+        </>
+      )}
+      {item.piece === 'matrix' && (
+        <>
+          <span className="occ-piece-label">Shape</span>
+          <Stepper label="rows (sets)" value={item.size} onChange={(size) => onPatch({ size })} />
+          <span className="occ-piece-label">×</span>
+          <Stepper label="columns (inputs)" value={item.cols ?? 1} onChange={(cols) => onPatch({ cols })} />
+        </>
+      )}
+      {item.piece === 'vector' && (
+        <>
+          <span className="occ-piece-label">Length</span>
+          <Stepper label="values" value={item.size} onChange={(size) => onPatch({ size })} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export const PIECE_CONTROLS_CSS = `
+.occ-piece-bar { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--od-color-raised); border: 1px solid var(--od-color-border); border-radius: var(--od-radius-lg); box-shadow: var(--od-shadow-chrome); white-space: nowrap; font-size: 12.5px; color: var(--od-color-text); }
+.occ-piece-bar .occ-seg button { padding: 0 8px; }
+.occ-piece-label { color: var(--od-color-text-muted); font-size: 12px; }
+.occ-piece-bar .occ-nn-select { width: 112px; }
+`;

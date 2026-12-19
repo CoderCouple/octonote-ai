@@ -72,6 +72,7 @@ import {
   type CanvasItem,
   type Endpoint,
   type FigureItem,
+  type NeuralItem,
   type Handle,
   type LayerMove,
   type LineItem,
@@ -90,8 +91,10 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
+import { newPiece, PieceLinks, pieceSize, PieceSvg, piecesToSource, slotAfter, snapPieces } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
+import { PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
 import { NEURAL_TEMPLATES } from '../neural/templates';
 import { CANVAS_TEMPLATES, FIGURE_TEMPLATES, FIGURE_TITLE, figureLabel, figureTitle, type CanvasTemplate } from './templates';
 import type { CanvasChangeMeta } from './useCanvasHistory';
@@ -613,7 +616,24 @@ export function OctoCanvas(props: OctoCanvasProps) {
    * A figure tile dropped on the canvas: merged into the neural figure under the
    * pointer when it fits there (a Layer on a network), else a new figure centred there.
    */
+  /** A neural piece (neuron, layer, matrix, vector) at a point, snapped into line with a layer nearby. */
+  const placePiece = (spec: string, at: Point | null) => {
+    const [, piece, role] = spec.split(':') as [string, NeuralItem['piece'], NeuralItem['role']];
+    const draft = newPiece(newItemId(), piece, role, at ?? { x: 0, y: 0 });
+    let item = draft;
+    if (!at) {
+      // Clicked: after the selected layer, else in a free spot.
+      const after = selectedItems.length === 1 && selectedItems[0]!.type === 'neural' && selectedItems[0]!.piece === 'layer' ? selectedItems[0] : undefined;
+      item = after && piece === 'layer' ? { ...draft, ...slotAfter(after, draft) } : { ...draft, ...freeSpot(draft.w, draft.h), w: draft.w, h: draft.h };
+    }
+    const next = snapPieces(addItems(docRef.current, [item]), [item.id]);
+    commit(next);
+    setSelection([item.id]);
+    setTool('select');
+  };
+
   const dropFigureTile = (tile: { id: string; source: string }, at: Point) => {
+    if (tile.id.startsWith('piece:')) return placePiece(tile.id, at);
     const target = itemAt(docRef.current, at, 0);
     if (target?.type === 'figure' && !target.locked) {
       const merged = dropTileOnNeural(target.source, tile.id);
@@ -636,6 +656,8 @@ export function OctoCanvas(props: OctoCanvasProps) {
       const figure = emptyFigure(freeSpot(480, 320));
       insert([figure]);
       follow(figure);
+    } else if (choice.kind === 'piece') {
+      placePiece(choice.spec, null);
     } else if (choice.kind === 'template') {
       const figure = newFigure([...FIGURE_TEMPLATES, ...NEURAL_TEMPLATES].find((t) => t.id === choice.id)!.source);
       insert([figure]);
@@ -841,7 +863,8 @@ export function OctoCanvas(props: OctoCanvasProps) {
       const current = previewRef.current;
       setPreview(null);
       if (g.kind === 'move' || g.kind === 'resize' || g.kind === 'resize-group' || g.kind === 'rotate' || g.kind === 'endpoint' || g.kind === 'bend') {
-        if (current && current !== base) commit(current);
+        // A neural layer let go near another one snaps into line with it.
+        if (current && current !== base) commit(g.kind === 'move' ? snapPieces(current, g.ids) : current);
       } else if (g.kind === 'create') {
         const drawn = current ? (getItem(current, g.id) as ShapeItem | FigureItem | undefined) : undefined;
         const small = !drawn || drawn.w < 8 || drawn.h < 8;
@@ -1139,6 +1162,17 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const setLink = (link: string | undefined) => applyStyle(() => ({ link }));
   /** Replaces hand-drawn boxes and the arrows between them with a diagram figure. */
   const toFigure = () => {
+    const picked = doc.items.filter((i) => selection.includes(i.id));
+    // Neural pieces become one `nn` figure in their place.
+    if (picked.length && picked.every((i) => i.type === 'neural')) {
+      const code = piecesToSource(picked);
+      if (!code) return;
+      const area = boundsOf(picked)!;
+      const figure: FigureItem = { id: newItemId(), type: 'figure', x: area.x, y: area.y, w: Math.max(240, area.w), h: Math.max(160, area.h), source: code, autoSize: true };
+      commit(addItems(removeItems(doc, picked.map((i) => i.id)), [figure]));
+      setSelection([figure.id]);
+      return;
+    }
     const source = selectionToSource(doc, selection);
     const convertible = new Set(doc.items.filter((i) => selection.includes(i.id) && (i.type === 'shape' || i.type === 'sticky' || i.type === 'icon' || i.type === 'text')).map((i) => i.id));
     const lines = doc.items.filter((i) => i.type === 'line' && selection.includes(i.id) && i.start.item && i.end.item && convertible.has(i.start.item) && convertible.has(i.end.item)).map((i) => i.id);
@@ -1698,7 +1732,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const groupHandles = selectedItems.length > 1 && selBox && !selectedItems.some((i) => i.locked);
   const rotatable = selectedItems.some(canRotate) && !selectedItems.some((i) => i.locked) && !entered && !editing;
   const turn = (item: Box & { rotation?: number }) => (item.rotation ? `rotate(${item.rotation} ${item.x + item.w / 2} ${item.y + item.h / 2})` : undefined);
-  const canConvert = selectedItems.filter((i) => i.type === 'shape' || i.type === 'sticky' || i.type === 'icon').length >= 2;
+  const canConvert = selectedItems.filter((i) => i.type === 'shape' || i.type === 'sticky' || i.type === 'icon').length >= 2 || (selectedItems.length > 0 && selectedItems.every((i) => i.type === 'neural') && piecesToSource(selectedItems) !== undefined);
 
   const onDrop = (event: React.DragEvent) => {
     if (readOnly) return;
@@ -1836,9 +1870,13 @@ export function OctoCanvas(props: OctoCanvasProps) {
         ...style,
       }}
     >
-      <style>{CSS + SELECTION_BAR_CSS + TOOL_RAIL_CSS + INSERT_PALETTE_CSS + NEURAL_CONTROLS_CSS}</style>
+      <style>{CSS + SELECTION_BAR_CSS + TOOL_RAIL_CSS + INSERT_PALETTE_CSS + NEURAL_CONTROLS_CSS + PIECE_CONTROLS_CSS}</style>
       {props.ghosts && props.ghosts.length > 0 && <style>{`${props.ghosts.map((id) => `.occ-world [data-item-id="${id.replace(/["\\]/g, '')}"]`).join(',')} { opacity: 0.3; filter: grayscale(1); }`}</style>}
       <div className={`occ-world${camGliding ? ' occ-world-glide' : ''}`} style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${k})`, clipPath: presentClip }}>
+        {/* Connections between snapped neural layers, under the pieces. */}
+        <svg className="occ-nn-links" width={1} height={1} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}>
+          <PieceLinks items={shown.items} theme={theme} />
+        </svg>
         {shown.items.map((item) => {
           switch (item.type) {
             case 'shape':
@@ -1859,6 +1897,12 @@ export function OctoCanvas(props: OctoCanvasProps) {
               return <FrameView key={item.id} item={item} ctx={ctx} />;
             case 'code':
               return <CodeView key={item.id} item={item} ctx={ctx} hideText={editing === item.id} />;
+            case 'neural':
+              return (
+                <svg key={item.id} data-item-id={item.id} className="occ-item" style={{ position: 'absolute', left: item.x, top: item.y, width: item.w, height: item.h, opacity: item.opacity, overflow: 'visible' }} width={item.w} height={item.h}>
+                  <PieceSvg item={item} theme={theme} />
+                </svg>
+              );
             case 'figure':
               // Figures well outside the view are drawn as light placeholders instead of full diagrams.
               if (!figureLive(item))
@@ -2027,6 +2071,26 @@ export function OctoCanvas(props: OctoCanvasProps) {
         />
       )}
 
+      {single?.type === 'neural' && !single.locked && !preview && !editing && !readOnly && (
+        <PieceControls
+          item={single}
+          // Kept inside the view (the bar is up to ~460px wide).
+          left={Math.round(Math.max(8, Math.min(cam.x + single.x * cam.k, (rootRef.current?.clientWidth ?? Infinity) - 470)))}
+          top={(() => {
+            // Under the piece, or above it when it sits near the bottom of the view.
+            const below = cam.y + (single.y + single.h) * cam.k + 10;
+            return Math.round(below + 44 > (rootRef.current?.clientHeight ?? Infinity) - 56 ? cam.y + single.y * cam.k - 50 : below);
+          })()}
+          onPatch={(patch) => {
+            const current = getItem(docRef.current, single.id);
+            if (current?.type !== 'neural') return;
+            const merged = { ...current, ...patch };
+            const size = pieceSize(merged);
+            // Grow or shrink about the middle, so a snapped layer stays in line.
+            commit(updateItem(docRef.current, single.id, { ...patch, ...size, y: Math.round(current.y + (current.h - size.h) / 2) }));
+          }}
+        />
+      )}
       {selBox && !preview && !editing && !entered && !readOnly && (
         <SelectionBar
           box={selBox}

@@ -1,3 +1,4 @@
+import type { Activation } from '../neural/model';
 import type { ViewPlacements } from '../layout/arrange';
 
 // The free-form canvas document: a flat, ordered list of items (later items
@@ -178,7 +179,29 @@ export interface FigureItem extends ItemBase {
   placements?: ViewPlacements;
 }
 
-export type CanvasItem = ShapeItem | TextItem | StickyItem | PenItem | LineItem | IconItem | ImageItem | FrameItem | CodeItem | FigureItem;
+/**
+ * A neural network piece drawn by the canvas itself (not code): a neuron, a layer
+ * (layers placed side by side connect), a matrix or a vector. Sized by its
+ * contents (`pieceSize`), not by hand.
+ */
+export interface NeuralItem extends ItemBase {
+  type: 'neural';
+  piece: 'neuron' | 'layer' | 'matrix' | 'vector';
+  /** Layers: input, hidden or output. */
+  role?: 'input' | 'hidden' | 'output';
+  /** Neurons in a layer, inputs of a neuron, rows of a matrix, length of a vector. */
+  size: number;
+  /** Matrix columns. */
+  cols?: number;
+  /** Neurons and hidden/output layers. */
+  activation?: Activation;
+  /** Overrides the piece's default title. */
+  name?: string;
+  /** Matrix rows / vector entries, when written. */
+  values?: number[] | number[][];
+}
+
+export type CanvasItem = ShapeItem | TextItem | StickyItem | PenItem | LineItem | IconItem | ImageItem | FrameItem | CodeItem | FigureItem | NeuralItem;
 export type CanvasItemType = CanvasItem['type'];
 
 export interface CommentAuthor {
@@ -694,6 +717,8 @@ export function resizeBox(box: Box, handle: Handle, dx: number, dy: number, keep
 export function resizeItem(doc: CanvasDocument, id: string, box: Box): CanvasDocument {
   const item = getItem(doc, id);
   if (!item || item.locked) return doc;
+  // Neural pieces size themselves from their contents.
+  if (item.type === 'neural') return doc;
   const patch: ItemPatch = { ...box };
   if (item.type === 'figure') patch.autoSize = false;
   if (item.type === 'text') patch.fontSize = Math.max(6, Math.round(item.fontSize * (box.h / Math.max(item.h, 1))));
@@ -772,6 +797,10 @@ function validItem(value: unknown): boolean {
   if ((item.type === 'shape' || item.type === 'sticky') && !optional(item.fontSize, inRange(1, 1000))) return false;
   if (item.type === 'shape') {
     return optional(item.align, oneOf(['left', 'center', 'right'])) && optional(item.valign, oneOf(['top', 'middle', 'bottom'])) && optional(item.fill, oneOf(['tint', 'none', 'solid']));
+  }
+  if (item.type === 'neural') {
+    const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 100_000;
+    return oneOf(['neuron', 'layer', 'matrix', 'vector'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output']));
   }
   if (item.type === 'line') {
     const end = (e: unknown) => !e || typeof e !== 'object' || optional((e as Endpoint).anchor, isPoint);
@@ -1035,6 +1064,7 @@ export const STYLE_KEYS: Record<CanvasItemType, readonly StyleKey[]> = {
   image: ['opacity'],
   code: ['opacity'],
   figure: ['opacity'],
+  neural: ['color', 'opacity'],
 };
 
 /**

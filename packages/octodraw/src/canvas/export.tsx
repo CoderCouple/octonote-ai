@@ -1,3 +1,4 @@
+import { PieceLinks, PieceSvg } from '../neural/pieces';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { resolveIcon, type IconSet } from '../icons/resolve';
@@ -115,6 +116,12 @@ function itemSvg(item: CanvasItem, doc: CanvasDocument, o: CanvasSvgOptions): Re
           <TextLines text={item.text} x={14} y={12} size={CODE_FONT_SIZE} lineHeight={1.5} anchor="start" font={theme.font.mono} weight={400} fill={theme.color.text} />
         </g>
       );
+    case 'neural':
+      return (
+        <g transform={`translate(${item.x} ${item.y})`}>
+          <PieceSvg item={item} theme={theme} />
+        </g>
+      );
     case 'figure': {
       const svg = o.figureSvgs?.get(item.id);
       // Nest the figure's own SVG at the figure box (its viewBox scales it to fit).
@@ -144,7 +151,7 @@ export function renderCanvasSvg(doc: CanvasDocument, options: CanvasSvgOptions):
   const box = boundsOf(items.map((i) => (i.type === 'figure' ? { ...i, y: i.y - FIGURE_TITLE.space, h: i.h + FIGURE_TITLE.space } : i))) ?? { x: 0, y: 0, w: 1, h: 1 };
   const width = Math.ceil(box.w + padding * 2);
   const height = Math.ceil(box.h + padding * 2);
-  const body = renderToStaticMarkup(createElement('g', { transform: `translate(${padding - box.x} ${padding - box.y})` }, ...items.map((item) => createElement('g', { key: item.id, transform: item.rotation ? `rotate(${item.rotation} ${item.x + item.w / 2} ${item.y + item.h / 2})` : undefined, opacity: item.opacity }, itemSvg(item, doc, options)))));
+  const body = renderToStaticMarkup(createElement('g', { transform: `translate(${padding - box.x} ${padding - box.y})` }, createElement(PieceLinks, { key: 'occ-nn-links', items, theme: options.theme }), ...items.map((item) => createElement('g', { key: item.id, transform: item.rotation ? `rotate(${item.rotation} ${item.x + item.w / 2} ${item.y + item.h / 2})` : undefined, opacity: item.opacity }, itemSvg(item, doc, options)))));
   const fill = options.background ?? options.theme.color.canvas;
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,

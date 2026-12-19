@@ -10,7 +10,7 @@ import { parseNeural } from '../neural/parse';
 const MAX = 100_000;
 
 /** − n + with the number editable. */
-function Stepper({ label, value, min = 1, onChange }: { label: string; value: number; min?: number; onChange: (n: number) => void }) {
+export function Stepper({ label, value, min = 1, onChange }: { label: string; value: number; min?: number; onChange: (n: number) => void }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
   const commit = () => {
@@ -42,7 +42,7 @@ function Stepper({ label, value, min = 1, onChange }: { label: string; value: nu
   );
 }
 
-function ActivationPicker({ value, onChange, label }: { value: Activation | undefined; onChange: (a: Activation | undefined) => void; label: string }) {
+export function ActivationPicker({ value, onChange, label }: { value: Activation | undefined; onChange: (a: Activation | undefined) => void; label: string }) {
   return (
     <select className="occ-nn-select" aria-label={label} value={value ?? ''} onChange={(e) => onChange((e.target.value || undefined) as Activation | undefined)}>
       <option value="">No activation</option>
