@@ -53,7 +53,21 @@ export function PieceControls({ item, left, top, onPatch }: { item: NeuralItem; 
   );
 }
 
+/** The bar beside a picked neuron or connection. */
+export function PickBar({ left, top, title, children }: { left: number; top: number; title: string; children: React.ReactNode }) {
+  return (
+    <div className="occ-piece-bar occ-pick-bar occ-chrome" style={{ left, top }} role="toolbar" aria-label={title} onPointerDown={(e) => e.stopPropagation()}>
+      <span className="occ-piece-label">{title}</span>
+      {children}
+    </div>
+  );
+}
+
 export const PIECE_CONTROLS_CSS = `
+.occ-pick-bar button { height: 26px; padding: 0 9px; border: 1px solid var(--od-color-border); border-radius: var(--od-radius-sm); background: var(--od-color-surface); color: var(--od-color-text); font: inherit; font-size: 12px; cursor: pointer; }
+.occ-pick-bar button:hover:not(:disabled) { background: var(--od-color-hover); }
+.occ-pick-bar button[aria-pressed="true"] { border-color: var(--od-color-accent); color: var(--od-color-accent); }
+.occ-pick-bar button:disabled { opacity: 0.4; cursor: default; }
 .occ-piece-bar { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--od-color-raised); border: 1px solid var(--od-color-border); border-radius: var(--od-radius-lg); box-shadow: var(--od-shadow-chrome); white-space: nowrap; font-size: 12.5px; color: var(--od-color-text); }
 .occ-piece-bar .occ-seg button { padding: 0 8px; }
 .occ-piece-label { color: var(--od-color-text-muted); font-size: 12px; }

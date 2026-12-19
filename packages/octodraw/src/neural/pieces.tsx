@@ -186,32 +186,150 @@ export function slotAfter(after: NeuralItem, piece: NeuralItem): { x: number; y:
   return { x: after.x + after.w + LAYER_GAP, y: Math.round(after.y + after.h / 2 - piece.h / 2) };
 }
 
-/** The connections between snapped layers, as lines in canvas units. */
-export function pieceLinks(items: CanvasItem[]): { key: string; x1: number; y1: number; x2: number; y2: number; dense: number }[] {
+export interface PieceLink {
+  /** `d|A|i|B|j` (part of a full-layer connection) or `e|A|i|B|j` (a single one). */
+  key: string;
+  from: string;
+  i: number;
+  to: string;
+  j: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** How many connections share the gap (fainter when there are many). */
+  dense: number;
+  /** An end is marked for dropout. */
+  off: boolean;
+}
+
+/** Every connection between layers: snapped or linked layers (all to all, minus cut ones), plus single ones. */
+export function pieceLinks(items: CanvasItem[]): PieceLink[] {
   const byId = new Map(items.map((i) => [i.id, i]));
-  const out: { key: string; x1: number; y1: number; x2: number; y2: number; dense: number }[] = [];
-  for (const [from, to] of layerChain(items)) {
-    const a = byId.get(from) as NeuralItem;
-    const b = byId.get(to) as NeuralItem;
-    const ca = layerCentres(a);
-    const cb = layerCentres(b);
-    const dense = ca.length * cb.length;
-    for (const p of ca) for (const q of cb) out.push({ key: `${from}:${p.index}>${to}:${q.index}`, x1: p.x + R, y1: p.y, x2: q.x - R, y2: q.y, dense });
+  const out: PieceLink[] = [];
+  const chain = layerChain(items);
+  const centre = (layer: NeuralItem, index: number) => layerCentres(layer).find((c) => c.index === index);
+  const push = (kind: 'd' | 'e', a: NeuralItem, i: number, b: NeuralItem, j: number, dense: number) => {
+    const p = centre(a, i);
+    const q = centre(b, j);
+    if (!p || !q) return;
+    // Left to right in either direction: leave from the side facing the other layer.
+    const dir = q.x >= p.x ? 1 : -1;
+    out.push({ key: `${kind}|${a.id}|${i}|${b.id}|${j}`, from: a.id, i, to: b.id, j, x1: p.x + dir * R, y1: p.y, x2: q.x - dir * R, y2: q.y, dense, off: !!a.dropped?.includes(i) || !!b.dropped?.includes(j) });
+  };
+  for (const a of items.filter(isLayer)) {
+    const targets = new Set([...(a.next ?? []), ...(chain.has(a.id) ? [chain.get(a.id)!] : [])]);
+    for (const id of targets) {
+      const b = byId.get(id);
+      if (!b || !isLayer(b)) continue;
+      const cut = new Set((a.cut ?? []).filter((c) => c.startsWith(`${b.id}|`)));
+      const ca = layerCentres(a);
+      const cb = layerCentres(b);
+      for (const p of ca) for (const q of cb) if (!cut.has(`${b.id}|${p.index}|${q.index}`)) push('d', a, p.index, b, q.index, ca.length * cb.length);
+    }
+    for (const e of a.edges ?? []) {
+      const b = byId.get(e.to);
+      if (b && isLayer(b) && !targets.has(b.id)) push('e', a, e.from, b, e.at, 1);
+      else if (b && isLayer(b) && (a.cut ?? []).includes(`${b.id}|${e.from}|${e.at}`)) push('e', a, e.from, b, e.at, 1);
+    }
   }
   return out;
 }
 
-const ROLE_TITLE = { input: 'Input layer', hidden: 'Hidden layer', output: 'Output layer' } as const;
+type Patch = Partial<NeuralItem>;
+const patchItems = (doc: CanvasDocument, patches: Map<string, Patch>): CanvasDocument =>
+  patches.size ? { ...doc, items: doc.items.map((i) => (patches.has(i.id) ? ({ ...i, ...patches.get(i.id)! } as CanvasItem) : i)) } : doc;
+
+/** Connects layer `from` to layer `to`, all to all (and takes back any connections cut between them). */
+export function connectLayers(doc: CanvasDocument, from: string, to: string): CanvasDocument {
+  const a = doc.items.find((i) => i.id === from);
+  const b = doc.items.find((i) => i.id === to);
+  if (!a || !b || !isLayer(a) || !isLayer(b) || a.id === b.id) return doc;
+  if (b.next?.includes(a.id)) return doc;
+  return patchItems(doc, new Map([[a.id, { next: [...new Set([...(a.next ?? []), b.id])], cut: (a.cut ?? []).filter((c) => !c.startsWith(`${b.id}|`)) }]]));
+}
+
+/** Connects neuron `i` of layer `from` to neuron `j` of layer `to` (both layers' ids). */
+export function connectNeurons(doc: CanvasDocument, from: string, i: number, to: string, j: number): CanvasDocument {
+  const a = doc.items.find((x) => x.id === from);
+  const b = doc.items.find((x) => x.id === to);
+  if (!a || !b || !isLayer(a) || !isLayer(b) || a.id === b.id) return doc;
+  if (pieceLinks(doc.items).some((l) => l.from === from && l.i === i && l.to === to && l.j === j)) return doc;
+  const cutKey = `${to}|${i}|${j}`;
+  // Re-adding a cut full-layer connection uncuts it; otherwise it's a single connection.
+  if (a.cut?.includes(cutKey)) return patchItems(doc, new Map([[a.id, { cut: a.cut.filter((c) => c !== cutKey) }]]));
+  return patchItems(doc, new Map([[a.id, { edges: [...(a.edges ?? []), { from: i, to, at: j }] }]]));
+}
+
+/** Takes out one connection (by its `PieceLink.key`). */
+export function removeLink(doc: CanvasDocument, key: string): CanvasDocument {
+  const [kind, from, i, to, j] = key.split('|');
+  const a = doc.items.find((x) => x.id === from);
+  if (!a || !isLayer(a)) return doc;
+  if (kind === 'e') return patchItems(doc, new Map([[a.id, { edges: (a.edges ?? []).filter((e) => !(e.from === Number(i) && e.to === to && e.at === Number(j))) }]]));
+  return patchItems(doc, new Map([[a.id, { cut: [...new Set([...(a.cut ?? []), `${to}|${i}|${j}`])] }]]));
+}
+
+/** Marks a neuron for dropout, or unmarks it. */
+export function toggleDropout(doc: CanvasDocument, id: string, index: number): CanvasDocument {
+  const a = doc.items.find((x) => x.id === id);
+  if (!a || !isLayer(a)) return doc;
+  const dropped = a.dropped?.includes(index) ? a.dropped.filter((d) => d !== index) : [...(a.dropped ?? []), index].sort((x, y) => x - y);
+  return patchItems(doc, new Map([[a.id, { dropped: dropped.length ? dropped : undefined }]]));
+}
+
+/** Deletes neuron `index` of a layer, renumbering everything that pointed at the neurons after it. */
+export function removeNeuron(doc: CanvasDocument, id: string, index: number): CanvasDocument {
+  const layer = doc.items.find((x) => x.id === id);
+  if (!layer || !isLayer(layer) || layer.size <= 1) return doc;
+  const shift = (n: number) => (n > index ? n - 1 : n);
+  const patches = new Map<string, Patch>();
+  for (const item of doc.items) {
+    if (!isLayer(item)) continue;
+    const patch: Patch = {};
+    if (item.id === id) {
+      const size = item.size - 1;
+      Object.assign(patch, { size, ...pieceSize({ piece: 'layer', size }), y: Math.round(item.y + (item.h - pieceSize({ piece: 'layer', size }).h) / 2) });
+      if (item.dropped) patch.dropped = item.dropped.filter((d) => d !== index).map(shift);
+    }
+    const ownSide = item.id === id;
+    if (item.edges) patch.edges = item.edges.filter((e) => !(ownSide && e.from === index) && !(e.to === id && e.at === index)).map((e) => ({ ...e, from: ownSide ? shift(e.from) : e.from, at: e.to === id ? shift(e.at) : e.at }));
+    if (item.cut)
+      patch.cut = item.cut.flatMap((c) => {
+        const [to, i, j] = c.split('|') as [string, string, string];
+        const from = Number(i);
+        const at = Number(j);
+        if ((ownSide && from === index) || (to === id && at === index)) return [];
+        return [`${to}|${ownSide ? shift(from) : from}|${to === id ? shift(at) : at}`];
+      });
+    if (Object.keys(patch).length) patches.set(item.id, patch);
+  }
+  return patchItems(doc, patches);
+}
+
+/** Deleting a layer: drop what other layers said about it. */
+export function forgetLayers(doc: CanvasDocument, ids: string[]): CanvasDocument {
+  const gone = new Set(ids);
+  const patches = new Map<string, Patch>();
+  for (const item of doc.items) {
+    if (!isLayer(item) || gone.has(item.id)) continue;
+    if (item.next?.some((n) => gone.has(n)) || item.edges?.some((e) => gone.has(e.to)) || item.cut?.some((c) => gone.has(c.split('|')[0]!)))
+      patches.set(item.id, { next: item.next?.filter((n) => !gone.has(n)), edges: item.edges?.filter((e) => !gone.has(e.to)), cut: item.cut?.filter((c) => !gone.has(c.split('|')[0]!)) });
+  }
+  return patchItems(doc, patches);
+}
+
+export const ROLE_TITLE = { input: 'Input layer', hidden: 'Hidden layer', output: 'Output layer' } as const;
 const SUB = '₀₁₂₃₄₅₆₇₈₉';
 const sub = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 
 /** A piece drawn in its own box (0,0 top-left). */
-export function PieceSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
+export function PieceSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Theme; selectedNeuron?: number }) {
   if (item.piece === 'matrix' || item.piece === 'vector') return <DataSvg item={item} theme={theme} />;
-  return item.piece === 'layer' ? <LayerSvg item={item} theme={theme} /> : <NeuronSvg item={item} theme={theme} />;
+  return item.piece === 'layer' ? <LayerSvg item={item} theme={theme} selectedNeuron={selectedNeuron} /> : <NeuronSvg item={item} theme={theme} />;
 }
 
-function LayerSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
+function LayerSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Theme; selectedNeuron?: number }) {
   const role = item.role ?? 'hidden';
   const paint = neuralPaint(theme, role, item.color);
   const local = layerCentres({ ...item, x: 0, y: 0 });
@@ -223,12 +341,22 @@ function LayerSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
     <g>
       {/* No fill: the connections to the neighbouring layers run up to the neurons. */}
       <rect x={0.5} y={0.5} width={LAYER_W - 1} height={h - 1} rx={12} fill="none" stroke={theme.color.border} strokeDasharray="4 4" />
+      {/* The border is a handle: drag from it to another layer to connect the whole layer. */}
+      <rect data-nn-port={item.id} x={0.5} y={0.5} width={LAYER_W - 1} height={h - 1} rx={12} fill="none" stroke="transparent" strokeWidth={12} style={{ cursor: 'crosshair' }} />
       <text x={LAYER_W / 2} y={21} textAnchor="middle" fontFamily={theme.font.sans} fontSize={12.5} fontWeight={600} fill={theme.color.text}>
         {item.name || ROLE_TITLE[role]}
       </text>
-      {local.map((c) => (
-        <circle key={c.index} cx={c.x} cy={c.y} r={R} fill={paint.fill} stroke={paint.stroke} strokeWidth={1.25} />
-      ))}
+      {local.map((c) => {
+        const off = item.dropped?.includes(c.index);
+        const chosen = selectedNeuron === c.index;
+        return (
+          <g key={c.index} data-neuron={`${item.id}|${c.index}`} style={{ cursor: 'pointer' }} opacity={off ? 0.55 : undefined}>
+            {chosen && <circle cx={c.x} cy={c.y} r={R + 4} fill="none" stroke={theme.color.accent} strokeWidth={2} />}
+            <circle cx={c.x} cy={c.y} r={R} fill={paint.fill} stroke={paint.stroke} strokeWidth={1.25} strokeDasharray={off ? '3 3' : undefined} />
+            {off && <path d={`M${c.x - 8} ${c.y - 8} L${c.x + 8} ${c.y + 8} M${c.x + 8} ${c.y - 8} L${c.x - 8} ${c.y + 8}`} stroke={theme.color.danger} strokeWidth={1.5} />}
+          </g>
+        );
+      })}
       {vis.gapAfter !== undefined && (
         <text x={LAYER_W / 2} y={HEAD + (vis.gapAfter + 1) * PITCH + PITCH / 2 + 5} textAnchor="middle" fontFamily={theme.font.sans} fontSize={16} fontWeight={600} fill={theme.color.textMuted}>
           ⋮
@@ -331,14 +459,21 @@ function NeuronSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
   );
 }
 
-/** The connections between snapped layers, drawn in canvas units. */
-export function PieceLinks({ items, theme }: { items: CanvasItem[]; theme: Theme }) {
+/** The connections between layers, drawn in canvas units; each one can be clicked. */
+export function PieceLinks({ items, theme, selected, interactive }: { items: CanvasItem[]; theme: Theme; selected?: string | null; interactive?: boolean }) {
   const links = pieceLinks(items);
   return (
-    <g pointerEvents="none">
-      {links.map((l) => (
-        <line key={l.key} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={theme.color.edge} strokeWidth={0.75} opacity={l.dense > 200 ? 0.2 : l.dense > 60 ? 0.35 : 0.75} />
-      ))}
+    <g>
+      {links.map((l) => {
+        const lit = selected === l.key;
+        const base = l.dense > 200 ? 0.2 : l.dense > 60 ? 0.35 : 0.75;
+        return (
+          <g key={l.key}>
+            <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke={lit ? theme.color.accent : theme.color.edge} strokeWidth={lit ? 2 : l.key.startsWith('e|') ? 1.1 : 0.75} strokeDasharray={l.off ? '4 4' : undefined} opacity={lit ? 1 : l.off ? 0.18 : base} pointerEvents="none" />
+            {interactive && <line data-nn-link={l.key} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="transparent" strokeWidth={7} pointerEvents="stroke" style={{ cursor: 'pointer' }} />}
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -375,6 +510,8 @@ export function piecesToSource(items: CanvasItem[]): string | undefined {
     const keyword = k === 0 ? 'input' : 'dense';
     const props = [`size: ${p.size}`, ...(keyword === 'dense' && p.activation && p.activation !== 'linear' ? [`activation: ${p.activation}`] : []), ...(p.color ? [`color: ${p.color}`] : [])];
     lines.push(`${keyword} ${name} [${props.join(', ')}]`);
+    // Neurons marked by hand become the layer's dropout rate.
+    if (p.dropped?.length && keyword === 'dense') lines.push(`dropout ${name} [rate: ${Number((p.dropped.length / p.size).toFixed(2))}]`);
   });
   return lines.join('\n') + '\n';
 }

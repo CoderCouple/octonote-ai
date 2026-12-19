@@ -170,6 +170,10 @@ export interface NeuralItem extends ItemBase {
   activation?: string;
   name?: string;
   values?: number[] | number[][];
+  next?: string[];
+  edges?: { from: number; to: string; at: number }[];
+  cut?: string[];
+  dropped?: number[];
 }
 
 export type CanvasItem =

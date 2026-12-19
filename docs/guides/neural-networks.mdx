@@ -5,30 +5,36 @@ description: "Draw neurons, layers, whole networks, batches, dropout and computa
 
 Neural network figures explain how a network computes, one picture per idea. Each one is a canvas [figure](/guides/canvases#figures) whose code starts with `nn`. Change a number in the code and the picture redraws. Give it real numbers and it works out the sums, outputs and gradients.
 
-## Add one
+## Build a network from pieces
 
-Press **N** on a canvas (or **+ › Neural Network**) to open the shelf:
+Press **N** on a canvas (or **+ › Neural Network**) to open the shelf. The **Pieces** are drawn by the canvas itself, and you change them right where they are:
 
-| Tile | What you get |
+| Piece | What you get |
 | --- | --- |
-| **Neuron** | Inputs × weights → Σ → bias → activation → output |
-| **Layer** | Inputs fully connected to a layer of neurons, with each neuron's output |
-| **Network** | Layers side by side, fully connected, each captioned with its size and activation |
-| **Set of inputs** | One sample: its feature values |
-| **Batch** | One or more sets of inputs together, and X · Wᵀ + b = outputs |
-| **Dropout** | A network with some neurons switched off |
-| **Computational graph** | Values forward, gradients back |
+| **Neuron** | Inputs x₁…xₙ × weights → Σ → bias → activation → output |
+| **Input layer**, **Hidden layer**, **Output layer** | A column of neurons |
+| **Matrix** | A batch: one row per set of inputs, with its shape (3 × 4) |
+| **Vector** | A list of values, with its shape (4,) |
 
-Drag a tile onto the canvas, or click it to add it in the middle of the view.
+- **Stack layers:** drag a layer next to another and it snaps into line, every neuron connected to every neuron of the next layer. Drag it away and it disconnects. Click a layer tile while a layer is selected and the new one goes right after it.
+- **Change a piece:** select it and use the bar under it.
+  - Layers: the layer type (Input, Hidden, Output), − / + or a typed number of neurons, and the activation.
+  - Neurons: the number of inputs and the activation.
+  - Matrices: the shape, rows × columns. Vectors: the length.
+- **One neuron:** click a neuron in a layer to pick it, then **Mark for dropout** (it's crossed out and its connections fade) or **Delete** it (or press Delete).
+- **Connections:**
+  - Click a connection to pick it, then **Delete** it.
+  - Drag from a neuron to a neuron in another layer to connect just those two. Drop it on a whole layer to connect it to every neuron there.
+  - Drag from a layer's dashed border to another layer to connect the two layers completely.
+- **Make it a figure:** select pieces and press **To diagram**. Layers become one `nn network` (their sizes, activations and dropout); a neuron, matrix or vector becomes its own figure.
 
-Dropping a tile on a figure that's already there adds to that figure:
-- a **Layer** dropped on a network adds a hidden layer before the output;
-- a **Dropout** dropped on a network adds dropout to its first hidden layer;
-- a **Set** dropped on a batch adds another set.
+The shelf's **Figures (code)** are written as code: Network, Batch, Dropout and Computational graph.
 
-## Change sizes without code
+Dropping the **Dropout** tile on a network figure adds dropout to its first hidden layer.
 
-Select a neural figure and use the menu in its bar:
+## Change a code figure without code
+
+For figures written as code, select one and use the menu in its bar:
 - **Layers** (on a network): each layer has − / + and a number you can type, its activation, and × to remove it. **Add a hidden layer** puts a new one before the output.
 - **Sizes** (on a neuron, layer, set or batch): inputs, neurons, sets and activation.
 

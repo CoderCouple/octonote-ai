@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCanvasDocument, type CanvasDocument } from '../src/canvas/model';
-import { layerChain, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, slotAfter, snapPieces } from '../src/neural/pieces';
+import { connectLayers, connectNeurons, forgetLayers, layerChain, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
 import { parseNeural } from '../src/neural/parse';
 
 const doc = (items: CanvasDocument['items']): CanvasDocument => ({ version: 1, items });
@@ -49,5 +49,42 @@ describe('neural pieces', () => {
     const v = { ...newPiece('v', 'vector', undefined, { x: 0, y: 0 }), size: 3, values: [1, 2, 3] };
     expect(parseNeural(piecesToSource([v])!).body).toMatchObject({ component: 'set', size: 3, values: [1, 2, 3] });
     expect(piecesToSource([n, m])).toBeUndefined();
+  });
+
+  it('connections: cut one, add one, connect whole layers, renumber on delete', () => {
+    const a = newPiece('a', 'layer', 'input', { x: 0, y: 0 });
+    const b = { ...newPiece('b', 'layer', 'hidden', { x: 0, y: 0 }), ...slotAfter(a, newPiece('b', 'layer', 'hidden', { x: 0, y: 0 })) };
+    const c = { ...newPiece('c', 'layer', 'output', { x: 2000, y: 2000 }) };
+    let d = doc([a, b, c]);
+    expect(pieceLinks(d.items)).toHaveLength(12);
+    d = removeLink(d, 'd|a|0|b|1');
+    expect(pieceLinks(d.items)).toHaveLength(11);
+    // Adding it back uncuts it.
+    d = connectNeurons(d, 'a', 0, 'b', 1);
+    expect(pieceLinks(d.items)).toHaveLength(12);
+    // A single connection to a layer that isn't snapped.
+    d = connectNeurons(d, 'a', 2, 'c', 0);
+    expect(pieceLinks(d.items).filter((l) => l.key.startsWith('e|'))).toEqual([expect.objectContaining({ from: 'a', i: 2, to: 'c', j: 0 })]);
+    // A whole layer by dragging from its border.
+    d = connectLayers(d, 'b', 'c');
+    expect(pieceLinks(d.items).filter((l) => l.from === 'b' && l.to === 'c')).toHaveLength(4 * 2);
+    // Dropout marks, then deleting neuron 0 of b renumbers b's marks and links.
+    d = toggleDropout(d, 'b', 2);
+    d = removeLink(d, 'd|b|3|c|1');
+    d = removeNeuron(d, 'b', 0);
+    const b2 = d.items.find((i) => i.id === 'b') as { size: number; dropped?: number[]; cut?: string[] };
+    expect(b2.size).toBe(3);
+    expect(b2.dropped).toEqual([1]);
+    expect(b2.cut).toEqual(['c|2|1']);
+    expect(pieceLinks(d.items).some((l) => l.off)).toBe(true);
+    // Deleting a layer forgets links to it.
+    const gone = forgetLayers({ ...d, items: d.items.filter((i) => i.id !== 'c') }, ['c']);
+    expect((gone.items.find((i) => i.id === 'a') as { edges?: unknown[] }).edges).toEqual([]);
+  });
+
+  it('dropout marks become the layer’s dropout rate in the figure', () => {
+    const a = newPiece('a', 'layer', 'input', { x: 0, y: 0 });
+    const b = { ...newPiece('b', 'layer', 'hidden', { x: 300, y: 0 }), dropped: [0, 2] };
+    expect(piecesToSource([a, b])).toContain('dropout Hidden 1 [rate: 0.5]');
   });
 });

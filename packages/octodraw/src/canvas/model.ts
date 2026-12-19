@@ -199,6 +199,14 @@ export interface NeuralItem extends ItemBase {
   name?: string;
   /** Matrix rows / vector entries, when written. */
   values?: number[] | number[][];
+  /** Layers this layer feeds, every neuron to every neuron (besides the one it's snapped to). */
+  next?: string[];
+  /** Single connections from neuron `from` of this layer to neuron `at` of layer `to`. */
+  edges?: { from: number; to: string; at: number }[];
+  /** Full-layer connections taken out, as `<to layer id>|<from>|<at>`. */
+  cut?: string[];
+  /** Neurons marked for dropout (switched off). */
+  dropped?: number[];
 }
 
 export type CanvasItem = ShapeItem | TextItem | StickyItem | PenItem | LineItem | IconItem | ImageItem | FrameItem | CodeItem | FigureItem | NeuralItem;

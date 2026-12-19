@@ -91,10 +91,10 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
-import { newPiece, PieceLinks, pieceSize, PieceSvg, piecesToSource, slotAfter, snapPieces } from '../neural/pieces';
+import { connectLayers, connectNeurons, forgetLayers, layerCentres, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
-import { PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
+import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
 import { NEURAL_TEMPLATES } from '../neural/templates';
 import { CANVAS_TEMPLATES, FIGURE_TEMPLATES, FIGURE_TITLE, figureLabel, figureTitle, type CanvasTemplate } from './templates';
 import type { CanvasChangeMeta } from './useCanvasHistory';
@@ -195,7 +195,9 @@ type Gesture =
   | { kind: 'pen'; points: Point[] }
   | { kind: 'line'; start: Endpoint; arrow: boolean }
   | { kind: 'endpoint'; id: string; which: 'start' | 'end' }
-  | { kind: 'bend'; id: string };
+  | { kind: 'bend'; id: string }
+  /** From a neuron (index) or a layer's border (no index) to another neuron or layer. */
+  | { kind: 'nn-link'; from: { item: string; index?: number }; origin: Point; start: Point; moved: boolean };
 
 const ZOOM_MIN = 0.1;
 /** Room kept free under a slide for the slide strip (px). */
@@ -349,6 +351,10 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const gesture = useRef<Gesture | null>(null);
 
   const [ownSelection, setOwnSelection] = useState<string[]>([]);
+  // Inside neural layers: one neuron, or one connection, picked (beside the item selection).
+  const [neuronPick, setNeuronPick] = useState<{ item: string; index: number } | null>(null);
+  const [linkPick, setLinkPick] = useState<string | null>(null);
+  const [nnDraft, setNnDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const selection = props.selection ?? ownSelection;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
@@ -731,6 +737,12 @@ export function OctoCanvas(props: OctoCanvasProps) {
       };
       const showGuides = (r: SnapResult) => setGuides(r.guides.x || r.guides.y ? r.guides : null);
       switch (g.kind) {
+        case 'nn-link': {
+          if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) * camRef.current.k < 4) return;
+          g.moved = true;
+          setNnDraft({ x1: g.origin.x, y1: g.origin.y, x2: p.x, y2: p.y });
+          break;
+        }
         case 'move': {
           let dx = p.x - g.start.x;
           let dy = p.y - g.start.y;
@@ -862,6 +874,27 @@ export function OctoCanvas(props: OctoCanvasProps) {
       const base = docRef.current;
       const current = previewRef.current;
       setPreview(null);
+      if (g.kind === 'nn-link') {
+        setNnDraft(null);
+        if (!g.moved) {
+          // A click: pick the neuron (or select the layer).
+          setSelection([g.from.item]);
+          if (g.from.index !== undefined) setNeuronPick({ item: g.from.item, index: g.from.index });
+          return;
+        }
+        const over = document.elementFromPoint(event.clientX, event.clientY);
+        const neuron = over?.closest('[data-neuron]')?.getAttribute('data-neuron');
+        const targetId = neuron?.split('|')[0] ?? over?.closest('[data-item-id]')?.getAttribute('data-item-id');
+        const target = targetId ? getItem(base, targetId) : undefined;
+        if (!target || target.type !== 'neural' || target.piece !== 'layer' || target.id === g.from.item) return;
+        let next = base;
+        if (g.from.index === undefined) next = connectLayers(base, g.from.item, target.id);
+        else if (neuron) next = connectNeurons(base, g.from.item, g.from.index, target.id, Number(neuron.split('|')[1]));
+        // A neuron dropped on a layer connects to each of its neurons.
+        else for (const c of layerCentres(target)) next = connectNeurons(next, g.from.item, g.from.index, target.id, c.index);
+        if (next !== base) commit(next);
+        return;
+      }
       if (g.kind === 'move' || g.kind === 'resize' || g.kind === 'resize-group' || g.kind === 'rotate' || g.kind === 'endpoint' || g.kind === 'bend') {
         // A neural layer let go near another one snaps into line with it.
         if (current && current !== base) commit(g.kind === 'move' ? snapPieces(current, g.ids) : current);
@@ -1003,6 +1036,29 @@ export function OctoCanvas(props: OctoCanvasProps) {
       }
     }
 
+    // Neural layers: a connection, a neuron, or a layer's border.
+    if (neuronPick) setNeuronPick(null);
+    if (linkPick) setLinkPick(null);
+    if (tool === 'select' && !readOnly) {
+      const link = target.closest('[data-nn-link]')?.getAttribute('data-nn-link');
+      if (link) {
+        setSelection([]);
+        setLinkPick(link);
+        return;
+      }
+      const neuron = target.closest('[data-neuron]')?.getAttribute('data-neuron');
+      const port = target.closest('[data-nn-port]')?.getAttribute('data-nn-port');
+      if (neuron || port) {
+        const [item, index] = (neuron ?? port!).split('|');
+        const layer = getItem(doc, item!);
+        if (layer?.type === 'neural' && !layer.locked) {
+          const centre = neuron ? layerCentres(layer).find((c) => c.index === Number(index)) : undefined;
+          const origin = centre ?? { x: layer.x + layer.w, y: layer.y + layer.h / 2 };
+          begin({ kind: 'nn-link', from: { item: item!, index: neuron ? Number(index) : undefined }, origin, start: p, moved: false });
+          return;
+        }
+      }
+    }
     const handle = target.closest('[data-handle]');
     if (handle) {
       const id = handle.getAttribute('data-for')!;
@@ -1111,7 +1167,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
   // ---- editing commands ----
   const removeSelected = () => {
     if (!selection.length) return;
-    commit(removeItems(doc, selection));
+    commit(forgetLayers(removeItems(doc, selection), selection));
     setSelection([]);
   };
   const duplicateSelected = () => {
@@ -1432,7 +1488,13 @@ export function OctoCanvas(props: OctoCanvasProps) {
       zoomToFit();
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      removeSelected();
+      if (linkPick) {
+        commit(removeLink(doc, linkPick));
+        setLinkPick(null);
+      } else if (neuronPick) {
+        commit(removeNeuron(doc, neuronPick.item, neuronPick.index));
+        setNeuronPick(null);
+      } else removeSelected();
     } else if (event.key === 'Escape') {
       setSelection([]);
       setTool('select');
@@ -1875,7 +1937,8 @@ export function OctoCanvas(props: OctoCanvasProps) {
       <div className={`occ-world${camGliding ? ' occ-world-glide' : ''}`} style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${k})`, clipPath: presentClip }}>
         {/* Connections between snapped neural layers, under the pieces. */}
         <svg className="occ-nn-links" width={1} height={1} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}>
-          <PieceLinks items={shown.items} theme={theme} />
+          <PieceLinks items={shown.items} theme={theme} selected={linkPick} interactive={!readOnly} />
+          {nnDraft && <line x1={nnDraft.x1} y1={nnDraft.y1} x2={nnDraft.x2} y2={nnDraft.y2} stroke={theme.color.accent} strokeWidth={2 / k} strokeDasharray={`${6 / k} ${4 / k}`} />}
         </svg>
         {shown.items.map((item) => {
           switch (item.type) {
@@ -1900,7 +1963,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
             case 'neural':
               return (
                 <svg key={item.id} data-item-id={item.id} className="occ-item" style={{ position: 'absolute', left: item.x, top: item.y, width: item.w, height: item.h, opacity: item.opacity, overflow: 'visible' }} width={item.w} height={item.h}>
-                  <PieceSvg item={item} theme={theme} />
+                  <PieceSvg item={item} theme={theme} selectedNeuron={neuronPick?.item === item.id ? neuronPick.index : undefined} />
                 </svg>
               );
             case 'figure':
@@ -2071,7 +2134,35 @@ export function OctoCanvas(props: OctoCanvasProps) {
         />
       )}
 
-      {single?.type === 'neural' && !single.locked && !preview && !editing && !readOnly && (
+      {!readOnly && !preview && (neuronPick || linkPick) && (() => {
+        // A small bar beside the picked neuron or connection.
+        if (neuronPick) {
+          const layer = getItem(doc, neuronPick.item);
+          const c = layer?.type === 'neural' ? layerCentres(layer).find((n) => n.index === neuronPick.index) : undefined;
+          if (!layer || layer.type !== 'neural' || !c) return null;
+          const off = !!layer.dropped?.includes(neuronPick.index);
+          return (
+            <PickBar left={Math.round(cam.x + (c.x + 26) * cam.k)} top={Math.round(cam.y + c.y * cam.k - 18)} title={`Neuron ${neuronPick.index + 1} · ${layer.name || ROLE_TITLE[layer.role ?? 'hidden']}`}>
+              <button type="button" aria-pressed={off} onClick={() => commit(toggleDropout(doc, layer.id, neuronPick.index))}>
+                {off ? 'Undo dropout' : 'Mark for dropout'}
+              </button>
+              <button type="button" disabled={layer.size <= 1} onClick={() => (commit(removeNeuron(doc, layer.id, neuronPick.index)), setNeuronPick(null))}>
+                Delete
+              </button>
+            </PickBar>
+          );
+        }
+        const link = pieceLinks(doc.items).find((l) => l.key === linkPick);
+        if (!link) return null;
+        return (
+          <PickBar left={Math.round(cam.x + ((link.x1 + link.x2) / 2) * cam.k + 10)} top={Math.round(cam.y + ((link.y1 + link.y2) / 2) * cam.k - 18)} title="Connection">
+            <button type="button" onClick={() => (commit(removeLink(doc, link.key)), setLinkPick(null))}>
+              Delete
+            </button>
+          </PickBar>
+        );
+      })()}
+      {single?.type === 'neural' && !single.locked && !preview && !editing && !readOnly && !neuronPick && (
         <PieceControls
           item={single}
           // Kept inside the view (the bar is up to ~460px wide).
