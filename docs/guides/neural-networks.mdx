@@ -22,14 +22,17 @@ Press **N** on a canvas (or **+ › Neural Network**) to open the shelf. The **P
   - Neurons: the number of inputs and the activation.
   - Matrices: the shape, rows × columns. Vectors: the length.
 - **Weights and biases:** under each hidden and output layer are its weight matrix **W** and bias vector **b**, shaped as in the book: W is (inputs, neurons), where the inputs are the neurons of the layer feeding it, and b is (1, neurons). An input layer shows its inputs **x** (1, inputs). The shapes follow the connections, so adding a neuron to one layer adds a row to the next layer's W.
+  - **Type a value:** click any cell of W, b, x, a Matrix or a Vector and type a number; Enter saves it, an empty cell goes back to its symbol.
   - **Random** fills W with small random numbers (0.01 × a normal sample) and b with zeros, the way the book starts a layer. **Clear** goes back to symbols (w₁₁, b₁…).
-  - **W & b** (or **x**) in the layer's bar hides or shows them.
+  - **Minimize / expand:** click the ▾ above W (or x) to fold them into one line, and the ▸ to open them again. The layer's bar does the same.
+  - **Wᵀ** shows the transposed weights (neurons × inputs). A Matrix piece has **Transpose**, which swaps its rows and columns, values included.
+  - Every matrix and vector shows its shape at its bottom-right corner (3×4).
 - **One neuron:** click a neuron in a layer to pick it, then **Mark for dropout** (it's crossed out and its connections fade) or **Delete** it (or press Delete).
 - **Connections:**
   - Click a connection to pick it, then **Delete** it.
   - Drag from a neuron to a neuron in another layer to connect just those two. Drop it on a whole layer to connect it to every neuron there.
   - Drag from a layer's dashed border to another layer to connect the two layers completely.
-- **Make it a figure:** select pieces and press **To diagram**. Layers become one `nn network` (their sizes, activations and dropout); a neuron, matrix or vector becomes its own figure.
+- **Make it a figure:** select pieces and press **To diagram**. Layers become one `nn network` with their sizes, activations, dropout, inputs x, weights and biases; when the inputs and every layer's weights have values, the figure works out each layer's outputs. A neuron, matrix or vector becomes its own figure.
 
 The shelf's **Figures (code)** are written as code: Network, Batch, Dropout and Computational graph.
 
@@ -110,6 +113,7 @@ dense Digits [size: 10, activation: softmax, labels: 0 1 2 3 4 5 6 7 8 9]
 - **`input`:** the first layer.
 - **`dense`:** each layer after it; the last one is the output.
 - **`labels`:** names the neurons (features or classes).
+- **Values and parameters:** `input Inputs [size: 4, values: 1 2 3 2.5]`; `weights Hidden 1:` followed by one row per input (each row one number per neuron, as the book shapes W); `biases Hidden 1: 2, 3, 0.5`. With all of them the figure computes every layer's outputs.
 - **`color`:** changes a layer's colour.
 
 ### Set of inputs

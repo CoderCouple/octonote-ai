@@ -64,6 +64,9 @@ export function parseNeural(source: string): NeuralDoc {
   // Network / layer state.
   const layers: NeuralLayer[] = [];
   const dropouts: { name: string; rate: number; line: Line }[] = [];
+  // Network parameters by layer name: W rows as the book writes them (one row per input) and b.
+  const netWeights = new Map<string, { rows: number[][]; line: Line }>();
+  const netBiases = new Map<string, { values: number[]; line: Line }>();
   let layerInputs: { count?: number; values?: number[]; labels?: string[]; line: Line } | undefined;
   let layerNeurons: { size: number; activation?: Activation; labels?: string[]; color?: string; line: Line } | undefined;
   let matrix: number[][] | undefined;
@@ -133,6 +136,29 @@ export function parseNeural(source: string): NeuralDoc {
       continue;
     }
 
+    if (component === 'network' && (keyword === 'weights' || keyword === 'biases')) {
+      // `weights Hidden 1:` then one row per input below; `biases Hidden 1: 0, 0, 0`.
+      const colon = rest.indexOf(':');
+      const name = (colon < 0 ? rest : rest.slice(0, colon)).trim();
+      const after = colon < 0 ? '' : rest.slice(colon + 1).trim();
+      if (!name) {
+        report(line, `Name the layer: ${keyword} Hidden 1: …`);
+        continue;
+      }
+      if (keyword === 'biases') {
+        const values = parseNumbers(after);
+        if (values) netBiases.set(name, { values, line });
+        else report(line, 'Write the biases after a colon: biases Hidden 1: 0, 0, 0', 'error', restAt);
+        continue;
+      }
+      const rows: number[][] = [];
+      const inline = after ? parseNumbers(after) : undefined;
+      if (after && !inline) report(line, 'Weights go on the lines below, one row per input', 'error', restAt);
+      if (inline) rows.push(inline);
+      netWeights.set(name, { rows, line });
+      rowsTarget = rows;
+      continue;
+    }
     if (component === 'network') {
       if (keyword === 'input' || keyword === 'dense' || keyword === 'dropout') {
         const { name, props } = splitNameProps(rest, restAt, line, report);
@@ -353,7 +379,39 @@ export function parseNeural(source: string): NeuralDoc {
     }
     const last = layers[layers.length - 1];
     if (last && last.role !== 'input' && layers.length > 1) last.role = 'output';
-    body = { component: 'network', layers };
+    // Parameters: stored neuron-major (weights[l][j][i]), written input-major as in the book.
+    const weights: (number[][] | undefined)[] = layers.map(() => undefined);
+    const biases: (number[] | undefined)[] = layers.map(() => undefined);
+    for (const [name, w] of netWeights) {
+      const l = layers.findIndex((x) => x.name === name);
+      if (l <= 0) {
+        report(w.line, l === 0 ? 'An input layer has no weights' : `No layer called '${name}'`, 'warning');
+        continue;
+      }
+      const inputs = layers[l - 1]!.size;
+      if (w.rows.length !== inputs || w.rows.some((r) => r.length !== layers[l]!.size)) {
+        report(w.line, `${name}'s weights are ${inputs} rows (one per input) of ${layers[l]!.size} numbers (one per neuron)`, 'warning');
+        continue;
+      }
+      weights[l] = Array.from({ length: layers[l]!.size }, (_, j) => w.rows.map((row) => row[j]!));
+    }
+    for (const [name, b] of netBiases) {
+      const l = layers.findIndex((x) => x.name === name);
+      if (l <= 0 || b.values.length !== layers[l]!.size) {
+        report(b.line, l <= 0 ? `No hidden or output layer called '${name}'` : `${name} has ${layers[l]!.size} neurons but ${b.values.length} biases`, 'warning');
+        continue;
+      }
+      biases[l] = b.values;
+    }
+    // With input values and every layer's weights, work out each layer's outputs.
+    if (layers[0]?.values?.length === layers[0]?.size && layers.slice(1).every((_, k) => weights[k + 1])) {
+      let x = layers[0]!.values!;
+      for (let l = 1; l < layers.length; l++) {
+        x = activate(layers[l]!.activation, layerSums(x, weights[l]!, biases[l]));
+        layers[l]!.values = x;
+      }
+    }
+    body = { component: 'network', layers, weights, biases };
   } else if (component === 'layer') {
     body = buildLayer(layerInputs, layerNeurons, matrix, biases, report, header!);
   } else if (component === 'neuron') {

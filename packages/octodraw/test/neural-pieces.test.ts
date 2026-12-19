@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCanvasDocument, type CanvasDocument } from '../src/canvas/model';
-import { connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
+import { cellValue, setCell, transposeMatrix, connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
 import { parseNeural } from '../src/neural/parse';
 
 const doc = (items: CanvasDocument['items']): CanvasDocument => ({ version: 1, items });
@@ -103,6 +103,40 @@ describe('neural pieces', () => {
     expect(randomParams(3, 4, 7)).toEqual({ weights, biases });
     // W and b under the layer count towards what an export shows.
     expect(pieceBounds(b, 3).h).toBeGreaterThan(b.h);
-    expect(pieceBounds({ ...b, params: false }, 3)).toMatchObject({ h: b.h });
+    expect(pieceBounds({ ...b, params: false }, 3)).toMatchObject({ h: b.h + 34 });
+  });
+
+  it('typed values: set, read, clear back to a symbol', () => {
+    const b = newPiece('b', 'layer', 'hidden', { x: 0, y: 0 });
+    let d = doc([b]);
+    d = setCell(d, 'b|W|2|1', -0.91);
+    expect(cellValue(d, 'b|W|2|1')).toBe(-0.91);
+    expect((d.items[0] as { weights: unknown }).weights).toEqual([[], [], [null, -0.91]]);
+    d = setCell(d, 'b|b|0|3', 0.5);
+    expect(cellValue(d, 'b|b|0|3')).toBe(0.5);
+    d = setCell(d, 'b|W|2|1', undefined);
+    expect(cellValue(d, 'b|W|2|1')).toBeUndefined();
+    const m = { ...newPiece('m', 'matrix', undefined, { x: 0, y: 0 }), size: 2, cols: 3, values: [[1, 2, 3], [4, 5, 6]] };
+    expect(transposeMatrix(m)).toMatchObject({ size: 3, cols: 2, values: [[1, 4], [2, 5], [3, 6]] });
+  });
+
+  it('weights, biases and inputs go into the figure, which works out the outputs', () => {
+    // The book's layer: inputs 1, 2, 3, 2.5 through three neurons.
+    const a = { ...newPiece('a', 'layer', 'input', { x: 0, y: 0 }), size: 4, values: [1, 2, 3, 2.5] };
+    const W = [
+      [0.2, 0.5, -0.26],
+      [0.8, -0.91, -0.27],
+      [-0.5, 0.26, 0.17],
+      [1, -0.5, 0.87],
+    ];
+    const b = { ...newPiece('b', 'layer', 'output', { x: 300, y: 0 }), size: 3, activation: undefined, weights: W, biases: [2, 3, 0.5] };
+    const source = piecesToSource([a, b])!;
+    expect(source).toContain('input Inputs [size: 4, values: 1 2 3 2.5]');
+    expect(source).toContain('weights Output:\n  0.2, 0.5, -0.26\n');
+    expect(source).toContain('biases Output: 2, 3, 0.5');
+    const parsed = parseNeural(source);
+    expect(parsed.diagnostics).toEqual([]);
+    if (parsed.body?.component !== 'network') throw new Error('not a network');
+    expect(parsed.body.layers[1]!.values!.map((v) => Number(v.toFixed(3)))).toEqual([4.8, 1.21, 2.385]);
   });
 });

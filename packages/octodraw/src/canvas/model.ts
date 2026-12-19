@@ -197,8 +197,8 @@ export interface NeuralItem extends ItemBase {
   activation?: Activation;
   /** Overrides the piece's default title. */
   name?: string;
-  /** Matrix rows / vector entries, when written. */
-  values?: number[] | number[][];
+  /** Matrix rows / vector entries / an input layer's x, when written (null: not typed yet). */
+  values?: (number | null)[] | (number | null)[][];
   /** Layers this layer feeds, every neuron to every neuron (besides the one it's snapped to). */
   next?: string[];
   /** Single connections from neuron `from` of this layer to neuron `at` of layer `to`. */
@@ -207,12 +207,14 @@ export interface NeuralItem extends ItemBase {
   cut?: string[];
   /** Neurons marked for dropout (switched off). */
   dropped?: number[];
-  /** Layers: false hides the parameters shown under it (W and b, or an input layer's x). */
+  /** Layers: false minimizes the parameters shown under it (W and b, or an input layer's x) to one line. */
   params?: boolean;
-  /** Layers: W as the book shapes it, `weights[input][neuron]` (inputs from the layer feeding it). */
-  weights?: number[][];
+  /** Layers: show Wᵀ (neurons × inputs) instead of W. */
+  transposed?: boolean;
+  /** Layers: W as the book shapes it, `weights[input][neuron]` (inputs from the layer feeding it; null: not typed yet). */
+  weights?: (number | null)[][];
   /** Layers: b, one per neuron. */
-  biases?: number[];
+  biases?: (number | null)[];
 }
 
 export type CanvasItem = ShapeItem | TextItem | StickyItem | PenItem | LineItem | IconItem | ImageItem | FrameItem | CodeItem | FigureItem | NeuralItem;
@@ -313,7 +315,7 @@ export function addItems(doc: CanvasDocument, items: CanvasItem[]): CanvasDocume
 }
 
 type Patch<T> = Partial<Omit<T, 'type' | 'id'>>;
-export type ItemPatch = Patch<ShapeItem> & Patch<TextItem> & Patch<StickyItem> & Patch<PenItem> & Patch<LineItem> & Patch<IconItem> & Patch<ImageItem> & Patch<FrameItem> & Patch<CodeItem> & Patch<FigureItem>;
+export type ItemPatch = Patch<ShapeItem> & Patch<TextItem> & Patch<StickyItem> & Patch<PenItem> & Patch<LineItem> & Patch<IconItem> & Patch<ImageItem> & Patch<FrameItem> & Patch<CodeItem> & Patch<FigureItem> & Patch<NeuralItem>;
 
 export function updateItem(doc: CanvasDocument, id: string, patch: ItemPatch): CanvasDocument {
   return { ...doc, items: doc.items.map((item) => (item.id === id ? ({ ...item, ...patch } as CanvasItem) : item)) };

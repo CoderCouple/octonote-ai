@@ -1,6 +1,6 @@
 import type { Activation } from '../neural/model';
 import type { NeuralItem } from './model';
-import { randomParams } from '../neural/pieces';
+import { randomParams, transposeMatrix } from '../neural/pieces';
 import { ActivationPicker, Stepper } from './NeuralControls';
 
 // Controls right under a selected neural piece: change it in place.
@@ -27,9 +27,14 @@ export function PieceControls({ item, left, top, inputs, onPatch }: { item: Neur
           <span className="occ-piece-label">{item.role === 'input' ? 'Inputs' : 'Neurons'}</span>
           <Stepper label={item.role === 'input' ? 'inputs' : 'neurons'} value={item.size} onChange={(size) => onPatch({ size })} />
           {item.role !== 'input' && <ActivationPicker label="Activation" value={activation} onChange={(a) => onPatch({ activation: a })} />}
-          <button type="button" className="occ-piece-btn" aria-pressed={item.params !== false} title={item.role === 'input' ? 'Show the input vector x under the layer' : 'Show the weight matrix W and bias vector b under the layer'} onClick={() => onPatch({ params: item.params === false ? undefined : false })}>
-            {item.role === 'input' ? 'x' : 'W & b'}
+          <button type="button" className="occ-piece-btn" title={item.params === false ? 'Expand the parameters under the layer' : 'Minimize the parameters under the layer to one line'} onClick={() => onPatch({ params: item.params === false ? undefined : false })}>
+            {item.params === false ? `▸ ${item.role === 'input' ? 'x' : 'W & b'}` : `▾ ${item.role === 'input' ? 'x' : 'W & b'}`}
           </button>
+          {item.role !== 'input' && (
+            <button type="button" className="occ-piece-btn" aria-pressed={!!item.transposed} title="Show Wᵀ (neurons × inputs) instead of W (inputs × neurons)" onClick={() => onPatch({ transposed: item.transposed ? undefined : true, params: undefined })}>
+              Wᵀ
+            </button>
+          )}
           {item.role !== 'input' && !!inputs && (
             <button type="button" className="occ-piece-btn" title="Fill W with small random numbers (0.01 × normal) and b with zeros, as the book starts" onClick={() => onPatch({ ...randomParams(inputs, item.size, Date.now() % 100000), params: undefined })}>
               Random
@@ -55,6 +60,9 @@ export function PieceControls({ item, left, top, inputs, onPatch }: { item: Neur
           <Stepper label="rows (sets)" value={item.size} onChange={(size) => onPatch({ size })} />
           <span className="occ-piece-label">×</span>
           <Stepper label="columns (inputs)" value={item.cols ?? 1} onChange={(cols) => onPatch({ cols })} />
+          <button type="button" className="occ-piece-btn" title="Transpose: rows become columns" onClick={() => onPatch(transposeMatrix(item))}>
+            Transpose
+          </button>
         </>
       )}
       {item.piece === 'vector' && (
@@ -78,6 +86,8 @@ export function PickBar({ left, top, title, children }: { left: number; top: num
 }
 
 export const PIECE_CONTROLS_CSS = `
+.occ-nn-cell:hover { fill: var(--od-color-hover); }
+.occ-nn-cell-editor { position: absolute; z-index: 6; box-sizing: border-box; padding: 0 6px; border: 1.5px solid var(--od-color-accent); border-radius: var(--od-radius-sm); background: var(--od-color-raised); color: var(--od-color-text); font: 12px var(--od-font-mono, ui-monospace, monospace); text-align: center; outline: none; box-shadow: var(--od-shadow-chrome); }
 .occ-pick-bar button { height: 26px; padding: 0 9px; border: 1px solid var(--od-color-border); border-radius: var(--od-radius-sm); background: var(--od-color-surface); color: var(--od-color-text); font: inherit; font-size: 12px; cursor: pointer; }
 .occ-pick-bar button:hover:not(:disabled) { background: var(--od-color-hover); }
 .occ-pick-bar button[aria-pressed="true"] { border-color: var(--od-color-accent); color: var(--od-color-accent); }

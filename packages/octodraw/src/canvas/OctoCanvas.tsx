@@ -91,7 +91,7 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
-import { connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
+import { cellValue, connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, setCell, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
@@ -355,6 +355,8 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const [neuronPick, setNeuronPick] = useState<{ item: string; index: number } | null>(null);
   const [linkPick, setLinkPick] = useState<string | null>(null);
   const [nnDraft, setNnDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  // A matrix / vector / W / b cell being typed into (screen box relative to the canvas).
+  const [cellEdit, setCellEdit] = useState<{ key: string; left: number; top: number; width: number; height: number } | null>(null);
   const selection = props.selection ?? ownSelection;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
@@ -1040,6 +1042,24 @@ export function OctoCanvas(props: OctoCanvasProps) {
     if (neuronPick) setNeuronPick(null);
     if (linkPick) setLinkPick(null);
     if (tool === 'select' && !readOnly) {
+      const cell = target.closest('[data-nn-cell]');
+      const cellKey = cell?.getAttribute('data-nn-cell');
+      if (cell && cellKey) {
+        event.preventDefault();
+        const box = cell.getBoundingClientRect();
+        const root = rootRef.current!.getBoundingClientRect();
+        setSelection([cellKey.split('|')[0]!]);
+        setCellEdit({ key: cellKey, left: box.left - root.left, top: box.top - root.top, width: Math.max(56, box.width), height: Math.max(24, box.height) });
+        return;
+      }
+      const toggle = target.closest('[data-nn-params]')?.getAttribute('data-nn-params');
+      const toggled = toggle ? getItem(doc, toggle) : undefined;
+      if (toggled?.type === 'neural') {
+        // ▾ / ▸ on a layer's W and b: minimize or expand them.
+        commit(updateItem(doc, toggled.id, { params: toggled.params === false ? undefined : false }));
+        setSelection([toggled.id]);
+        return;
+      }
       const link = target.closest('[data-nn-link]')?.getAttribute('data-nn-link');
       if (link) {
         setSelection([]);
@@ -2136,6 +2156,34 @@ export function OctoCanvas(props: OctoCanvasProps) {
         />
       )}
 
+      {cellEdit && !readOnly && (
+        <input
+          className="occ-nn-cell-editor occ-chrome"
+          autoFocus
+          inputMode="decimal"
+          aria-label="Value"
+          placeholder="number"
+          defaultValue={cellValue(doc, cellEdit.key) ?? ''}
+          style={{ left: cellEdit.left, top: cellEdit.top, width: cellEdit.width, height: cellEdit.height }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setCellEdit(null);
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          onBlur={(e) => {
+            const text = e.currentTarget.value.trim().replace(/−/g, '-');
+            const value = text === '' ? undefined : Number(text);
+            // Empty clears the cell back to its symbol; anything not a number is ignored.
+            if (value === undefined || Number.isFinite(value)) {
+              const next = setCell(docRef.current, cellEdit.key, value);
+              if (cellValue(docRef.current, cellEdit.key) !== value) commit(next);
+            }
+            setCellEdit(null);
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {!readOnly && !preview && (neuronPick || linkPick) && (() => {
         // A small bar beside the picked neuron or connection.
         if (neuronPick) {
