@@ -51,31 +51,31 @@ const BASES: Record<string, SQL> = {
     from activity_days a join users u on u.id = a.user_id`,
   items: sql`
     select created_at as t, created_by_user_id as uid, 'Note' as kind,
-      case when project_id is not null then 'In a project' when notebook_id is not null then 'In a notebook' else 'Standalone' end as place,
+      case when stack_id is not null then 'In a stack' when project_id is not null then 'In a project' else 'Standalone' end as place,
       case when published_at is not null then 'Published' else 'Private' end as published
     from pages where deleted_at is null
     union all
     select created_at, created_by_user_id, 'Canvas',
-      case when project_id is not null then 'In a project' when notebook_id is not null then 'In a notebook' else 'Standalone' end,
+      case when stack_id is not null then 'In a stack' when project_id is not null then 'In a project' else 'Standalone' end,
       case when published_at is not null then 'Published' else 'Private' end
     from canvases where deleted_at is null
     union all
-    select created_at, created_by_user_id, 'Project',
-      case when notebook_id is not null then 'In a notebook' else 'Standalone' end,
+    select created_at, created_by_user_id, 'Stack',
+      case when project_id is not null then 'In a project' else 'Standalone' end,
       case when published_at is not null then 'Published' else 'Private' end
-    from projects where archived_at is null
+    from stacks where archived_at is null
     union all
-    select created_at, created_by_user_id, 'Notebook', 'Standalone',
+    select created_at, created_by_user_id, 'Project', 'Standalone',
       case when published_at is not null then 'Published' else 'Private' end
-    from notebooks`,
+    from projects`,
   reads: sql`
     select rv.hour as t, null::text as uid, rv.views, rv.visitors,
-      case rv.resource_kind when 'page' then 'Note' when 'canvas' then 'Canvas' when 'project' then 'Project' else 'Notebook' end as kind,
+      case rv.resource_kind when 'page' then 'Note' when 'canvas' then 'Canvas' when 'stack' then 'Stack' when 'project' then 'Project' else 'Deck' end as kind,
       coalesce(
         (select title from pages where id = rv.resource_id),
         (select title from canvases where id = rv.resource_id),
+        (select name from stacks where id = rv.resource_id),
         (select name from projects where id = rv.resource_id),
-        (select name from notebooks where id = rv.resource_id),
         rv.resource_id) as item
     from resource_views rv`,
 };

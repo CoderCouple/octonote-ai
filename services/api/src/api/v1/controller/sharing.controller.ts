@@ -21,7 +21,6 @@ import { SharingSettingsService } from "../../../service/sharing-settings.servic
 import {
   GeneralAccessUpdateSchema,
   PublishUpdateSchema,
-  ResourceKindSchema,
   ShareCreateSchema,
   ShareUpdateSchema,
   type GeneralAccessUpdate,
@@ -31,8 +30,8 @@ import {
 } from "../request/sharing.request";
 import { shareToDto, type PublishStateDto, type ShareDto } from "../response/sharing.response";
 
+import { ResourceKindParam } from "../request/kind-param";
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
-const KindParam = new ZodValidationPipe(ResourceKindSchema);
 
 function actorName(req: AuthenticatedRequest): string | undefined {
   const meta = req.user.user_metadata ?? {};
@@ -51,7 +50,7 @@ export class SharingController {
 
   @Get(":kind/:id/shares")
   async list(
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Req() req: AuthenticatedRequest,
   ): Promise<ShareDto[]> {
@@ -99,7 +98,7 @@ export class SharingController {
   @Put(":kind/:id/general-access")
   @HttpCode(204)
   async setGeneralAccess(
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Body(new ZodValidationPipe(GeneralAccessUpdateSchema)) body: GeneralAccessUpdate,
     @Req() req: AuthenticatedRequest,
@@ -109,7 +108,7 @@ export class SharingController {
 
   @Get(":kind/:id/publish")
   async getPublishState(
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Req() req: AuthenticatedRequest,
   ): Promise<PublishStateDto> {
@@ -118,7 +117,7 @@ export class SharingController {
 
   @Put(":kind/:id/publish")
   async setPublished(
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Body(new ZodValidationPipe(PublishUpdateSchema)) body: PublishUpdate,
     @Req() req: AuthenticatedRequest,

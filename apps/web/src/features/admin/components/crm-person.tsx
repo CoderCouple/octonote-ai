@@ -153,8 +153,8 @@ export function CrmPerson({
   const made = [
     [person.made.notes, "note"],
     [person.made.canvases, "canvas"],
+    [person.made.stacks, "stack"],
     [person.made.projects, "project"],
-    [person.made.notebooks, "notebook"],
   ]
     .filter(([n]) => Number(n) > 0)
     .map(([n, w]) => `${n} ${w}${n === 1 ? "" : w === "canvas" ? "es" : "s"}`)

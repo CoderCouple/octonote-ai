@@ -35,7 +35,7 @@ describe("delete account", () => {
 
   it("removes your workspace, everything in it, and your sign-in", async () => {
     await h.pages.create(alice.workspaceId, { title: "Diary" }, alice.id);
-    await h.projects.create(alice.workspaceId, { name: "Plan" }, alice.id);
+    await h.stacks.create(alice.workspaceId, { name: "Plan" }, alice.id);
     const canvas = await h.canvases.create(alice.workspaceId, { title: "Map" }, alice.id);
     await h.db
       .update(schema.canvases)

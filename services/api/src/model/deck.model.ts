@@ -2,7 +2,7 @@ import type { decks } from "../db/schemas/decks";
 import { pickSharing, type SharingState } from "./sharing.model";
 
 export interface DeckSourceRef {
-  kind: "page" | "project" | "notebook";
+  kind: "page" | "stack" | "project";
   id: string;
   split: "heading" | "divider";
 }
@@ -10,7 +10,7 @@ export interface DeckSourceRef {
 export interface Deck extends SharingState {
   id: string;
   workspaceId: string;
-  notebookId: string | null;
+  projectId: string | null;
   createdByUserId: string;
   title: string;
   /** A @octonote/slides deck, repaired on save (see DecksService). */
@@ -25,7 +25,7 @@ export function toDeck(row: typeof decks.$inferSelect): Deck {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
-    notebookId: row.notebookId,
+    projectId: row.projectId,
     createdByUserId: row.createdByUserId,
     title: row.title,
     document: row.document,

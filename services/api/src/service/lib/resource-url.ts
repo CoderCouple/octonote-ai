@@ -3,8 +3,8 @@ import type { ResourceKind } from "../../model/sharing.model";
 const PATH_PREFIX: Record<ResourceKind, string> = {
   page: "n",
   canvas: "c",
-  project: "p",
-  notebook: "nb",
+  stack: "stack",
+  project: "project",
   deck: "d",
 };
 

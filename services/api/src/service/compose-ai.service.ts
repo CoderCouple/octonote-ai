@@ -29,6 +29,35 @@ export interface InteractiveProblem {
   issues: { path: string; message: string }[];
 }
 
+/** What Studio asks for, by kind, where "one <kind> block" isn't enough. */
+const STUDIO_WHAT: Record<string, string> = {
+  text: "a clear summary in markdown: a one-line gist, then the main points as a short list, then why it matters",
+  widget: "one widget block: a single focused explorable of the source's key relationship",
+};
+
+/**
+ * Studio's instructions for kinds that need more than "cover the main ideas".
+ * A widget is the same JSON a note's ```widget fence holds, checked by the
+ * same validator; this steers it to one explorable (sliders, a formula line
+ * and a live chart) built around the relationship the source turns on.
+ */
+const STUDIO_BRIEF: Record<string, string> = {
+  widget: [
+    "You are working in Octonote Studio: turn the source the person gives you into ONE widget block, a small explorable that lets the reader feel the source's key relationship by changing it.",
+    "",
+    "First decide, silently, which single relationship between quantities the source most depends on: a rate, a proportion, a growth or decay, a trade-off, a threshold, a formula it states or clearly relies on. Pick the one whose behaviour is most worth seeing, not the first number mentioned. Build the whole widget around it; don't try to cover everything.",
+    "",
+    "Build it like this:",
+    "- inputs: 1 to 3 sliders for the quantities the reader should vary, each with a clear label, a realistic min, max and step taken from the source's own figures or ranges, a sensible starting value (use the source's example values when it gives them), and a unit via format.",
+    "- values: name the intermediate and result quantities with formulas over the inputs, in order, so the maths is written once and reused.",
+    "- views, in this order: a formula view that writes the relationship out with live numbers (tex: true when the notation needs it, with live values in double braces); a stats view with the one or two results that matter, each with a short note on what it means; a chart view that plots the result against one input (x from the slider's min to max, series y as a formula in x using the other inputs) with a mark at the current value, so moving a slider moves the curve and the marker.",
+    "- title: short and specific to the source (what is being explored, not \"Interactive widget\"). description: one sentence inviting the reader to try something specific and say what to notice. note: the assumptions or simplifications, briefly.",
+    "",
+    "Stay faithful to the source: use its quantities, names, units and figures, in its language. If the source states the relationship, use exactly that. If it only describes it in words, use the standard formula that expresses what it says and name the assumption in note; never invent data, results or claims the source doesn't support. If the source has no quantities at all, model the simplest honest relationship behind its main idea (for example a proportion or rate it implies) and say in note that it's illustrative.",
+    "Keep every formula valid for the whole slider range (no division by zero, no negative bases with fractional powers) and keep the chart readable: a y range that fits the values, axis labels with units.",
+  ].join("\n"),
+};
+
 @Injectable()
 export class ComposeAiService {
   private readonly recent = new Map<string, number[]>();
@@ -126,11 +155,11 @@ export class ComposeAiService {
     const [{ compose, catalog }, model] = await Promise.all([this.catalog(), this.model(userId)]);
     const focused = catalog.only([input.kind]);
     if (!focused.get(input.kind)) throw new AppError(ErrorCode.INVALID_REQUEST, `Unknown kind "${input.kind}"`, HttpStatus.BAD_REQUEST);
-    const what = input.kind === "text" ? "a clear summary in markdown: a one-line gist, then the main points as a short list, then why it matters" : `one ${input.kind} block`;
+    const what = STUDIO_WHAT[input.kind] ?? `one ${input.kind} block`;
     let raw: Record<string, unknown>;
     try {
       raw = (await model.callTool({
-        system: `${compose.composerSystem(focused)}\n\nYou are working in Octonote Studio: turn the source the person gives you into ${what}. Use only what the source says; don't add outside facts. Cover its most important ideas, in the source's language. Give the block a short, specific title.`,
+        system: `${compose.composerSystem(focused)}\n\n${STUDIO_BRIEF[input.kind] ?? `You are working in Octonote Studio: turn the source the person gives you into ${what}. Use only what the source says; don't add outside facts. Cover its most important ideas, in the source's language. Give the block a short, specific title.`}`,
         messages: [
           {
             role: "user",
@@ -174,7 +203,7 @@ export class ComposeAiService {
   }
 
   /**
-   * "Let AI design it": plans a presentation's slides from a brief (the
+   * "Let AI design it": plans a deck's slides from a brief (the
    * source's text and numbered refs to its blocks). Returns the plan only;
    * the deck is built from it by @octonote/slides, reusing the source's
    * blocks as they are.
@@ -186,7 +215,7 @@ export class ComposeAiService {
       return await model.callTool({
         system,
         messages: [{ role: "user", content: `Design the slides for this source.\n\n<source title=${JSON.stringify(brief.title)}>\n${brief.text}\n</source>` }],
-        tool: { name: "design_slides", description: "Return the presentation's slides, in order.", inputSchema: schema },
+        tool: { name: "design_slides", description: "Return the deck's slides, in order.", inputSchema: schema },
         maxTokens: 16000,
       });
     } catch (error) {

@@ -1,5 +1,5 @@
 /**
- * In a support session every note, canvas, project and notebook reports
+ * In a support session every note, canvas, stack and project reports
  * `myRole: "viewer"`, so the apps open them read-only (no autosave against
  * the read-only API). Other requests pass through untouched.
  */

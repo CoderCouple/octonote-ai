@@ -20,11 +20,11 @@ export interface SharingSummary {
 }
 
 /**
- * Most-open access wins, and publishing is inherited from the notebook at read
- * time (same rule as the API) — so an item in a published notebook is public.
+ * Most-open access wins, and publishing is inherited from the project at read
+ * time (same rule as the API) — so an item in a published project is public.
  */
-export function accessOf(item: SharingSummary, notebook?: { publishedAt: string | null } | null): Access {
-  if (item.publishedAt || notebook?.publishedAt) return "public";
+export function accessOf(item: SharingSummary, project?: { publishedAt: string | null } | null): Access {
+  if (item.publishedAt || project?.publishedAt) return "public";
   if (item.linkAccess === "anyone_with_link") return "link";
   if ((item.sharedCount ?? 0) > 0) return "shared";
   return "private";

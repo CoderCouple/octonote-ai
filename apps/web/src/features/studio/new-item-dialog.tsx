@@ -9,7 +9,8 @@ import {
   type StudioSource,
   type StudioSourceType,
 } from "@octonote/shared";
-import { Check, FileUp, Loader2, Search, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, FileUp, Folder, Inbox, Loader2, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -17,10 +18,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { listProjectsClientApi } from "@/features/projects/api/projects-client-api";
+import { projectKeys } from "@/features/projects/constants";
 import { cn } from "@/lib/utils";
-import { AI_SETTINGS_PATH, errorText, needsAiKey, studioApi, type SourceCandidate } from "./api";
+import { AI_SETTINGS_PATH, errorText, needsAiKey, studioApi, studioKeys, type SourceCandidate } from "./api";
 import { KIND_ICON, SOURCE_ICON, since } from "./kinds";
+
+/** The project picker's value for "in no project" (Radix Select values can't be empty). */
+const NO_PROJECT = "none";
 
 const SOURCE_TABS: { type: StudioSourceType; label: string }[] = [
   { type: "text", label: "Text" },
@@ -36,14 +43,24 @@ export function NewItemDialog({
   onOpenChange,
   initialKind,
   initialItem,
+  initialProjectId,
 }: {
   workspaceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialKind?: StudioKind;
   initialItem?: SourceCandidate;
+  /** The project it goes in; set when the dialog is opened from inside a project. */
+  initialProjectId?: string | null;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const projects = useQuery({
+    queryKey: projectKeys.list(workspaceId),
+    queryFn: () => listProjectsClientApi(workspaceId),
+    enabled: open,
+  });
+  const [projectId, setProjectId] = useState<string | null>(initialProjectId ?? null);
   const [type, setType] = useState<StudioSourceType>(initialItem ? "item" : "text");
   const [kind, setKind] = useState<StudioKind>(initialKind ?? "infographic");
   const [text, setText] = useState("");
@@ -58,11 +75,12 @@ export function NewItemDialog({
     if (!open) return;
     setError(null);
     if (initialKind) setKind(initialKind);
+    setProjectId(initialProjectId ?? null);
     if (initialItem) {
       setType("item");
       setItem(initialItem);
     }
-  }, [open, initialKind, initialItem]);
+  }, [open, initialKind, initialItem, initialProjectId]);
 
   const source: StudioSource | null =
     type === "text"
@@ -86,13 +104,20 @@ export function NewItemDialog({
     setBusy(true);
     setError(null);
     try {
-      const made = await studioApi.create({ workspaceId, kind, source, ...(title.trim() ? { title: title.trim() } : {}) });
+      const made = await studioApi.create({
+        workspaceId,
+        kind,
+        source,
+        ...(title.trim() ? { title: title.trim() } : {}),
+        ...(projectId ? { projectId } : {}),
+      });
+      void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
       onOpenChange(false);
       setText("");
       setUrl("");
       setPdf(null);
       setTitle("");
-      router.push(`/workspace/studio/${made.id}`);
+      router.push(`/workspace/interactivity/${made.id}`);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -104,7 +129,7 @@ export function NewItemDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-3xl">
         <DialogHeader className="border-b px-6 py-5 text-left">
-          <DialogTitle className="text-xl">New in Studio</DialogTitle>
+          <DialogTitle className="text-xl">New interactive component</DialogTitle>
           <DialogDescription>Turn something you&apos;re reading into an infographic, mind map, flashcards, a quiz and more.</DialogDescription>
         </DialogHeader>
 
@@ -195,12 +220,45 @@ export function NewItemDialog({
             </div>
           </section>
 
-          <section>
-            <Label htmlFor="studio-title" className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Title <span className="normal-case">(optional)</span>
-            </Label>
-            <Input id="studio-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={STUDIO_LIMITS.title} placeholder="The AI names it if you leave this empty" className="mt-2" />
-          </section>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <section>
+              <Label htmlFor="studio-title" className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                Title <span className="normal-case">(optional)</span>
+              </Label>
+              <Input id="studio-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={STUDIO_LIMITS.title} placeholder="The AI names it if you leave this empty" className="mt-2" />
+            </section>
+            <section>
+              <Label htmlFor="studio-project" className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                Project <span className="normal-case">(optional)</span>
+              </Label>
+              <Select value={projectId ?? NO_PROJECT} onValueChange={(v) => setProjectId(v === NO_PROJECT ? null : v)}>
+                <SelectTrigger id="studio-project" className="mt-2 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_PROJECT}>
+                    <Inbox className="size-4" />
+                    No project
+                  </SelectItem>
+                  {/* The preset project, until the list arrives, so the trigger shows a name rather than nothing. */}
+                  {projectId && !projects.data?.some((n) => n.id === projectId) ? (
+                    <SelectItem value={projectId}>
+                      <Folder className="size-4" />
+                      {projects.isPending ? "Loading…" : "This project"}
+                    </SelectItem>
+                  ) : null}
+                  {[...(projects.data ?? [])]
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((n) => (
+                      <SelectItem key={n.id} value={n.id}>
+                        <Folder className="size-4" />
+                        <span className="truncate">{n.name || "Untitled project"}</span>
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </section>
+          </div>
 
           {error ? (
             <p role="alert" className="border-destructive/40 text-destructive flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -263,7 +321,7 @@ function ItemPicker({ workspaceId, value, onChange }: { workspaceId: string; val
         </span>
         <span className="min-w-0 flex-1">
           <span className="text-foreground-strong block truncate text-sm font-semibold">{value.title || "Untitled"}</span>
-          <span className="text-muted-foreground block text-xs capitalize">{value.kind}{value.notebook ? ` · ${value.notebook}` : ""}</span>
+          <span className="text-muted-foreground block text-xs capitalize">{value.kind}{value.project ? ` · ${value.project}` : ""}</span>
         </span>
         <Button variant="ghost" size="sm" onClick={() => onChange(null)} className="gap-1">
           <X className="size-3.5" /> Change
@@ -275,7 +333,7 @@ function ItemPicker({ workspaceId, value, onChange }: { workspaceId: string; val
     <div className="rounded-xl border">
       <div className="flex items-center gap-2 border-b px-3">
         <Search className="text-muted-foreground size-4" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes, canvases and projects" className="h-10 flex-1 bg-transparent text-sm outline-none" autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes, canvases and stacks" className="h-10 flex-1 bg-transparent text-sm outline-none" autoFocus />
       </div>
       <ul className="max-h-60 overflow-y-auto p-1" role="listbox" aria-label="Notes">
         {items === null ? (
@@ -292,7 +350,7 @@ function ItemPicker({ workspaceId, value, onChange }: { workspaceId: string; val
                   <span className="text-foreground block truncate text-sm font-medium">{it.title || "Untitled"}</span>
                   <span className="text-muted-foreground block truncate text-xs capitalize">
                     {it.kind}
-                    {it.notebook ? ` · ${it.notebook}` : ""} · {since(it.updatedAt)}
+                    {it.project ? ` · ${it.project}` : ""} · {since(it.updatedAt)}
                   </span>
                 </span>
               </button>

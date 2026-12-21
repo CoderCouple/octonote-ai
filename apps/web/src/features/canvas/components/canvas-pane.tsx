@@ -40,7 +40,7 @@ import { OctoCanvas, type CanvasEditorApi } from "./octo-canvas-dynamic";
 interface CanvasPaneProps {
   canvas: Canvas;
   myRole: AccessRole;
-  /** Inside a project the project header owns sharing; hide the per-canvas share button. */
+  /** Inside a stack the stack header owns sharing; hide the per-canvas share button. */
   showShare?: boolean;
   /** Rendered before the title (e.g. a back link on the focus route). */
   leading?: React.ReactNode;
@@ -180,7 +180,7 @@ export function CanvasPane({
           canvasId={canvas.id}
           initialDocument={canvas.document}
           initialThumbnailUrl={canvas.thumbnailUrl}
-          inProject={Boolean(canvas.projectId)}
+          inStack={Boolean(canvas.stackId)}
           readOnly={!editable}
           autoShape={autoShape}
           onSaveStateChange={setSaveState}

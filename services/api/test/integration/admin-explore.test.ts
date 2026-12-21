@@ -32,18 +32,18 @@ beforeEach(async () => {
   const published = await h.pages.create(alice.workspaceId, { title: "B" }, alice.id);
   await h.settings.setPublished("page", published.id, true, alice.id);
   await h.canvases.create(alice.workspaceId, { title: "C" }, alice.id);
-  await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
+  await h.stacks.create(alice.workspaceId, { name: "P" }, alice.id);
   await h.pages.create(bob.workspaceId, { title: "Staff note" }, bob.id);
 });
 
 describe("explore", () => {
   it("groups by a dimension, largest first, with a total", async () => {
     const r = await h.adminExplore.explore(q({}));
-    // 3 notes (incl. the project's own) + staff note, 2 canvases (incl. the project's), 1 project.
+    // 3 notes (incl. the stack's own) + staff note, 2 canvases (incl. the stack's), 1 stack.
     expect(r.groups[0]).toBe("Note");
     expect(value(r, "Note")).toBe(4);
     expect(value(r, "Canvas")).toBe(2);
-    expect(value(r, "Project")).toBe(1);
+    expect(value(r, "Stack")).toBe(1);
     expect(r.total).toBe(7);
   });
 
@@ -54,7 +54,7 @@ describe("explore", () => {
     // Drill into notes: filter kind = Note, group by where they live.
     const drilled = await h.adminExplore.explore(q({ groupBy: "place", filters: [{ dim: "kind", op: "eq", value: "Note" }] }));
     expect(value(drilled, "Standalone")).toBe(3);
-    expect(value(drilled, "In a project")).toBe(1);
+    expect(value(drilled, "In a stack")).toBe(1);
     const notNotes = await h.adminExplore.explore(q({ filters: [{ dim: "kind", op: "neq", value: "Note" }] }));
     expect(notNotes.groups).not.toContain("Note");
   });

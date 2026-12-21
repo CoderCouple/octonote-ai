@@ -112,8 +112,8 @@ export default function AdminWorkspacePage() {
           <StatGrid>
             <Stat label="Notes" value={w.usage.page} />
             <Stat label="Canvases" value={w.usage.canvas} />
-            <Stat label="Projects" value={w.usage.project} />
-            <Stat label="Notebooks" value={w.usage.notebook} sub={`${w.published} published items`} />
+            <Stat label="Stacks" value={w.usage.stack} />
+            <Stat label="Projects" value={w.usage.project} sub={`${w.published} published items`} />
           </StatGrid>
 
           <div className="grid gap-3 lg:grid-cols-2">

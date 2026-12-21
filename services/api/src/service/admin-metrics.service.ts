@@ -19,17 +19,17 @@ import { promoCodes, promoRedemptions } from "../db/schemas/promotions";
 import { staffUserIds } from "../common/staff";
 import { describeCode, discountInForce } from "./promotions.service";
 
-const KINDS: ItemKind[] = ["note", "canvas", "project", "notebook"];
+const KINDS: ItemKind[] = ["note", "canvas", "stack", "project"];
 
-/** Standalone, live items per kind (a project's own note and canvas belong to the project). */
+/** Standalone, live items per kind (a stack's own note and canvas belong to the stack). */
 export const ITEM_SOURCES: Record<ItemKind, { table: string; live: string }> = {
-  note: { table: "pages", live: "deleted_at is null and project_id is null" },
+  note: { table: "pages", live: "deleted_at is null and stack_id is null" },
   canvas: {
     table: "canvases",
-    live: "deleted_at is null and project_id is null",
+    live: "deleted_at is null and stack_id is null",
   },
-  project: { table: "projects", live: "archived_at is null" },
-  notebook: { table: "notebooks", live: "true" },
+  stack: { table: "stacks", live: "archived_at is null" },
+  project: { table: "projects", live: "true" },
 };
 
 type Row = Record<string, unknown>;
@@ -305,8 +305,8 @@ export class AdminMetricsService {
       select
         (select count(*)::int from pages where published_at is not null and deleted_at is null${f.item})
           + (select count(*)::int from canvases where published_at is not null and deleted_at is null${f.item})
-          + (select count(*)::int from projects where published_at is not null and archived_at is null${f.item})
-          + (select count(*)::int from notebooks where published_at is not null${f.item}) as published,
+          + (select count(*)::int from stacks where published_at is not null and archived_at is null${f.item})
+          + (select count(*)::int from projects where published_at is not null${f.item}) as published,
         (select coalesce(sum(views), 0)::int from resource_views where hour >= ${from}::date) as views,
         (select coalesce(sum(visitors), 0)::int from resource_views where hour >= ${from}::date) as visitors,
         (select count(*)::int from resource_shares where created_at >= ${from}::date${f.share}) as shares,
@@ -320,8 +320,8 @@ export class AdminMetricsService {
         day,
         note: perKind.note.get(day) ?? 0,
         canvas: perKind.canvas.get(day) ?? 0,
+        stack: perKind.stack.get(day) ?? 0,
         project: perKind.project.get(day) ?? 0,
-        notebook: perKind.notebook.get(day) ?? 0,
       })),
       published: num(row?.published),
       views: num(row?.views),

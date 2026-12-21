@@ -28,11 +28,16 @@ describe("ids", () => {
   it("reads the kind from the prefix, also inside URLs", () => {
     expect(parseRef(ID)).toEqual({ kind: "page", id: ID });
     expect(parseRef(`https://octonote.ai/n/${ID}`).id).toBe(ID);
-    expect(parseRef(ID.replace("pag_", "ntb_")).kind).toBe("notebook");
+    expect(parseRef(ID.replace("pag_", "ntb_")).kind).toBe("project");
+    // Stacks: new ids are stk_, older ones keep prj_.
+    expect(parseRef(ID.replace("pag_", "stk_")).kind).toBe("stack");
+    expect(parseRef(ID.replace("pag_", "prj_")).kind).toBe("stack");
   });
   it("rejects junk and the wrong kind with a usage error", () => {
     expect(() => parseRef("hello")).toThrow(/isn't an Octonote id/);
     expect(() => parseRef(ID, "canvas")).toThrow(/is a note, not a canvas/);
+    // prj_ is a stack (old id), ntb_ a project.
+    expect(() => parseRef(ID.replace("pag_", "prj_"), "project")).toThrow(/is a stack, not a project/);
   });
 });
 

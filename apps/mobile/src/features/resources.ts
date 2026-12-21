@@ -1,5 +1,5 @@
 /**
- * The four resource kinds as the mobile lists see them, and the API calls
+ * The resource kinds as the mobile lists see them, and the API calls
  * behind create / list / delete. Mirrors the web app's library feature.
  */
 import {
@@ -7,14 +7,17 @@ import {
   previewFromMarkdown,
   type Access,
   type BillingSummary,
-  type ResourceKind,
+  type ResourceKind as AnyResourceKind,
 } from "@octonote/shared";
 import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useStoredWorkspaceId } from "@/lib/active-workspace";
 import { api } from "@/lib/api";
 
-export type { Access, ResourceKind };
+export type { Access };
+
+/** The kinds the app lists and opens. Decks are web-only for now. */
+export type ResourceKind = Exclude<AnyResourceKind, "deck">;
 
 export interface ListItem {
   kind: ResourceKind;
@@ -24,10 +27,10 @@ export interface ListItem {
   thumbnailUrl?: string | null;
   /** Who can open it (undefined on the Shared tab). */
   access?: Access;
-  /** Name of the notebook it's in, if any. */
-  notebookName?: string | null;
-  /** True when it's public only because its notebook is published. */
-  publishedViaNotebook?: boolean;
+  /** Name of the project (folder) it's in, if any. */
+  projectName?: string | null;
+  /** True when it's public only because its project is published. */
+  publishedViaProject?: boolean;
   owner?: string | null;
   sharedCount?: number;
   createdAt: string;
@@ -50,15 +53,15 @@ interface MeResponse {
 export const ROUTE = {
   page: (id: string) => `/n/${id}` as const,
   canvas: (id: string) => `/c/${id}` as const,
-  project: (id: string) => `/p/${id}` as const,
-  notebook: (id: string) => `/nb/${id}` as const,
+  stack: (id: string) => `/stack/${id}` as const,
+  project: (id: string) => `/project/${id}` as const,
 } satisfies Record<ResourceKind, (id: string) => Href>;
 
 export const LABEL: Record<ResourceKind, { one: string; many: string }> = {
   page: { one: "note", many: "Notes" },
   canvas: { one: "canvas", many: "Canvases" },
+  stack: { one: "stack", many: "Stacks" },
   project: { one: "project", many: "Projects" },
-  notebook: { one: "notebook", many: "Notebooks" },
 };
 
 export function useMe() {
@@ -86,7 +89,7 @@ type Row = Record<string, unknown> & {
   id: string;
   createdAt: string;
   updatedAt: string;
-  notebookId?: string | null;
+  projectId?: string | null;
   linkAccess: "restricted" | "anyone_with_link";
   publishedAt: string | null;
   sharedCount?: number;
@@ -98,7 +101,7 @@ function snippet(md: unknown, title: string): string | undefined {
     : undefined;
 }
 
-interface NotebookInfo {
+interface ProjectInfo {
   name: string;
   publishedAt: string | null;
 }
@@ -106,11 +109,11 @@ interface NotebookInfo {
 function toItem(
   kind: ResourceKind,
   r: Row,
-  notebooks: Map<string, NotebookInfo>,
+  projects: Map<string, ProjectInfo>,
   owner?: string | null,
 ): ListItem {
-  const nb = r.notebookId ? notebooks.get(r.notebookId) : undefined;
-  const notebook = nb ? { publishedAt: nb.publishedAt } : null;
+  const folder = r.projectId ? projects.get(r.projectId) : undefined;
+  const parent = folder ? { publishedAt: folder.publishedAt } : null;
   const creator = r.creator as { name: string } | null | undefined;
   return {
     kind,
@@ -119,21 +122,21 @@ function toItem(
     subtitle:
       kind === "page"
         ? snippet(r.contentMd, String(r.title ?? ""))
-        : kind === "project"
+        : kind === "stack"
           ? ((r.description as string) ?? "Note + canvas")
-          : kind === "notebook" && r.counts
+          : kind === "project" && r.counts
             ? contentsLabel(
                 r.counts as {
                   notes: number;
                   canvases: number;
-                  projects: number;
+                  stacks: number;
                 },
               )
             : undefined,
     thumbnailUrl: (r.thumbnailUrl as string | null | undefined) ?? null,
-    access: accessOf(r, notebook),
-    notebookName: nb?.name ?? null,
-    publishedViaNotebook: !r.publishedAt && Boolean(nb?.publishedAt),
+    access: accessOf(r, parent),
+    projectName: folder?.name ?? null,
+    publishedViaProject: !r.publishedAt && Boolean(folder?.publishedAt),
     owner: owner !== undefined ? owner : (creator?.name ?? null),
     sharedCount: r.sharedCount ?? 0,
     createdAt: r.createdAt,
@@ -144,8 +147,8 @@ function toItem(
 const LIST_PATH: Record<ResourceKind, string> = {
   page: "pages",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
 };
 
 export function useResourceList(kind: ResourceKind) {
@@ -155,22 +158,22 @@ export function useResourceList(kind: ResourceKind) {
     queryKey: ["list", kind, workspaceId],
     enabled: Boolean(workspaceId),
     queryFn: async () => {
-      // Items in a published notebook are public too, so the notebook list is needed to label them.
-      const [rows, notebooks] = await Promise.all([
+      // Items in a published project are public too, so the project list is needed to label them.
+      const [rows, projects] = await Promise.all([
         api.get<Row[]>(`/workspaces/${workspaceId}/${LIST_PATH[kind]}`),
-        kind === "notebook"
+        kind === "project"
           ? Promise.resolve([] as Row[])
-          : api.get<Row[]>(`/workspaces/${workspaceId}/notebooks`),
+          : api.get<Row[]>(`/workspaces/${workspaceId}/projects`),
       ]);
       const info = new Map(
-        notebooks.map((n) => [
+        projects.map((n) => [
           n.id,
           { name: String(n.name ?? ""), publishedAt: n.publishedAt },
         ]),
       );
-      // Notebook rows carry only createdByUserId; name it when it's you.
+      // Project rows carry only createdByUserId; name it when it's you.
       const ownerOf = (r: Row) =>
-        kind === "notebook"
+        kind === "project"
           ? r.createdByUserId === me?.user.id
             ? (me?.user.name ?? null)
             : null
@@ -181,7 +184,7 @@ export function useResourceList(kind: ResourceKind) {
 }
 
 interface SharedRow {
-  kind: ResourceKind;
+  kind: AnyResourceKind;
   id: string;
   title: string;
   role: "viewer" | "editor";
@@ -193,20 +196,27 @@ export function useSharedWithMe() {
     queryKey: ["shared-with-me"],
     queryFn: async () => {
       const rows = await api.get<SharedRow[]>("/me/shared");
-      return rows.map<ListItem>((r) => ({
-        kind: r.kind,
-        id: r.id,
-        title: r.title || "Untitled",
-        subtitle: `${LABEL[r.kind].one[0]!.toUpperCase()}${LABEL[r.kind].one.slice(1)} · ${r.role === "editor" ? "can edit" : "can view"}`,
-        createdAt: r.sharedAt,
-        updatedAt: r.sharedAt,
-      }));
+      // Decks don't open in the app yet, so they stay on the web.
+      return rows.flatMap<ListItem>((r) => {
+        if (r.kind === "deck") return [];
+        const one = LABEL[r.kind].one;
+        return [
+          {
+            kind: r.kind,
+            id: r.id,
+            title: r.title || "Untitled",
+            subtitle: `${one[0]!.toUpperCase()}${one.slice(1)} · ${r.role === "editor" ? "can edit" : "can view"}`,
+            createdAt: r.sharedAt,
+            updatedAt: r.sharedAt,
+          },
+        ];
+      });
     },
   });
 }
 
-export interface NotebookContents {
-  notebook: {
+export interface ProjectContents {
+  project: {
     id: string;
     name: string;
     workspaceId?: string;
@@ -216,52 +226,52 @@ export interface NotebookContents {
   items: ListItem[];
 }
 
-export function useNotebook(id: string) {
+export function useProject(id: string) {
   return useQuery({
-    queryKey: ["notebook", id],
-    queryFn: async (): Promise<NotebookContents> => {
+    queryKey: ["project", id],
+    queryFn: async (): Promise<ProjectContents> => {
       const c = await api.get<{
-        notebook: NotebookContents["notebook"];
+        project: ProjectContents["project"];
         notes: Row[];
         canvases: Row[];
-        projects: Row[];
-      }>(`/notebooks/${id}`);
+        stacks: Row[];
+      }>(`/projects/${id}`);
       const published = new Map([
         [
-          c.notebook.id,
+          c.project.id,
           {
-            name: c.notebook.name,
-            publishedAt: c.notebook.publishedAt ?? null,
+            name: c.project.name,
+            publishedAt: c.project.publishedAt ?? null,
           },
         ],
       ]);
       return {
-        notebook: c.notebook,
+        project: c.project,
         items: [
           ...c.notes.map((r) => toItem("page", r, published)),
           ...c.canvases.map((r) => toItem("canvas", r, published)),
-          ...c.projects.map((r) => toItem("project", r, published)),
+          ...c.stacks.map((r) => toItem("stack", r, published)),
         ],
       };
     },
   });
 }
 
-/** Creates an "Untitled" resource (optionally in a notebook); returns its id. */
+/** Creates an "Untitled" resource (optionally in a project folder); returns its id. */
 export async function createResource(
   kind: ResourceKind,
   workspaceId: string,
-  notebookId?: string,
+  projectId?: string,
 ): Promise<string> {
-  const placement = notebookId ? { notebookId } : {};
+  const placement = projectId ? { projectId } : {};
   const body =
     kind === "page"
       ? { title: "Untitled", ...placement }
       : kind === "canvas"
         ? { title: "Untitled canvas", ...placement }
-        : kind === "project"
-          ? { name: "Untitled project", ...placement }
-          : { name: "Untitled notebook" };
+        : kind === "stack"
+          ? { name: "Untitled stack", ...placement }
+          : { name: "Untitled project" };
   const created = await api.post<{ id: string }>(
     `/workspaces/${workspaceId}/${LIST_PATH[kind]}`,
     body,
@@ -278,14 +288,14 @@ export async function deleteResource(
 }
 
 export async function getTitle(
-  kind: Exclude<ResourceKind, "notebook">,
+  kind: "page" | "canvas" | "stack",
   id: string,
 ): Promise<string> {
   if (kind === "canvas")
     return (await api.get<{ title: string }>(`/canvases/${id}/summary`)).title;
   if (kind === "page")
     return (await api.get<{ title: string }>(`/pages/${id}`)).title;
-  return (await api.get<{ name: string }>(`/projects/${id}`)).name;
+  return (await api.get<{ name: string }>(`/stacks/${id}`)).name;
 }
 
 /* ───────────── Analytics (published-page views) ───────────── */
@@ -367,11 +377,11 @@ export function useBilling() {
   });
 }
 
-/** "3 notes · 1 canvas · 2 projects" — what a notebook holds (as on web). */
+/** "3 notes · 1 canvas · 2 stacks" — what a project holds (as on web). */
 function contentsLabel(c: {
   notes: number;
   canvases: number;
-  projects: number;
+  stacks: number;
 }) {
   const part = (n: number, one: string, many: string) =>
     n ? `${n} ${n === 1 ? one : many}` : null;
@@ -379,7 +389,7 @@ function contentsLabel(c: {
     [
       part(c.notes, "note", "notes"),
       part(c.canvases, "canvas", "canvases"),
-      part(c.projects, "project", "projects"),
+      part(c.stacks, "stack", "stacks"),
     ]
       .filter(Boolean)
       .join(" · ") || "Empty"

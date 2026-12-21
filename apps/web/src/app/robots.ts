@@ -15,6 +15,8 @@ export default function robots(): MetadataRoute.Robots {
         "/workspace",
         "/n/",
         "/c/",
+        "/stack/",
+        "/project/",
         "/p/",
         "/nb/",
         "/embed/",

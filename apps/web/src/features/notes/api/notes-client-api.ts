@@ -13,8 +13,8 @@ export function deleteNoteClientApi(pageId: string) {
   return clientApi.delete<Page>(`/pages/${pageId}`);
 }
 
-export function moveNoteClientApi(pageId: string, notebookId: string | null) {
-  return clientApi.post<Page>(`/pages/${pageId}/move`, { notebookId });
+export function moveNoteClientApi(pageId: string, projectId: string | null) {
+  return clientApi.post<Page>(`/pages/${pageId}/move`, { projectId });
 }
 
 export function listNotesClientApi(workspaceId: string) {

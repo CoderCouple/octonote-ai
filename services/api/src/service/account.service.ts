@@ -3,7 +3,7 @@
  *
  * What goes:
  *   - every workspace where you're the only member, with everything in it
- *     (notes, canvases, projects, notebooks, shares, analytics, audit log)
+ *     (notes, canvases, stacks, projects, shares, analytics, audit log)
  *   - your user row, preferences, memberships and shares granted to you
  *   - pending invites sent to your email
  *   - canvas thumbnails of the deleted canvases (Supabase Storage)
@@ -24,9 +24,9 @@ import { BadRequest, Conflict, ServerError } from "../common/error/error-factory
 import { Database, DRIZZLE } from "../db/database.module";
 import { changeEvents } from "../db/schemas/audit";
 import { canvases } from "../db/schemas/canvases";
-import { notebooks } from "../db/schemas/notebooks";
-import { pages } from "../db/schemas/pages";
 import { projects } from "../db/schemas/projects";
+import { pages } from "../db/schemas/pages";
+import { stacks } from "../db/schemas/stacks";
 import { resourceShares } from "../db/schemas/sharing";
 import { users } from "../db/schemas/users";
 import { workspaceMembers, workspaces } from "../db/schemas/workspaces";
@@ -116,7 +116,7 @@ export class AccountService {
     await this.db.transaction(async (tx) => {
       // Content you made in workspaces that stay is handed to their owner.
       for (const [workspaceId, heir] of heirs) {
-        for (const table of [pages, canvases, projects, notebooks]) {
+        for (const table of [pages, canvases, stacks, projects]) {
           await tx
             .update(table)
             .set({ createdByUserId: heir })

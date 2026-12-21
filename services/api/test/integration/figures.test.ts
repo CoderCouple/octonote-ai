@@ -118,11 +118,11 @@ describe("canvas figures", () => {
       expect(await sees(id, null)).toBe(false);
     });
 
-    it("follows the project holding the canvas", async () => {
-      const project = await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
-      const { id } = await figure({ id: project.canvasId! });
+    it("follows the stack holding the canvas", async () => {
+      const stack = await h.stacks.create(alice.workspaceId, { name: "P" }, alice.id);
+      const { id } = await figure({ id: stack.canvasId! });
       expect(await sees(id, null)).toBe(false);
-      await h.settings.setPublished("project", project.project.id, true, alice.id);
+      await h.settings.setPublished("stack", stack.stack.id, true, alice.id);
       expect(await sees(id, null)).toBe(true);
     });
 

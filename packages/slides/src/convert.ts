@@ -1,5 +1,5 @@
 /**
- * Notes, projects and notebooks → slides. Pure and deterministic apart from
+ * Notes, stacks and projects → slides. Pure and deterministic apart from
  * new ids, so the app can preview the result before making the deck and the
  * API or CLI can build the same deck.
  *
@@ -59,40 +59,40 @@ export interface CanvasSource {
   document: unknown;
 }
 
-export interface ProjectSource {
+export interface StackSource {
   title: string;
   note: NoteSource | null;
   canvas: CanvasSource | null;
 }
 
-export type NotebookEntry =
+export type ProjectEntry =
   | ({ kind: "page" } & NoteSource)
-  | ({ kind: "project" } & ProjectSource)
+  | ({ kind: "stack" } & StackSource)
   | ({ kind: "canvas" } & CanvasSource);
 
-export interface NotebookSource {
+export interface ProjectSource {
   title: string;
-  items: NotebookEntry[];
+  items: ProjectEntry[];
 }
 
 export function planFromNote(note: NoteSource, options: ConvertOptions = DEFAULT_CONVERT): LegacyDeck {
   return deckOf(noteSlides(note, options, true));
 }
 
-export function planFromProject(project: ProjectSource, options: ConvertOptions = DEFAULT_CONVERT): LegacyDeck {
-  return deckOf(projectSlides(project, options, true), project.canvas ? [project.canvas] : []);
+export function planFromStack(stack: StackSource, options: ConvertOptions = DEFAULT_CONVERT): LegacyDeck {
+  return deckOf(stackSlides(stack, options, true), stack.canvas ? [stack.canvas] : []);
 }
 
-/** A title slide for the notebook, then each item as its own section in notebook order. */
-export function planFromNotebook(notebook: NotebookSource, options: ConvertOptions = DEFAULT_CONVERT): LegacyDeck {
-  const slides = [titleSlide(notebook.title, null)];
-  for (const item of notebook.items) {
+/** A title slide for the project, then each item as its own section in project order. */
+export function planFromProject(project: ProjectSource, options: ConvertOptions = DEFAULT_CONVERT): LegacyDeck {
+  const slides = [titleSlide(project.title, null)];
+  for (const item of project.items) {
     slides.push(newSlide("section", { main: [heading(item.title || "Untitled", 1)] }));
     if (item.kind === "page") slides.push(...noteSlides(item, options, false));
-    else if (item.kind === "project") slides.push(...projectSlides(item, options, false));
+    else if (item.kind === "stack") slides.push(...stackSlides(item, options, false));
     else slides.push(...canvasSlides(item));
   }
-  const canvases = notebook.items.flatMap((i) => (i.kind === "canvas" ? [i] : i.kind === "project" && i.canvas ? [i.canvas] : []));
+  const canvases = project.items.flatMap((i) => (i.kind === "canvas" ? [i] : i.kind === "stack" && i.canvas ? [i.canvas] : []));
   return deckOf(slides, canvases);
 }
 
@@ -115,9 +115,9 @@ function legacyDeck(kept: DeckSlide[], copies: Record<string, unknown>): LegacyD
   };
 }
 
-function projectSlides(project: ProjectSource, options: ConvertOptions, withTitle: boolean): DeckSlide[] {
-  const slides = project.note ? noteSlides({ ...project.note, title: project.title }, options, withTitle) : withTitle ? [titleSlide(project.title, null)] : [];
-  if (project.canvas) slides.push(...canvasSlides(project.canvas));
+function stackSlides(stack: StackSource, options: ConvertOptions, withTitle: boolean): DeckSlide[] {
+  const slides = stack.note ? noteSlides({ ...stack.note, title: stack.title }, options, withTitle) : withTitle ? [titleSlide(stack.title, null)] : [];
+  if (stack.canvas) slides.push(...canvasSlides(stack.canvas));
   return slides;
 }
 
@@ -285,11 +285,11 @@ export function planFromSlides(slides: { blocks: NoteBlock[]; notes: string }[])
 /** A note → a deck: a title slide, then a slide per section. */
 export const deckFromNote = (note: NoteSource, options: ConvertOptions = DEFAULT_CONVERT): DeckDocument => upgradeDeck(planFromNote(note, options));
 
-/** A project → its note's slides, then a slide per canvas frame or figure. */
-export const deckFromProject = (project: ProjectSource, options: ConvertOptions = DEFAULT_CONVERT): DeckDocument => upgradeDeck(planFromProject(project, options));
+/** A stack → its note's slides, then a slide per canvas frame or figure. */
+export const deckFromStack = (stack: StackSource, options: ConvertOptions = DEFAULT_CONVERT): DeckDocument => upgradeDeck(planFromStack(stack, options));
 
-/** A notebook → a title slide, then each item as its own section. */
-export const deckFromNotebook = (notebook: NotebookSource, options: ConvertOptions = DEFAULT_CONVERT): DeckDocument => upgradeDeck(planFromNotebook(notebook, options));
+/** A project → a title slide, then each item as its own section. */
+export const deckFromProject = (project: ProjectSource, options: ConvertOptions = DEFAULT_CONVERT): DeckDocument => upgradeDeck(planFromProject(project, options));
 
 /** Slide markdown, parsed → a deck. */
 export const deckFromSlides = (slides: { blocks: NoteBlock[]; notes: string }[]): DeckDocument => upgradeDeck(planFromSlides(slides));

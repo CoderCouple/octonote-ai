@@ -52,7 +52,7 @@ export default function TermsPage() {
 
       <LegalSection heading="Your content">
         <p>
-          You own the notes, canvases, projects and notebooks you create
+          You own the notes, canvases, stacks and projects you create
           (&quot;your content&quot;). You give us a limited licence to store,
           process, copy and display your content only as needed to run the
           Service for you, including showing it to the people you share it with
@@ -85,7 +85,7 @@ export default function TermsPage() {
             copied by others, and copies may persist after you unpublish.
           </li>
           <li>
-            Sharing or publishing a notebook or project includes everything
+            Sharing or publishing a project or stack includes everything
             inside it, including items added later.
           </li>
         </ul>

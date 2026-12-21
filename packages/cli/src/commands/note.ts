@@ -1,12 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import type { Command } from "commander";
-import { resolveNotebook } from "../core/context.js";
+import { resolveProject } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { parseFrontMatter, withFrontMatter } from "../core/frontmatter.js";
 import { readContent } from "../core/input.js";
 import { emit } from "../core/output.js";
 import { parseRef } from "../core/refs.js";
 import { describeItem, item, setPublished } from "../core/resources.js";
+import { notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 import { renderNote } from "../core/terminal-items.js";
 import { dimUrl } from "../core/terminal-markdown.js";
@@ -14,7 +15,7 @@ import { dimUrl } from "../core/terminal-markdown.js";
 interface Page {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   updatedAt: string;
 }
 
@@ -37,10 +38,8 @@ export function registerNote(program: Command) {
         "title (defaults to the file's front matter / first heading)",
       ),
   )
-    .option(
-      "-n, --notebook <notebook>",
-      "put it in a notebook (id or exact name)",
-    )
+    .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(
       action(
@@ -50,6 +49,7 @@ export function registerNote(program: Command) {
           opts: {
             file?: string;
             stdin?: boolean;
+            project?: string;
             notebook?: string;
             publish?: boolean;
           },
@@ -64,13 +64,14 @@ export function registerNote(program: Command) {
           )
             .trim()
             .slice(0, 120);
-          const notebookId = opts.notebook
-            ? (await resolveNotebook(ctx, opts.notebook)).id
+          const folder = projectRef(opts);
+          const projectId = folder
+            ? (await resolveProject(ctx, folder)).id
             : undefined;
           const ws = await ctx.workspaceId();
           const page = await ctx.api.post<Page>(`/workspaces/${ws}/pages`, {
             title,
-            ...(notebookId ? { notebookId } : {}),
+            ...(projectId ? { projectId } : {}),
             ...(body.trim() ? { markdown: body } : {}),
           });
           const out = item(ctx, "page", page);

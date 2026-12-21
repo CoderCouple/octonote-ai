@@ -10,4 +10,4 @@ export {
   updateDeckClientApi,
 } from "./api/decks-client-api";
 export type { Deck, DeckSummary } from "./types";
-export { MakePresentationButton } from "./components/make-presentation-button";
+export { MakeDeckButton } from "./components/make-deck-button";

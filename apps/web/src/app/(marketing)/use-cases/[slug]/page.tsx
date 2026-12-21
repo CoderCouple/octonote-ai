@@ -13,7 +13,7 @@ import {
 import { CodingAgentsDemo } from "../../_components/demos/coding-agents-demo";
 import { CanvasDemo } from "../../_components/demos/canvas-demo";
 import { NotesDemo } from "../../_components/demos/notes-demo";
-import { ProjectDemo } from "../../_components/demos/project-demo";
+import { StackDemo } from "../../_components/demos/stack-demo";
 import { EXAMPLES } from "../../_data/examples";
 import {
   findUseCase,
@@ -54,7 +54,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 const DEMOS: Record<UseCaseDemo, () => React.ReactNode> = {
   notes: () => <NotesDemo />,
-  project: () => <ProjectDemo />,
+  stack: () => <StackDemo />,
   agents: () => <CodingAgentsDemo />,
   canvas: () => <CanvasDemo />,
 };

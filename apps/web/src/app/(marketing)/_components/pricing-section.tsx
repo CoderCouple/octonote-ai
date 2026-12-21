@@ -20,19 +20,19 @@ import { cn } from "@/lib/utils";
 
 /** The cards list only what differs between plans; the rest is shared. */
 const FREE_FEATURES = [
-  `${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} projects and ${FREE_LIMIT} notebooks`,
+  `${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} stacks and ${FREE_LIMIT} projects`,
   "One workspace",
 ];
 
 const PRO_FEATURES = [
-  "Unlimited notes, canvases, projects and notebooks",
+  "Unlimited notes, canvases, stacks and projects",
   "Unlimited workspaces",
 ];
 
 const EVERY_PLAN = [
   "Notes with math, Mermaid and code",
   "Interactive widgets, quizzes, flashcards and animations in notes",
-  "Infinite canvases and projects",
+  "Infinite canvases and stacks",
   "Sharing and publishing to the web",
   "View analytics for published pages",
   "CLI for Claude Code and Codex",

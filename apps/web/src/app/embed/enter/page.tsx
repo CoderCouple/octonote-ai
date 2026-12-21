@@ -24,7 +24,10 @@ function EmbedEnter() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const target = safeNext(params.get("to")) ?? "/workspace";
+    // The mobile app may still open the old /p/<id> and /nb/<id> addresses.
+    const target = (safeNext(params.get("to")) ?? "/workspace")
+      .replace(/^\/p\//, "/stack/")
+      .replace(/^\/nb\//, "/project/");
     const hash = new URLSearchParams(window.location.hash.slice(1));
     const access_token = hash.get("at");
     const refresh_token = hash.get("rt");

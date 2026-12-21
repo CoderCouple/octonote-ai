@@ -21,7 +21,7 @@ import { ChatService, type ChatEvent } from "../../../service/chat.service";
 
 const id = z.string().min(1).max(80);
 const MentionSchema = z.object({
-  kind: z.enum(["note", "canvas", "project", "notebook", "figure", "block"]),
+  kind: z.enum(["note", "canvas", "stack", "project", "figure", "block"]),
   id,
   title: z.string().max(200),
   noteId: id.optional(),
@@ -33,7 +33,7 @@ const SendSchema = z.object({
   mentions: z.array(MentionSchema).max(8).optional(),
   here: z
     .object({
-      kind: z.enum(["note", "canvas", "project", "notebook"]),
+      kind: z.enum(["note", "canvas", "stack", "project"]),
       id,
       title: z.string().max(200).optional(),
     })

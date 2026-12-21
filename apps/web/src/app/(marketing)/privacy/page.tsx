@@ -57,8 +57,8 @@ export default function PrivacyPage() {
           email sign-in uses one-time links and codes.
         </p>
         <p>
-          <strong>Your content.</strong> The notes, canvases, projects and
-          notebooks you create, including their titles, text, drawings and
+          <strong>Your content.</strong> The notes, canvases, stacks and
+          projects you create, including their titles, text, drawings and
           images, and the preview images we generate of your canvases.
         </p>
         <p>
@@ -150,13 +150,13 @@ export default function PrivacyPage() {
 
       <LegalSection heading="Who can see your content">
         <p>
-          <strong>Private by default.</strong> New notes, canvases, projects and
-          notebooks are visible only to you and members of your workspace.
+          <strong>Private by default.</strong> New notes, canvases, stacks and
+          projects are visible only to you and members of your workspace.
         </p>
         <p>
           <strong>People you share with.</strong> Anyone you add can view or
-          edit the item, depending on the role you give them. Sharing a notebook
-          or project also shares what&apos;s inside it, including items you add
+          edit the item, depending on the role you give them. Sharing a project
+          or stack also shares what&apos;s inside it, including items you add
           later.
         </p>
         <p>
@@ -167,7 +167,7 @@ export default function PrivacyPage() {
           <strong>Published to the web.</strong> Published items are public
           pages. Anyone can read them, they may appear in search engines, link
           previews and archives, and copies made by others may remain after you
-          unpublish. Items added to a published notebook or project are
+          unpublish. Items added to a published project or stack are
           published too; the editor labels them so this is never a surprise.
           Don&apos;t publish anything you wouldn&apos;t want to be public.
           A published page shows its author&apos;s name and profile photo, and
@@ -201,8 +201,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           <strong>What they can access.</strong> A connected assistant acts as
-          you: it can read, create and change the notes, canvases, projects and
-          notebooks your account can access, and publish, share or delete them
+          you: it can read, create and change the notes, canvases, stacks and
+          projects your account can access, and publish, share or delete them
           when you ask. It never gets your password, and it can&apos;t create
           new tokens or delete your account.
         </p>
@@ -246,7 +246,7 @@ export default function PrivacyPage() {
           <strong>What it sends, and where.</strong> Clips go to your Octonote
           collections through api.octonote.ai, and nowhere else. If you turn on
           note access in the extension, it also searches and opens the notes,
-          canvases and projects in your workspace so you can add one to a chat;
+          canvases and stacks in your workspace so you can add one to a chat;
           what you add goes into the chat&apos;s message box, and reaches the
           chat&apos;s provider (for example OpenAI, Anthropic or Google) only if
           you send the message, under that provider&apos;s privacy policy.

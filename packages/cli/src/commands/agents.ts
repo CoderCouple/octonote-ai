@@ -71,10 +71,10 @@ export function registerAgents(program: Command) {
       "Teach an agent to use Octonote: writes a section into CLAUDE.md (claude), AGENTS.md (codex) or GEMINI.md (gemini)",
     )
     .argument("<agent>", "claude | codex | gemini")
-    .option("--dir <path>", "project folder", ".")
+    .option("--dir <path>", "your code's folder (where CLAUDE.md / AGENTS.md / GEMINI.md go)", ".")
     .option(
       "--global",
-      "for every project: ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md or ~/.gemini/GEMINI.md",
+      "for every codebase: ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md or ~/.gemini/GEMINI.md",
     )
     .option(
       "--skill",

@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  BookOpen,
+  Folder,
   FileText,
-  FolderKanban,
+  Columns2,
   LayoutGrid,
   MoreHorizontal,
   Presentation,
@@ -27,24 +27,24 @@ import {
   type ResourceKind,
 } from "@/features/sharing";
 import { deleteResource, moveResource } from "../operations";
-import { MoveToNotebookDialog } from "./move-to-notebook-dialog";
+import { MoveToProjectDialog } from "./move-to-project-dialog";
 
 export interface ResourceListItem {
   kind: ResourceKind;
   id: string;
   title: string;
-  /** Second line: a content snippet, "in <notebook>", etc. */
+  /** Second line: a content snippet, "in <project>", etc. */
   subtitle?: string;
   thumbnailUrl?: string | null;
-  notebookId?: string | null;
+  projectId?: string | null;
   updatedAt: string;
 }
 
 const ICON: Record<ResourceKind, typeof FileText> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
   deck: Presentation,
 };
 
@@ -52,11 +52,11 @@ export const DELETE_COPY: Record<ResourceKind, string> = {
   page: "The note will be deleted for everyone it's shared with.",
   canvas:
     "The canvas will be deleted for everyone it's shared with. Notes that link to it will show it as unavailable.",
+  stack:
+    "The stack, its note and its canvas will be deleted for everyone they're shared with.",
   project:
-    "The project, its note and its canvas will be deleted for everyone they're shared with.",
-  notebook:
-    "Only the notebook is deleted. Everything inside moves back to the top level.",
-  deck: "The presentation will be deleted for everyone it's shared with. The notes it was made from stay as they are.",
+    "Only the project is deleted. Everything inside moves back to the top level.",
+  deck: "The deck will be deleted for everyone it's shared with. The notes it was made from stay as they are.",
 };
 
 interface ResourceListProps {
@@ -190,9 +190,9 @@ function ResourceRow({
             <DropdownMenuItem asChild>
               <Link href={href}>Open</Link>
             </DropdownMenuItem>
-            {kind !== "notebook" ? (
+            {kind !== "project" ? (
               <DropdownMenuItem onSelect={() => setMoving(true)}>
-                Move to notebook…
+                Move to project…
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
@@ -212,16 +212,16 @@ function ResourceRow({
         description={DELETE_COPY[kind]}
         onConfirm={remove}
       />
-      {kind !== "notebook" ? (
-        <MoveToNotebookDialog
+      {kind !== "project" ? (
+        <MoveToProjectDialog
           open={moving}
           onOpenChange={setMoving}
           workspaceId={workspaceId}
-          currentNotebookId={item.notebookId ?? null}
-          onMove={async (notebookId) => {
-            await moveResource(kind, item.id, notebookId);
+          currentProjectId={item.projectId ?? null}
+          onMove={async (projectId) => {
+            await moveResource(kind, item.id, projectId);
             toast.success(
-              notebookId ? "Moved to notebook." : "Moved out of the notebook.",
+              projectId ? "Moved to project." : "Moved out of the project.",
             );
             router.refresh();
           }}

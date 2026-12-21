@@ -7,7 +7,7 @@ import { SupabaseAuthGuard } from "../../../auth/supabase-auth.guard";
 import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
 import { DecksService } from "../../../service/decks.service";
 import { DeckCreateSchema, DeckFromSourceSchema, DeckUpdateSchema, type DeckCreate, type DeckFromSource, type DeckUpdate } from "../request/deck.request";
-import { MoveToNotebookSchema, type MoveToNotebook } from "../request/notebook.request";
+import { MoveToProjectSchema, type MoveToProject } from "../request/project.request";
 import { deckSummaryToDto, deckToDto, type DeckDto, type DeckSummaryDto } from "../response/deck.response";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
@@ -16,14 +16,14 @@ const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
 export class DecksController {
   constructor(private readonly decks: DecksService) {}
 
-  /** Every presentation in the workspace, each with its notebookId. */
+  /** Every deck in the workspace, each with its projectId. */
   @Get("workspaces/:workspaceId/decks")
   @UseGuards(SupabaseAuthGuard)
   async list(@Param("workspaceId", IdParam) workspaceId: string, @Req() req: AuthenticatedRequest): Promise<DeckSummaryDto[]> {
     return (await this.decks.list(workspaceId, req.user.id)).map(deckSummaryToDto);
   }
 
-  /** A new presentation: empty, or the slides the app made from a note, project or notebook. */
+  /** A new deck: empty, or the slides the app made from a note, stack or project. */
   @Post("workspaces/:workspaceId/decks")
   @UseGuards(SupabaseAuthGuard)
   async create(
@@ -34,7 +34,7 @@ export class DecksController {
     return deckToDto(await this.decks.create(workspaceId, body, req.user.id), "owner");
   }
 
-  /** Made from a note, project or notebook on the server (CLI, agents), as "Make presentation" does in the app. */
+  /** Made from a note, stack or project on the server (CLI, agents), as "Make deck" does in the app. */
   @Post("workspaces/:workspaceId/decks/from")
   @UseGuards(SupabaseAuthGuard)
   async createFromSource(
@@ -67,10 +67,10 @@ export class DecksController {
   @UseGuards(SupabaseAuthGuard)
   async move(
     @Param("id", IdParam) id: string,
-    @Body(new ZodValidationPipe(MoveToNotebookSchema)) body: MoveToNotebook,
+    @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<DeckDto> {
-    return deckToDto(await this.decks.moveToNotebook(id, body.notebookId, req.user.id));
+    return deckToDto(await this.decks.moveToProject(id, body.projectId, req.user.id));
   }
 
   @Delete("decks/:id")

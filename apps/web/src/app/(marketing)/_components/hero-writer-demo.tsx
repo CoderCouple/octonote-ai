@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * Hero animation: one project (a note beside its canvas) written four ways.
+ * Hero animation: one stack (a note beside its canvas) written four ways.
  *   You         — a cursor types the note, ticks requirements, sketches a box
  *                 that snaps clean, then builds the diagram box by box.
  *   Claude Code — one prompt in a terminal; the note and diagram appear and the
- *                 project is published.
- *   Codex       — edits the same project: a Caching section in the note and a
+ *                 stack is published.
+ *   Codex       — edits the same stack: a Caching section in the note and a
  *                 Redis box on the canvas.
  *   Gemini CLI  — adds a step-by-step redirect section to the note.
  * Tabs pick a scene; until someone does, they play in turn. Starts on the
  * finished Claude frame (server render, reduced motion), pauses off screen.
- * Note / Split / Canvas works like the app's switcher (the scene keeps going).
+ * Note / Stack / Canvas works like the app's switcher (the scene keeps going).
  * Phones stack the note over the canvas and dock the terminal at the top.
  */
 import { Check, Globe } from "lucide-react";
@@ -64,7 +64,7 @@ const EDGES: { id: EdgeId; from: NodeId; to: NodeId; label?: string }[] = [
 const TABS: { id: Who; label: string; kind: string; caption: string }[] = [
   { id: "you", label: "You", kind: "editor", caption: "You type the note and draw the diagram. Octonote saves as you go." },
   { id: "claude", label: "Claude Code", kind: "CLI", caption: "Claude Code writes the note, draws the diagram and publishes it, from one prompt." },
-  { id: "codex", label: "Codex", kind: "CLI", caption: "Codex edits the same project: a new section in the note, a new box on the canvas." },
+  { id: "codex", label: "Codex", kind: "CLI", caption: "Codex edits the same stack: a new section in the note, a new box on the canvas." },
   { id: "gemini", label: "Gemini CLI", kind: "CLI", caption: "Gemini CLI adds a step-by-step section, and the published page updates." },
 ];
 const ORDER: Who[] = ["you", "claude", "codex", "gemini"];
@@ -239,7 +239,7 @@ export function HeroWriterDemo() {
         } else if (scene === "claude") {
           setFrame({ ...EMPTY });
           await prompt("claude", "Explain how a URL shortener works, with an architecture diagram. Publish it.");
-          await line({ kind: "cmd", text: 'octonote project create "How a URL shortener works" \\\n    --note shortener.md --canvas-mermaid arch.mmd --publish' }, 500);
+          await line({ kind: "cmd", text: 'octonote stack create "How a URL shortener works" \\\n    --note shortener.md --canvas-mermaid arch.mmd --publish' }, 500);
           set({ typed: { title: TITLE, intro: INTRO } });
           for (const b of DRAFT) {
             show(b);
@@ -397,7 +397,7 @@ export function HeroWriterDemo() {
             <span className="bg-window-zoom size-3 rounded-full" />
           </span>
           <span aria-hidden className="text-muted-foreground ml-2 hidden min-w-0 truncate sm:inline">
-            Projects / <span className="text-foreground-strong font-medium">{TITLE}</span>
+            Stacks / <span className="text-foreground-strong font-medium">{TITLE}</span>
           </span>
           <span role="group" aria-label="View" className="bg-muted inline-flex shrink-0 gap-0.5 rounded-md border p-0.5 text-xs font-medium sm:mx-auto">
             {(["note", "split", "canvas"] as const).map((v) => (
@@ -411,7 +411,7 @@ export function HeroWriterDemo() {
                   view === v ? "bg-card text-foreground-strong shadow-sm" : "text-muted-foreground hover:text-foreground-strong",
                 )}
               >
-                {v}
+                {v === "split" ? "Side by side" : v}
               </button>
             ))}
           </span>

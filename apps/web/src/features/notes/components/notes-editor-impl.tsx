@@ -378,7 +378,7 @@ export function NotesEditor({
 
   /**
    * A figure dragged here from a canvas's title-bar handle (e.g. in a
-   * project's split view). It lands after the block under the pointer.
+   * a stack). It lands after the block under the pointer.
    */
   const dropZoneRef = useRef<HTMLDivElement>(null);
   const insertFigureRef = useRef(insertFigure);

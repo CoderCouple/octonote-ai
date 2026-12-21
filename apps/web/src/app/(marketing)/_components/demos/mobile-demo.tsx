@@ -24,8 +24,8 @@ const TABS = [
   { icon: Home, label: "Home" },
   { icon: FileText, label: "Notes" },
   { icon: LayoutGrid, label: "Canvases" },
-  { icon: FolderKanban, label: "Projects" },
-  { icon: BookOpen, label: "Notebooks" },
+  { icon: FolderKanban, label: "Stacks" },
+  { icon: BookOpen, label: "Projects" },
 ];
 
 const NOTES = [

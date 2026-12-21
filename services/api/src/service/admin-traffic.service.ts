@@ -36,7 +36,7 @@ export function postHogReadConfigFromEnv(): PostHogReadConfig {
 export type HogRows = unknown[][];
 
 /** Collapses ids in paths so pages group: /n/pag_… → /n/:id. */
-export const PATH_EXPR = `replaceRegexpAll(properties.$pathname, '(pag|cnv|prj|ntb|fig|usr|wsp)_[0-9a-zA-Z-]+', ':id')`;
+export const PATH_EXPR = `replaceRegexpAll(properties.$pathname, '(pag|cnv|stk|prj|ntb|dck|fig|usr|wsp)_[0-9a-zA-Z-]+', ':id')`;
 
 @Injectable()
 export class AdminTrafficService {

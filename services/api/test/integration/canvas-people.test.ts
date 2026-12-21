@@ -20,12 +20,12 @@ const names = (people: { name: string }[]) => people.map((p) => p.name);
 
 describe("canvas people", () => {
   it("lists the owner and everyone shared on the canvas or a parent, names only", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Team" }, alice.id);
-    const p = await h.projects.create(alice.workspaceId, { name: "Plan", notebookId: nb.id }, alice.id);
+    const nb = await h.projects.create(alice.workspaceId, { name: "Team" }, alice.id);
+    const p = await h.stacks.create(alice.workspaceId, { name: "Plan", projectId: nb.id }, alice.id);
     await h.shares.add({ resourceKind: "canvas", resourceId: p.canvasId, email: bob.email, role: "editor" }, alice);
-    await h.shares.add({ resourceKind: "notebook", resourceId: nb.id, email: carol.email, role: "viewer" }, alice);
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: carol.email, role: "viewer" }, alice);
     // A pending invite (no account yet) isn't listed.
-    await h.shares.add({ resourceKind: "project", resourceId: p.project.id, email: "nobody@example.com", role: "editor" }, alice);
+    await h.shares.add({ resourceKind: "stack", resourceId: p.stack.id, email: "nobody@example.com", role: "editor" }, alice);
 
     const people = await h.canvases.people(p.canvasId, alice.id);
     expect(names(people)).toEqual(["alice", "bob", "carol"]);

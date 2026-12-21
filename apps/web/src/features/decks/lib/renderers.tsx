@@ -22,7 +22,7 @@ export function useSlideRenderers(deck: DeckDocument): SlideRenderers {
       renderBlocks: (blocks, { mode }) => <ReadOnlySlideBlocks blocks={blocks} mode={mode} />,
       renderCanvas: (canvas) => {
         const document = deck.canvases?.[canvas.canvasId];
-        if (!document) return <div className="oxd-missing">This canvas isn&apos;t in the presentation any more.</div>;
+        if (!document) return <div className="oxd-missing">This canvas isn&apos;t in the deck any more.</div>;
         return <SlideCanvas document={document} itemId={canvas.itemId} dark={DARK_THEMES.has(deck.theme)} />;
       },
     }),

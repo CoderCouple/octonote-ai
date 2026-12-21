@@ -19,7 +19,7 @@ import {
   ShareDialog,
   type AccessRole,
 } from "@/features/sharing";
-import { MakePresentationButton } from "@/features/decks";
+import { MakeDeckButton } from "@/features/decks";
 import { updateNoteClientApi } from "../api/notes-client-api";
 import { TypographyPicker } from "../typography/typography-picker";
 import { useNoteTypography } from "../typography/use-note-typography";
@@ -29,7 +29,7 @@ import { NotesEditor, type NotesEditorApi } from "./notes-editor";
 interface NotesPaneProps {
   note: Page;
   myRole: AccessRole;
-  /** Inside a project the project header owns sharing; hide the per-note share button. */
+  /** Inside a stack the stack header owns sharing; hide the per-note share button. */
   showShare?: boolean;
   /** Rendered before the title (e.g. a back link on the focus route). */
   leading?: React.ReactNode;
@@ -112,7 +112,7 @@ export function NotesPane({
           </TooltipContent>
         </Tooltip>
         {showShare && editable ? (
-          <MakePresentationButton kind="page" id={note.id} title={title} workspaceId={note.workspaceId} notebookId={note.notebookId} />
+          <MakeDeckButton kind="page" id={note.id} title={title} workspaceId={note.workspaceId} projectId={note.projectId} />
         ) : null}
         {showShare ? (
           <ShareDialog

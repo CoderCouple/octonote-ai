@@ -216,8 +216,8 @@ export class AdminService {
       select
         (select count(*)::int from pages where workspace_id = ${workspaceId} and published_at is not null and deleted_at is null)
         + (select count(*)::int from canvases where workspace_id = ${workspaceId} and published_at is not null and deleted_at is null)
-        + (select count(*)::int from projects where workspace_id = ${workspaceId} and published_at is not null and archived_at is null)
-        + (select count(*)::int from notebooks where workspace_id = ${workspaceId} and published_at is not null) as n
+        + (select count(*)::int from stacks where workspace_id = ${workspaceId} and published_at is not null and archived_at is null)
+        + (select count(*)::int from projects where workspace_id = ${workspaceId} and published_at is not null) as n
     `)) as unknown;
     const rows = (Array.isArray(res) ? res : (res as { rows: { n: number }[] }).rows) as { n: number }[];
     return Number(rows[0]?.n ?? 0);

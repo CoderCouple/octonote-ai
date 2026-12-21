@@ -1,7 +1,7 @@
 /**
  * Anonymous read access to published content (/pub/<slug>).
  *
- * A published notebook or project exposes its contents too, but only items
+ * A published project or stack exposes its contents too, but only items
  * actually inside it: getChild verifies the requested item's ancestor chain
  * reaches the published root. Responses carry content plus a byline (the
  * author's display name and avatar, like any blog) — never emails, user ids
@@ -13,9 +13,9 @@ import { NotFound } from "../common/error/error-factory";
 import { PlanLimitsService } from "../common/plan-limits.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository } from "../db/repository/decks.repository";
-import { NotebooksRepository } from "../db/repository/notebooks.repository";
-import { PagesRepository } from "../db/repository/pages.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
+import { PagesRepository } from "../db/repository/pages.repository";
+import { StacksRepository } from "../db/repository/stacks.repository";
 import { SharingRepository, type ShareableRow } from "../db/repository/sharing.repository";
 import { UsersRepository } from "../db/repository/users.repository";
 import type { ResourceKind } from "../model/sharing.model";
@@ -40,8 +40,8 @@ export interface PublicCanvas {
   updatedAt: string;
 }
 
-export interface PublicProject {
-  kind: "project";
+export interface PublicStack {
+  kind: "stack";
   id: string;
   name: string;
   description: string | null;
@@ -60,31 +60,31 @@ export interface PublicDeck {
   updatedAt: string;
 }
 
-export interface PublicNotebook {
-  kind: "notebook";
+export interface PublicProject {
+  kind: "project";
   id: string;
   name: string;
-  items: PublicNotebookItem[];
+  items: PublicProjectItem[];
   updatedAt: string;
 }
 
-/** What a notebook's grid card / list row shows for each item. */
-export interface PublicNotebookItem {
+/** What a project's grid card / list row shows for each item. */
+export interface PublicProjectItem {
   kind: ResourceKind;
   id: string;
   title: string;
   updatedAt: string;
-  /** Canvas thumbnail (a project's comes from its canvas, else its note's first image); a note's first image; or null. */
+  /** Canvas thumbnail (a stack's comes from its canvas, else its note's first image); a note's first image; or null. */
   thumbnailUrl: string | null;
-  /** The opening of the note (a project's own note), plain text. */
+  /** The opening of the note (a stack's own note), plain text. */
   excerpt: string | null;
   /** Reading time of the note; null for canvases. */
   minutes: number | null;
-  /** How many slides a presentation has; absent for other kinds. */
+  /** How many slides a deck has; absent for other kinds. */
   slideCount?: number;
 }
 
-export type PublicResource = PublicNote | PublicCanvas | PublicProject | PublicNotebook | PublicDeck;
+export type PublicResource = PublicNote | PublicCanvas | PublicStack | PublicProject | PublicDeck;
 
 export interface PublicByline {
   /** Who made the item: display name and avatar only. */
@@ -108,8 +108,8 @@ export class PublicService {
     private readonly sharingRepo: SharingRepository,
     private readonly pagesRepo: PagesRepository,
     private readonly canvasesRepo: CanvasesRepository,
+    private readonly stacksRepo: StacksRepository,
     private readonly projectsRepo: ProjectsRepository,
-    private readonly notebooksRepo: NotebooksRepository,
     private readonly usersRepo: UsersRepository,
     private readonly decksRepo: DecksRepository,
     private readonly planLimits: PlanLimitsService,
@@ -164,8 +164,8 @@ export class PublicService {
     const repo = {
       page: this.pagesRepo,
       canvas: this.canvasesRepo,
+      stack: this.stacksRepo,
       project: this.projectsRepo,
-      notebook: this.notebooksRepo,
       deck: this.decksRepo,
     }[kind] as { findById: (id: string) => Promise<{ createdByUserId: string } | null> };
     const row = await repo.findById(id);
@@ -216,10 +216,10 @@ export class PublicService {
         return this.renderNote(id);
       case "canvas":
         return this.renderCanvas(id);
+      case "stack":
+        return this.renderStack(id);
       case "project":
         return this.renderProject(id);
-      case "notebook":
-        return this.renderNotebook(id);
       case "deck":
         return this.renderDeck(id);
     }
@@ -251,16 +251,16 @@ export class PublicService {
     };
   }
 
-  private async renderProject(id: string): Promise<PublicProject> {
-    const row = await this.projectsRepo.findById(id);
+  private async renderStack(id: string): Promise<PublicStack> {
+    const row = await this.stacksRepo.findById(id);
     if (!row || row.archivedAt) throw NotFound("Not found.");
     const [page, canvas] = await Promise.all([
-      this.pagesRepo.findActiveByProject(id),
-      this.canvasesRepo.findActiveByProject(id),
+      this.pagesRepo.findActiveByStack(id),
+      this.canvasesRepo.findActiveByStack(id),
     ]);
     const settings = (row.settings ?? {}) as { defaultView?: string };
     return {
-      kind: "project",
+      kind: "stack",
       id: row.id,
       name: row.name,
       description: row.description,
@@ -277,23 +277,23 @@ export class PublicService {
     return { kind: "deck", id: row.id, title: row.title, document: withoutNotes(row.document), updatedAt: row.updatedAt.toISOString() };
   }
 
-  private async renderNotebook(id: string): Promise<PublicNotebook> {
-    const row = await this.notebooksRepo.findById(id);
+  private async renderProject(id: string): Promise<PublicProject> {
+    const row = await this.projectsRepo.findById(id);
     if (!row) throw NotFound("Not found.");
-    const [notes, canvases, projects, decks] = await Promise.all([
-      this.pagesRepo.listByNotebook(id),
-      this.canvasesRepo.listByNotebook(id),
-      this.projectsRepo.listByNotebook(id),
-      this.decksRepo.listByNotebook(id),
+    const [notes, canvases, stacks, decks] = await Promise.all([
+      this.pagesRepo.listByProject(id),
+      this.canvasesRepo.listByProject(id),
+      this.stacksRepo.listByProject(id),
+      this.decksRepo.listByProject(id),
     ]);
-    // A project's card reads its own note (excerpt, reading time).
-    const noteByProject = await this.pagesRepo.findActiveByProjects(projects.map((p) => p.id));
+    // A stack's card reads its own note (excerpt, reading time).
+    const noteByStack = await this.pagesRepo.findActiveByStacks(stacks.map((p) => p.id));
     const noteMeta = (md: string, title: string) => ({
       excerpt: previewFromMarkdown(md, title, 220) || null,
       minutes: readingMinutes(md),
     });
     return {
-      kind: "notebook",
+      kind: "project",
       id: row.id,
       name: row.name,
       items: [
@@ -315,10 +315,10 @@ export class PublicService {
           excerpt: null,
           minutes: null,
         })),
-        ...projects.map((p) => {
-          const note = noteByProject.get(p.id);
+        ...stacks.map((p) => {
+          const note = noteByStack.get(p.id);
           return {
-            kind: "project" as const,
+            kind: "stack" as const,
             id: p.id,
             title: p.name,
             updatedAt: p.updatedAt.toISOString(),

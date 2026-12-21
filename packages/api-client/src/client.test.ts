@@ -75,12 +75,12 @@ describe("createApiClient", () => {
   });
 
   it("serializes JSON bodies on POST + PATCH", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(envelope({ id: "prj_1" })));
+    const fetchImpl = vi.fn(async () => jsonResponse(envelope({ id: "stk_1" })));
     const client = createApiClient({
       baseUrl: "https://api.test",
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-    await client.post("/projects", { name: "Foo" });
+    await client.post("/stacks", { name: "Foo" });
     const [, init] = fetchImpl.mock.calls[0]!;
     expect((init as RequestInit).method).toBe("POST");
     expect((init as RequestInit).body).toBe(JSON.stringify({ name: "Foo" }));

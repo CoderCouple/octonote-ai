@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Small header badge: "Public" when published, "Public via <notebook>" when
+ * Small header badge: "Public" when published, "Public via <project>" when
  * it's public only because an ancestor is published — so inheriting public
  * visibility is never a surprise.
  */

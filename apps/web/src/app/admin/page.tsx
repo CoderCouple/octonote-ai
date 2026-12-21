@@ -400,7 +400,7 @@ function Dashboard({ m, traffic }: { m: AdminMetrics; traffic: AdminTraffic | nu
 
       <Section
         title="Product usage"
-        description="Standalone items (a project's own note and canvas count as the project)."
+        description="Standalone items (a stack's own note and canvas count as the stack)."
       >
         <StatGrid>
           <Stat
@@ -414,14 +414,14 @@ function Dashboard({ m, traffic }: { m: AdminMetrics; traffic: AdminTraffic | nu
             sub={`+${u.created.canvas} in ${m.days} days`}
           />
           <Stat
+            label="Stacks"
+            value={u.totals.stack.toLocaleString()}
+            sub={`+${u.created.stack} in ${m.days} days`}
+          />
+          <Stat
             label="Projects"
             value={u.totals.project.toLocaleString()}
             sub={`+${u.created.project} in ${m.days} days`}
-          />
-          <Stat
-            label="Notebooks"
-            value={u.totals.notebook.toLocaleString()}
-            sub={`+${u.created.notebook} in ${m.days} days`}
           />
         </StatGrid>
         <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
@@ -429,7 +429,7 @@ function Dashboard({ m, traffic }: { m: AdminMetrics; traffic: AdminTraffic | nu
             <ViewsChart
               buckets={series(
                 u.series,
-                (s) => s.note + s.canvas + s.project + s.notebook,
+                (s) => s.note + s.canvas + s.stack + s.project,
               )}
               noun={["item", "items"]}
               unit="day"

@@ -76,7 +76,7 @@ const run = async (...args: string[]) => {
 const sent = (method: string, path: string) => calls.find((c) => c.method === method && c.path.startsWith(path));
 
 describe("collections", () => {
-  it("composes a draft and saves it as a note in a notebook", async () => {
+  it("composes a draft and saves it as a note in a project", async () => {
     routes[`POST /collections/${CLC}/compose`] = () => ({
       title: "Batteries",
       mode: "report",
@@ -86,14 +86,14 @@ describe("collections", () => {
       checked: true,
     });
     routes[`POST /collections/${CLC}/save`] = () => ({ kind: "note", id: PAG, title: "Batteries", url: `https://app.test/n/${PAG}` });
-    const result = await run("collection", "compose", CLC, "--mode", "report", "--save", "--notebook", "Research");
+    const result = await run("collection", "compose", CLC, "--mode", "report", "--save", "--project", "Research");
     expect(sent("POST", `/collections/${CLC}/compose`)!.body).toEqual({ mode: "report" });
     expect(sent("POST", `/collections/${CLC}/save`)!.body).toEqual({
       title: "Batteries",
       body: "Solid-state cells are safer [1].",
       sources: "## Sources\n1. ChatGPT",
       mode: "report",
-      notebook: "Research",
+      project: "Research",
     });
     expect(result.note.id).toBe(PAG);
     expect(result.flagged).toEqual([{ text: "They cost less.", reasons: ["not in clips"] }]);
@@ -133,7 +133,7 @@ describe("collections", () => {
 describe("AI", () => {
   it("generate makes a note titled from the first heading, without repeating it", async () => {
     routes["POST /ai/compose"] = () => ({ markdown: "# Backprop\n\nGradients flow back.\n", strategy: "x", kinds: ["quiz"] });
-    routes[`POST /workspaces/${WS}/pages`] = (c) => ({ id: PAG, title: (c.body as { title: string }).title, notebookId: null, updatedAt: "" });
+    routes[`POST /workspaces/${WS}/pages`] = (c) => ({ id: PAG, title: (c.body as { title: string }).title, projectId: null, updatedAt: "" });
     const result = await run("generate", "explain", "backprop");
     expect(sent("POST", "/ai/compose")!.body).toEqual({ request: "explain backprop" });
     expect(sent("POST", `/workspaces/${WS}/pages`)!.body).toEqual({ title: "Backprop", markdown: "Gradients flow back.\n" });
@@ -152,12 +152,12 @@ describe("AI", () => {
     routes[`GET /studio/${STU}`] = () => ({ ...row("succeeded"), spec: { questions: [] } });
     const result = await run("studio", "create", "--kind", "quiz", "--from", PAG, "--wait");
     expect(sent("POST", "/studio")!.body).toEqual({ workspaceId: WS, kind: "quiz", source: { type: "item", id: PAG } });
-    expect(result).toMatchObject({ id: STU, status: "succeeded", url: `https://app.test/workspace/studio/${STU}`, spec: { questions: [] } });
+    expect(result).toMatchObject({ id: STU, status: "succeeded", url: `https://app.test/workspace/interactivity/${STU}`, spec: { questions: [] } });
   });
 
   it("video create --note puts the video block in the note", async () => {
     routes["POST /ai/videos"] = () => ({ id: VID, status: "queued", orientation: "portrait", title: null, progress: null, url: null, posterUrl: null, duration: null, error: null });
-    routes[`POST /pages/${PAG}/markdown/append`] = () => ({ id: PAG, title: "N", notebookId: null, updatedAt: "" });
+    routes[`POST /pages/${PAG}/markdown/append`] = () => ({ id: PAG, title: "N", projectId: null, updatedAt: "" });
     const result = await run("video", "create", "how", "attention", "works", "--portrait", "--note", PAG);
     expect(sent("POST", "/ai/videos")!.body).toEqual({ workspaceId: WS, concept: "how attention works", orientation: "portrait" });
     expect(sent("POST", `/pages/${PAG}/markdown/append`)!.body).toEqual({ markdown: `\`\`\`video\n{"videoId":"${VID}"}\n\`\`\`\n` });
@@ -201,7 +201,7 @@ describe("sharing and activity", () => {
   });
 
   it("activity names items and says which changes were yours", async () => {
-    for (const kind of ["pages", "canvases", "projects", "notebooks", "decks"])
+    for (const kind of ["pages", "canvases", "stacks", "projects", "decks"])
       routes[`GET /workspaces/${WS}/${kind}`] = () => (kind === "pages" ? [{ id: PAG, title: "Plan", updatedAt: "" }] : []);
     routes[`GET /workspaces/${WS}/change-events`] = () => [
       { id: "evt_1", userId: "usr_me", entityType: "page", entityId: PAG, action: "page.update", createdAt: "2026-11-20T10:00:00Z" },
@@ -212,8 +212,8 @@ describe("sharing and activity", () => {
   });
 });
 
-describe("presentations", () => {
-  const deckRow = (slides: unknown[]) => ({ id: DCK, title: "Talk", notebookId: null, updatedAt: "", document: { version: 1, slides } });
+describe("decks", () => {
+  const deckRow = (slides: unknown[]) => ({ id: DCK, title: "Talk", projectId: null, updatedAt: "", document: { version: 1, slides } });
   const slide = (title: string, extra: Record<string, unknown> = {}) => ({
     id: `s_${title}`,
     elements: [{ id: "t", kind: "text", role: "title", x: 0, y: 0, w: 800, h: 80, blocks: [{ id: "h", type: "heading", props: { level: 2 }, content: [{ type: "text", text: title }] }] }],
@@ -230,7 +230,7 @@ describe("presentations", () => {
       textToNotes: false,
       onePerSlide: true,
     });
-    expect(result).toMatchObject({ kind: "presentation", id: DCK, url: `https://app.test/d/${DCK}`, slides: 2 });
+    expect(result).toMatchObject({ kind: "deck", id: DCK, url: `https://app.test/d/${DCK}`, slides: 2 });
   });
 
   it("deck from --ai asks the server to design it, with time to think", async () => {
@@ -243,7 +243,7 @@ describe("presentations", () => {
 
   it("deck from refuses a canvas and an unknown split", async () => {
     let result = await run("deck", "from", CNV);
-    expect(result.error.message).toMatch(/note, project or notebook/);
+    expect(result.error.message).toMatch(/note, stack or project, not a canvas/);
     out = "";
     result = await run("deck", "from", PAG, "--split", "paragraph");
     expect(result.error.code).toBe("USAGE");
@@ -272,14 +272,172 @@ describe("presentations", () => {
     ]);
   });
 
-  it("presentations are listed inside notebooks and renamed by title", async () => {
-    routes["GET /workspaces/" + WS + "/notebooks"] = () => [{ id: NTB, name: "Course", updatedAt: "" }];
-    routes[`GET /notebooks/${NTB}`] = () => ({ notebook: { id: NTB, name: "Course" }, notes: [], canvases: [], projects: [], decks: [{ id: DCK, title: "Week 1", updatedAt: "" }] });
+  it("decks are listed inside projects (also with the old words) and renamed by title", async () => {
+    routes["GET /workspaces/" + WS + "/projects"] = () => [{ id: NTB, name: "Course", updatedAt: "" }];
+    routes[`GET /projects/${NTB}`] = () => ({ project: { id: NTB, name: "Course" }, notes: [], canvases: [], stacks: [], decks: [{ id: DCK, title: "Week 1", updatedAt: "" }] });
     const list = await run("list", "--notebook", NTB, "--kind", "presentation");
-    expect(list.map((i: { kind: string; id: string }) => [i.kind, i.id])).toEqual([["presentation", DCK]]);
+    expect(list.map((i: { kind: string; id: string }) => [i.kind, i.id])).toEqual([["deck", DCK]]);
+    out = "";
+    routes[`GET /decks/${DCK}`] = () => ({ id: DCK, title: "Week 1", updatedAt: "", document: { version: 1, slides: [] } });
+    expect((await run("presentation", "show", DCK)).kind).toBe("deck");
     out = "";
     routes[`PATCH /decks/${DCK}`] = (c) => ({ id: DCK, title: (c.body as { title: string }).title, updatedAt: "" });
     await run("rename", DCK, "Week one");
     expect(sent("PATCH", `/decks/${DCK}`)!.body).toEqual({ title: "Week one" });
+  });
+});
+
+describe("stacks and projects (2026-12 names)", () => {
+  const STK = `stk_${uuid(10)}`;
+  const PRJ = `prj_${uuid(13)}`;
+  const NOTE = `pag_${uuid(11)}`;
+  const CANVAS = `cnv_${uuid(12)}`;
+  let err: string;
+  const stackRow = { id: STK, name: "Auth", projectId: NTB, updatedAt: "", noteId: NOTE, canvasId: CANVAS };
+
+  beforeEach(() => {
+    err = "";
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      err += String(chunk);
+      return true;
+    });
+    routes[`GET /workspaces/${WS}/projects`] = () => [{ id: NTB, name: "Course", updatedAt: "" }];
+    routes[`POST /workspaces/${WS}/stacks`] = () => stackRow;
+    routes[`PATCH /stacks/${STK}`] = () => stackRow;
+    routes[`PUT /pages/${NOTE}/markdown`] = () => ({});
+    routes[`GET /stacks/${STK}`] = () => stackRow;
+    routes[`GET /stacks/${PRJ}`] = () => ({ ...stackRow, id: PRJ });
+    routes[`POST /workspaces/${WS}/projects`] = (c) => ({ id: NTB, name: (c.body as { name: string }).name, updatedAt: "" });
+  });
+
+  const noteFile = () => {
+    const file = join(dir, "auth.md");
+    writeFileSync(file, "# Auth\n\nTokens.");
+    return file;
+  };
+
+  it("stack create makes a note + canvas in a project, with kind stack", async () => {
+    const result = await run("stack", "create", "Auth", "--note", noteFile(), "--project", "Course", "--view", "notes");
+    expect(sent("POST", `/workspaces/${WS}/stacks`)!.body).toEqual({ name: "Auth", projectId: NTB });
+    expect(sent("PATCH", `/stacks/${STK}`)!.body).toEqual({ settings: { defaultView: "notes" } });
+    expect(sent("PUT", `/pages/${NOTE}/markdown`)!.body).toEqual({ markdown: "# Auth\n\nTokens." });
+    expect(result).toMatchObject({ kind: "stack", id: STK, projectId: NTB, noteId: NOTE, canvasId: CANVAS, url: `https://app.test/stack/${STK}` });
+    expect(err).toBe("");
+  });
+
+  it("split still works as a hidden alias of stack, and -n / --notebook as one of --project", async () => {
+    const result = await run("split", "create", "Auth", "-n", "Course");
+    expect(sent("POST", `/workspaces/${WS}/stacks`)!.body).toEqual({ name: "Auth", projectId: NTB });
+    expect(result.kind).toBe("stack");
+    const help = buildProgram().helpInformation();
+    expect(help).toMatch(/^\s+stack\b/m);
+    expect(help).not.toMatch(/^\s+split\b/m);
+  });
+
+  it("stack show takes old prj_ ids too", async () => {
+    const result = await run("stack", "show", PRJ);
+    expect(result).toMatchObject({ kind: "stack", id: PRJ, noteId: NOTE, canvasId: CANVAS, url: `https://app.test/stack/${PRJ}` });
+  });
+
+  it("project create makes a folder, with kind project", async () => {
+    const result = await run("project", "create", "Course");
+    expect(sent("POST", `/workspaces/${WS}/projects`)!.body).toEqual({ name: "Course" });
+    expect(result).toMatchObject({ kind: "project", id: NTB, title: "Course", url: `https://app.test/project/${NTB}` });
+    expect(calls.some((c) => c.path.startsWith(`/workspaces/${WS}/stacks`))).toBe(false);
+    expect(err).toBe("");
+  });
+
+  it("old-style project create --note still makes a stack, with a warning", async () => {
+    const result = await run("project", "create", "Auth", "--note", noteFile(), "--notebook", "Course");
+    expect(sent("POST", `/workspaces/${WS}/stacks`)!.body).toEqual({ name: "Auth", projectId: NTB });
+    expect(calls.some((c) => c.method === "POST" && c.path === `/workspaces/${WS}/projects`)).toBe(false);
+    expect(result).toMatchObject({ kind: "stack", id: STK });
+    expect(err).toContain("`project create --note` now makes a stack; use `octonote stack create`");
+  });
+
+  it("old-style project create --view / --canvas-mermaid also make a stack", async () => {
+    const mmd = join(dir, "f.mmd");
+    writeFileSync(mmd, "graph TD\n A-->B");
+    routes[`PUT /canvases/${CANVAS}/mermaid`] = () => ({});
+    const result = await run("project", "create", "Auth", "--canvas-mermaid", mmd, "--view", "canvas");
+    expect(sent("PUT", `/canvases/${CANVAS}/mermaid`)!.body).toEqual({ mermaid: "graph TD\n A-->B" });
+    expect(result.kind).toBe("stack");
+    expect(err).toContain("now makes a stack");
+  });
+
+  it("project show prj_… still shows the stack, with a warning", async () => {
+    const result = await run("project", "show", PRJ);
+    expect(result).toMatchObject({ kind: "stack", id: PRJ, noteId: NOTE, canvasId: CANVAS });
+    expect(err).toContain("`project show prj_…` now shows a stack; use `octonote stack show`");
+  });
+
+  it("project show lists a folder's items with the new kinds", async () => {
+    routes[`GET /projects/${NTB}`] = () => ({
+      project: { id: NTB, name: "Course", updatedAt: "" },
+      notes: [{ id: NOTE, title: "N", updatedAt: "" }],
+      canvases: [],
+      stacks: [{ id: STK, name: "Auth", updatedAt: "" }],
+      decks: [],
+    });
+    const result = await run("project", "show", "Course");
+    expect(result.kind).toBe("project");
+    expect(result.items.map((i: { kind: string }) => i.kind)).toEqual(["note", "stack"]);
+    expect(err).toBe("");
+  });
+
+  it("notebook still works as a hidden alias of project", async () => {
+    routes[`GET /workspaces/${WS}/projects`] = () => [{ id: NTB, name: "Course", updatedAt: "", counts: { notes: 1, canvases: 2, stacks: 3 } }];
+    const list = await run("notebook", "list");
+    expect(list).toEqual([expect.objectContaining({ kind: "project", id: NTB, counts: { notes: 1, canvases: 2, stacks: 3 } })]);
+    out = "";
+    expect((await run("notebook", "create", "Other")).kind).toBe("project");
+    const help = buildProgram().helpInformation();
+    expect(help).toMatch(/^\s+project\b/m);
+    expect(help).not.toMatch(/^\s+notebook\b/m);
+  });
+
+  it("--project and its hidden alias --notebook put a note in a project", async () => {
+    routes[`POST /workspaces/${WS}/pages`] = (c) => ({ id: PAG, title: (c.body as { title: string }).title, projectId: NTB, updatedAt: "" });
+    await run("note", "create", "A", "--project", "Course");
+    expect(sent("POST", `/workspaces/${WS}/pages`)!.body).toEqual({ title: "A", projectId: NTB });
+    calls = [];
+    out = "";
+    await run("note", "create", "B", "--notebook", "Course");
+    expect(sent("POST", `/workspaces/${WS}/pages`)!.body).toEqual({ title: "B", projectId: NTB });
+  });
+
+  it("move takes --project (and --notebook)", async () => {
+    routes[`GET /projects/${NTB}`] = () => ({ project: { id: NTB, name: "Course" } });
+    routes[`POST /pages/${PAG}/move`] = () => ({ id: PAG, title: "A", projectId: NTB, updatedAt: "" });
+    const moved = await run("move", PAG, "--project", NTB);
+    expect(sent("POST", `/pages/${PAG}/move`)!.body).toEqual({ projectId: NTB });
+    expect(moved).toMatchObject({ kind: "note", projectId: NTB });
+    calls = [];
+    out = "";
+    await run("move", PAG, "--notebook", "Course");
+    expect(sent("POST", `/pages/${PAG}/move`)!.body).toEqual({ projectId: NTB });
+    out = "";
+    routes[`POST /stacks/${STK}/move`] = () => ({ ...stackRow, projectId: NTB });
+    await run("move", STK, "--project", NTB);
+    expect(sent("POST", `/stacks/${STK}/move`)!.body).toEqual({ projectId: NTB });
+    out = "";
+    const bad = await run("move", NTB, "--project", "Course");
+    expect(bad.error.message).toBe("Projects can't go inside projects.");
+  });
+
+  it("list --kind takes stack and project, and the old split and notebook", async () => {
+    for (const kind of ["pages", "canvases", "stacks", "projects", "decks"])
+      routes[`GET /workspaces/${WS}/${kind}`] = () =>
+        kind === "stacks" ? [{ id: STK, name: "Auth", updatedAt: "" }] : kind === "projects" ? [{ id: NTB, name: "Course", updatedAt: "" }] : [];
+    const stacks = await run("list", "--kind", "stack");
+    expect(stacks.map((i: { kind: string; id: string }) => [i.kind, i.id])).toEqual([["stack", STK]]);
+    out = "";
+    expect((await run("list", "--kind", "splits")).map((i: { id: string }) => i.id)).toEqual([STK]);
+    out = "";
+    const folders = await run("list", "--kind", "project");
+    expect(folders.map((i: { kind: string; id: string }) => [i.kind, i.id])).toEqual([["project", NTB]]);
+    out = "";
+    const old = await run("list", "--kind", "notebooks");
+    expect(old.map((i: { id: string }) => i.id)).toEqual([NTB]);
   });
 });

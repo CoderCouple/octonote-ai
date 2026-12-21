@@ -6,11 +6,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How does sharing work?",
-    a: "Like Google Docs. Invite people by email as viewers or editors, or open a note, canvas, project or whole notebook to anyone with the link. Sharing a notebook shares everything inside it, including things you add later.",
+    a: "Like Google Docs. Invite people by email as viewers or editors, or open a note, canvas, stack or whole project to anyone with the link. Sharing a project shares everything inside it, including things you add later.",
   },
   {
     q: "What does publishing do?",
-    a: "Publishing turns a note, canvas, project or notebook into a clean, read-only public page with its own link. Unpublish any time and the page disappears immediately.",
+    a: "Publishing turns a note, canvas, stack or project into a clean, read-only public page with its own link. Unpublish any time and the page disappears immediately.",
   },
   {
     q: "Do you store my notes as Markdown?",
@@ -18,11 +18,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Does it work with Claude Code and Codex?",
-    a: 'Yes. Install the octonote CLI, sign in once, and run "octonote setup claude" or "octonote setup codex". Your agent can then write notes, draw canvases from mermaid, organise notebooks and publish — using your account and permissions.',
+    a: 'Yes. Install the octonote CLI, sign in once, and run "octonote setup claude" or "octonote setup codex". Your agent can then write notes, draw canvases from mermaid, organise projects and publish — using your account and permissions.',
   },
   {
     q: "Can I use Octonote inside Claude or ChatGPT?",
-    a: "Yes. Add Octonote as a connector in Claude.ai or as a custom MCP server in ChatGPT (https://api.octonote.ai/mcp), sign in once, and ask the assistant to write notes, draw diagrams, file them in notebooks or find what you saved. Setup steps are on octonote.ai/claude and octonote.ai/chatgpt.",
+    a: "Yes. Add Octonote as a connector in Claude.ai or as a custom MCP server in ChatGPT (https://api.octonote.ai/mcp), sign in once, and ask the assistant to write notes, draw diagrams, file them in projects or find what you saved. Setup steps are on octonote.ai/claude and octonote.ai/chatgpt.",
   },
   {
     q: "What can I put in a note besides text?",
@@ -38,11 +38,11 @@ export const FAQS: { q: string; a: string }[] = [
 export const PRICING_FAQS: { q: string; a: string }[] = [
   {
     q: "Is Octonote AI free?",
-    a: "Yes. The free plan has every feature, with up to 10 notes, 5 canvases, 10 projects and 10 notebooks in one workspace. No credit card needed.",
+    a: "Yes. The free plan has every feature, with up to 10 notes, 5 canvases, 10 stacks and 10 projects in one workspace. No credit card needed.",
   },
   {
     q: "How much is Pro?",
-    a: "$20 a month or $200 a year per workspace. Pro removes every limit: unlimited notes, canvases, projects, notebooks and workspaces.",
+    a: "$20 a month or $200 a year per workspace. Pro removes every limit: unlimited notes, canvases, stacks, projects and workspaces.",
   },
   {
     q: "Do students get Pro for free?",

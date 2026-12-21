@@ -1,12 +1,18 @@
 /**
- * Studio: turn a source (pasted text, a web page, a note or project, or a
+ * Studio: turn a source (pasted text, a web page, a note, canvas or stack, or a
  * PDF) into one interactive block, made by AI and kept as a studio item the
  * person can open, share, and add to any note.
  */
 import { z } from "zod";
+import { ID_PREFIXES } from "./ids";
+
+const projectId = z
+  .string()
+  .regex(/^[a-z]+_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  .refine((v) => v.startsWith(`${ID_PREFIXES.project}_`), `Expected ${ID_PREFIXES.project}_<uuid> id`);
 
 /** What Studio can make; each is a note block kind ("text" is the summary). */
-export const STUDIO_KINDS = ["infographic", "mindmap", "flashcards", "quiz", "mcq", "matching", "text"] as const;
+export const STUDIO_KINDS = ["infographic", "mindmap", "flashcards", "quiz", "mcq", "matching", "text", "widget"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 
 export const STUDIO_KIND_LABEL: Record<StudioKind, string> = {
@@ -17,6 +23,7 @@ export const STUDIO_KIND_LABEL: Record<StudioKind, string> = {
   mcq: "Practice",
   matching: "Matching",
   text: "Summary",
+  widget: "Widget",
 };
 
 export const STUDIO_KIND_HINT: Record<StudioKind, string> = {
@@ -27,6 +34,7 @@ export const STUDIO_KIND_HINT: Record<StudioKind, string> = {
   mcq: "Questions checked one at a time, with hints",
   matching: "Pair terms with their meanings",
   text: "A short summary with the main points",
+  widget: "Something to explore: sliders, a formula and a live chart",
 };
 
 export const STUDIO_SOURCES = ["text", "url", "item", "pdf"] as const;
@@ -71,8 +79,16 @@ export const CreateStudioItemSchema = z.object({
   kind: z.enum(STUDIO_KINDS),
   title: z.string().trim().max(STUDIO_LIMITS.title).optional(),
   source: StudioSourceSchema,
+  /** The project to put it in; it must be in the same workspace and editable by the maker. */
+  projectId: projectId.optional(),
 });
 export type CreateStudioItemInput = z.infer<typeof CreateStudioItemSchema>;
+
+/** POST /studio/:id/move — into a project, or out of one with null. */
+export const MoveStudioItemSchema = z.object({
+  projectId: projectId.nullable(),
+});
+export type MoveStudioItemInput = z.infer<typeof MoveStudioItemSchema>;
 
 /** A row in the Studio list. */
 export interface StudioItemSummary {
@@ -82,6 +98,8 @@ export interface StudioItemSummary {
   status: StudioStatus;
   sourceType: StudioSourceType;
   sourceLabel: string;
+  /** The project it lives in, or null. */
+  projectId: string | null;
   published: boolean;
   createdAt: string;
   updatedAt: string;
@@ -102,6 +120,9 @@ export interface StudioItem extends StudioItemSummary {
   /** Whether the shared page and its downloads carry the "Octonote AI" badge (set on one item's read). */
   badge?: boolean;
 }
+
+/** An item as listed inside a project (GET /projects/:id): the viewer's own items plus published ones. */
+export type ProjectStudioItem = StudioItemSummary & { mine: boolean };
 
 export interface StudioStats {
   total: number;

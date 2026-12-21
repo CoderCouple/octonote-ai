@@ -7,8 +7,12 @@ export const ID_PREFIXES = {
   user: "usr",
   workspace: "wsp",
   workspaceMember: "mem",
-  notebook: "ntb",
-  project: "prj",
+  /** Folders (called notebooks before 2026-12-20; ids keep `ntb_`). */
+  project: "ntb",
+  /** A note and a canvas side by side. Older stacks keep their `prj_` ids (see `stackLegacy`). */
+  stack: "stk",
+  /** Stacks made before 2026-12-20 (when they were called projects). Never used for new ids. */
+  stackLegacy: "prj",
   page: "pag",
   canvas: "cnv",
   canvasSnapshot: "snp",
@@ -92,4 +96,29 @@ export function figureApiId(canvasId: string, itemId: string): string {
     .map((seed) => fnv(key, seed).toString(16).padStart(8, "0"))
     .join("");
   return `fig_${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Both stack prefixes: `stk_` (new) and `prj_` (stacks made before the rename). */
+export const STACK_ID_PREFIXES = [ID_PREFIXES.stack, ID_PREFIXES.stackLegacy] as const;
+
+/** A stack's id, new (`stk_`) or old (`prj_`). */
+export function isStackId(value: string): boolean {
+  return STACK_ID_PREFIXES.some((p) => value.startsWith(`${p}_`));
+}
+
+/** A project's (folder's) id (`ntb_`). */
+export function isProjectId(value: string): boolean {
+  return value.startsWith(`${ID_PREFIXES.project}_`);
+}
+
+export type IdKind = "page" | "canvas" | "stack" | "project" | "deck";
+
+/** The resource kind an id names, read from its prefix (`prj_` and `stk_` are both stacks), or null. */
+export function kindOfId(value: string): IdKind | null {
+  if (value.startsWith(`${ID_PREFIXES.page}_`)) return "page";
+  if (value.startsWith(`${ID_PREFIXES.canvas}_`)) return "canvas";
+  if (isStackId(value)) return "stack";
+  if (isProjectId(value)) return "project";
+  if (value.startsWith(`${ID_PREFIXES.deck}_`)) return "deck";
+  return null;
 }

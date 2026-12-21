@@ -14,7 +14,7 @@ export interface NotesReadOnlyImplProps {
   initialContent: unknown;
   /** Published root slug — canvas-reference blocks resolve and link within it. */
   slug: string;
-  /** Published project: embedded figures get "See on canvas". */
+  /** Published stack: embedded figures get "See on canvas". */
   onOpenFigure?: (figureId: string) => void;
   /**
    * The loaded blocks, ids included. Stored documents can lack block ids

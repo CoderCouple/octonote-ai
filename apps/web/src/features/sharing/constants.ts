@@ -11,17 +11,17 @@ export const shareKeys = {
 export const RESOURCE_PATH: Record<ResourceKind, (id: string) => string> = {
   page: (id) => `/n/${id}`,
   canvas: (id) => `/c/${id}`,
-  project: (id) => `/p/${id}`,
-  notebook: (id) => `/nb/${id}`,
+  stack: (id) => `/stack/${id}`,
+  project: (id) => `/project/${id}`,
   deck: (id) => `/d/${id}`,
 };
 
 export const KIND_LABEL: Record<ResourceKind, string> = {
   page: "note",
   canvas: "canvas",
+  stack: "stack",
   project: "project",
-  notebook: "notebook",
-  deck: "presentation",
+  deck: "deck",
 };
 
 const RANK: Record<AccessRole, number> = { viewer: 1, editor: 2, owner: 3 };

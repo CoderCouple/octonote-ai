@@ -71,7 +71,7 @@ describe("a person's timeline", () => {
       "Made a first note",
       "call: Wants PDF export.",
     ]);
-    expect(d.made).toEqual({ notes: 1, canvases: 0, projects: 0, notebooks: 0 });
+    expect(d.made).toEqual({ notes: 1, canvases: 0, stacks: 0, projects: 0 });
     expect(d.plan.plan).toBe("free");
     expect(JSON.stringify(d)).not.toContain("Secret thesis");
   });

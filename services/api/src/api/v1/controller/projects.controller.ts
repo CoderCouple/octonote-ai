@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
+import { deckSummaryToDto } from "../response/deck.response";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import type { OptionalAuthRequest } from "../../../auth/optional-supabase-auth.guard";
 import { OptionalSupabaseAuthGuard } from "../../../auth/optional-supabase-auth.guard";
@@ -6,67 +7,73 @@ import type { AuthenticatedRequest } from "../../../auth/supabase-auth.guard";
 import { SupabaseAuthGuard } from "../../../auth/supabase-auth.guard";
 import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
 import { ProjectsService } from "../../../service/projects.service";
-import { MoveToNotebookSchema, type MoveToNotebook } from "../request/notebook.request";
 import {
   ProjectCreateSchema,
   ProjectUpdateSchema,
   type ProjectCreate,
   type ProjectUpdate,
 } from "../request/project.request";
-import { projectToDto, type ProjectDto } from "../response/project.response";
+import {
+  projectToDto,
+  type ProjectContentsDto,
+  type ProjectDto,
+} from "../response/project.response";
+import { stackToDto } from "../response/stack.response";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
 
-/** A project plus the ids of the note + canvas it owns. */
-export interface ProjectWithPairDto extends ProjectDto {
-  noteId: string | null;
-  canvasId: string | null;
-}
-
+/** Projects (folders). The /notebooks paths are their old names, kept for older clients. */
 @Controller()
 export class ProjectsController {
   constructor(private readonly projects: ProjectsService) {}
 
-  @Get("workspaces/:workspaceId/projects")
+  @Get(["workspaces/:workspaceId/projects", "workspaces/:workspaceId/notebooks"])
   @UseGuards(SupabaseAuthGuard)
   async list(
     @Param("workspaceId", IdParam) workspaceId: string,
     @Req() req: AuthenticatedRequest,
   ): Promise<ProjectDto[]> {
     const items = await this.projects.listForWorkspace(workspaceId, req.user.id);
-    return items.map((p) => projectToDto(p));
+    return items.map((n) => projectToDto(n));
   }
 
-  @Post("workspaces/:workspaceId/projects")
+  @Post(["workspaces/:workspaceId/projects", "workspaces/:workspaceId/notebooks"])
   @UseGuards(SupabaseAuthGuard)
   async create(
     @Param("workspaceId", IdParam) workspaceId: string,
     @Body(new ZodValidationPipe(ProjectCreateSchema)) body: ProjectCreate,
     @Req() req: AuthenticatedRequest,
-  ): Promise<ProjectWithPairDto> {
-    const { project, noteId, canvasId } = await this.projects.create(
-      workspaceId,
-      body,
-      req.user.id,
-    );
-    return { ...projectToDto(project, "owner"), noteId, canvasId };
+  ): Promise<ProjectDto> {
+    return projectToDto(await this.projects.create(workspaceId, body, req.user.id), "owner");
   }
 
-  /** Optional auth: "anyone with the link" works for signed-out visitors. */
-  @Get("projects/:id")
+  /** Project + its notes, canvases, stacks, decks and interactive components (studio items). Optional auth for link sharing. */
+  @Get(["projects/:id", "notebooks/:id"])
   @UseGuards(OptionalSupabaseAuthGuard)
-  async getOne(
+  async getContents(
     @Param("id", IdParam) id: string,
     @Req() req: OptionalAuthRequest,
-  ): Promise<ProjectWithPairDto> {
-    const { project, noteId, canvasId, access } = await this.projects.getOne(
-      id,
-      req.user?.id ?? null,
-    );
-    return { ...projectToDto(project, access.role), noteId, canvasId };
+  ): Promise<ProjectContentsDto> {
+    const c = await this.projects.getContents(id, req.user?.id ?? null);
+    return {
+      project: projectToDto(c.project, c.access.role),
+      notes: c.notes.map((n) => ({
+        ...n,
+        createdAt: n.createdAt.toISOString(),
+        updatedAt: n.updatedAt.toISOString(),
+      })),
+      canvases: c.canvases.map((cv) => ({
+        ...cv,
+        createdAt: cv.createdAt.toISOString(),
+        updatedAt: cv.updatedAt.toISOString(),
+      })),
+      stacks: c.stacks.map((p) => stackToDto(p)),
+      decks: c.decks.map(deckSummaryToDto),
+      studio: c.studio,
+    };
   }
 
-  @Patch("projects/:id")
+  @Patch(["projects/:id", "notebooks/:id"])
   @UseGuards(SupabaseAuthGuard)
   async update(
     @Param("id", IdParam) id: string,
@@ -76,22 +83,11 @@ export class ProjectsController {
     return projectToDto(await this.projects.update(id, body, req.user.id));
   }
 
-  @Post("projects/:id/move")
+  /** Contents move back to the top level; nothing inside is deleted. */
+  @Delete(["projects/:id", "notebooks/:id"])
+  @HttpCode(204)
   @UseGuards(SupabaseAuthGuard)
-  async move(
-    @Param("id", IdParam) id: string,
-    @Body(new ZodValidationPipe(MoveToNotebookSchema)) body: MoveToNotebook,
-    @Req() req: AuthenticatedRequest,
-  ): Promise<ProjectDto> {
-    return projectToDto(await this.projects.moveToNotebook(id, body.notebookId, req.user.id));
-  }
-
-  @Delete("projects/:id")
-  @UseGuards(SupabaseAuthGuard)
-  async archive(
-    @Param("id", IdParam) id: string,
-    @Req() req: AuthenticatedRequest,
-  ): Promise<ProjectDto> {
-    return projectToDto(await this.projects.archive(id, req.user.id));
+  async delete(@Param("id", IdParam) id: string, @Req() req: AuthenticatedRequest): Promise<void> {
+    await this.projects.delete(id, req.user.id);
   }
 }

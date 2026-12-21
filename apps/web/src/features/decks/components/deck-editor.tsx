@@ -86,7 +86,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='slider'], [role='textbox'], [role='menu'], [role='listbox']");
 
 /**
- * The presentation editor, PowerPoint-style: slides down the left, the slide
+ * The deck editor, PowerPoint-style: slides down the left, the slide
  * in the middle with objects you select, drag, resize and rotate (double-click
  * to edit), an insert bar above it, presenter notes below, and the Arrange,
  * Style, Animate and Slide panels on the right. Every change is one undo
@@ -130,10 +130,10 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
       await updateDeckClientApi(initial.id, { document });
       setSaveState(pending.current ? "saving" : "saved");
     } catch (err) {
-      console.error("Presentation save failed", err);
+      console.error("Deck save failed", err);
       pending.current ??= document;
       setSaveState("error");
-      toast.error(err instanceof Error ? err.message : "Couldn't save the presentation.");
+      toast.error(err instanceof Error ? err.message : "Couldn't save the deck.");
     } finally {
       inFlight.current = false;
       if (pending.current) void flush();
@@ -374,10 +374,10 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
   async function copyEmbed() {
     try {
       const state = await clientApi.get<{ published: boolean; publicUrl: string | null; publishedVia: { kind: string; id: string } | null }>(`/deck/${initial.id}/publish`);
-      // publicUrl is the deck's own page, or its notebook's when it's published through the notebook.
+      // publicUrl is the deck's own page, or its project's when it's published through the project.
       const slug = state.publicUrl ? new URL(state.publicUrl).pathname.split("/")[2] : null;
       if (!state.published || !slug) {
-        toast.message("Publish the presentation first (Share → Publish to web), then copy the embed code.");
+        toast.message("Publish the deck first (Share → Publish to web), then copy the embed code.");
         return;
       }
       const path = state.publishedVia ? `/embed/${slug}/${initial.id}` : `/embed/${slug}`;
@@ -427,7 +427,7 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
             icon={Presentation}
             title={
               <>
-                {editable ? <EditableTitle value={title} onSave={rename} placeholder="Untitled presentation" /> : <span className="truncate text-sm font-medium">{title || "Untitled presentation"}</span>}
+                {editable ? <EditableTitle value={title} onSave={rename} placeholder="Untitled deck" /> : <span className="truncate text-sm font-medium">{title || "Untitled deck"}</span>}
                 {editable ? null : <span className="text-muted-foreground shrink-0 rounded-full border px-2 py-0.5 text-2xs">View only</span>}
               </>
             }

@@ -4,9 +4,9 @@
  */
 export * from "./canvas.model";
 export * from "./change-event.model";
-export * from "./notebook.model";
-export * from "./page.model";
 export * from "./project.model";
+export * from "./page.model";
+export * from "./stack.model";
 export * from "./sharing.model";
 export * from "./user-preference.model";
 export * from "./user.model";

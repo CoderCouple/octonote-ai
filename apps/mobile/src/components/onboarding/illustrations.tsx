@@ -412,15 +412,15 @@ export function ShareIllustration({ active }: IllustrationProps) {
   );
 }
 
-/* ───────────────────────── Notebooks ───────────────────────── */
+/* ───────────────────────── Projects ───────────────────────── */
 
-const NOTEBOOK_ITEMS = [
+const PROJECT_ITEMS = [
   { title: "Roadmap", kind: "Note" },
   { title: "Launch flow", kind: "Canvas" },
-  { title: "Onboarding", kind: "Project" },
+  { title: "Onboarding", kind: "Stack" },
 ];
 
-export function NotebookIllustration({ active }: IllustrationProps) {
+export function ProjectIllustration({ active }: IllustrationProps) {
   const c = usePalette();
   const p = useLoop(active, 5600);
   const scene = useSceneStyle(p);
@@ -481,7 +481,7 @@ export function NotebookIllustration({ active }: IllustrationProps) {
         </Animated.View>
       </View>
       <View style={[styles.nbList, { borderColor: c.separator }]}>
-        {NOTEBOOK_ITEMS.map((item, i) => (
+        {PROJECT_ITEMS.map((item, i) => (
           <Animated.View
             key={item.title}
             style={[

@@ -10,8 +10,8 @@ export default async function NotePage({ params }: { params: Promise<{ id: strin
   const res = await loadOrGate(() => getNoteApi(id), `/n/${id}`);
   if (!res.ok) return <NoAccess />;
   const note = res.data;
-  // A project's note opens inside its project.
-  const back = note.projectId ? `/p/${note.projectId}` : note.notebookId ? `/nb/${note.notebookId}` : "/workspace/notes";
+  // A stack's note opens inside its stack.
+  const back = note.stackId ? `/stack/${note.stackId}` : note.projectId ? `/project/${note.projectId}` : "/workspace/notes";
   return (
     <>
       <NotesPane

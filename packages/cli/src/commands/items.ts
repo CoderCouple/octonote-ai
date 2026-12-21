@@ -1,9 +1,10 @@
 /**
- * Commands that work on any kind — the id says what it is (pag_ / cnv_ /
- * prj_ / ntb_ / dck_): list, search, open, move, delete, publish, share.
+ * Commands that work on any kind — the id says what it is (pag_ note /
+ * cnv_ canvas / stk_ or prj_ stack / ntb_ project / dck_ deck): list,
+ * search, open, move, delete, publish, share.
  */
 import type { Command } from "commander";
-import { resolveNotebook, type Ctx } from "../core/context.js";
+import { resolveProject, type Ctx } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { openBrowser } from "../core/login.js";
 import { emit, table } from "../core/output.js";
@@ -14,13 +15,14 @@ import {
   setPublished,
   type Item,
 } from "../core/resources.js";
+import { notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 
 interface Row {
   id: string;
   title?: string;
   name?: string;
-  notebookId?: string | null;
+  projectId?: string | null;
   updatedAt: string;
   publishedAt?: string | null;
 }
@@ -28,22 +30,32 @@ interface Row {
 const LIST_PATH: Record<Kind, string> = {
   page: "pages",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
   deck: "decks",
 };
+/** --kind values: what people call each kind, plus the old names (split, notebook, presentation). */
 const KIND_ALIASES: Record<string, Kind> = {
   note: "page",
   notes: "page",
   page: "page",
   canvas: "canvas",
   canvases: "canvas",
+  stack: "stack",
+  stacks: "stack",
+  // Old name of stacks.
+  split: "stack",
+  splits: "stack",
   project: "project",
   projects: "project",
-  notebook: "notebook",
-  notebooks: "notebook",
+  folder: "project",
+  folders: "project",
+  // Old name of projects (folders).
+  notebook: "project",
+  notebooks: "project",
   deck: "deck",
   decks: "deck",
+  // Old name of decks.
   presentation: "deck",
   presentations: "deck",
   slides: "deck",
@@ -84,8 +96,8 @@ const listTable = (items: (Item & { published: boolean })[]) =>
 export const ROUTE: Record<Kind, string> = {
   page: "pages",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
   deck: "decks",
 };
 
@@ -93,33 +105,32 @@ export function registerItems(program: Command) {
   program
     .command("list")
     .alias("ls")
-    .description("List notes, canvases, projects, notebooks and presentations (newest first)")
+    .description("List notes, canvases, stacks, projects and decks (newest first)")
     .option(
       "-k, --kind <kind>",
-      "only this kind: note | canvas | project | notebook | presentation",
+      "only this kind: note | canvas | stack | project | deck",
     )
-    .option(
-      "-n, --notebook <notebook>",
-      "only what's inside this notebook (id or exact name)",
-    )
+    .addOption(projectOption("only what's inside this project (id or exact name)"))
+    .addOption(notebookAlias())
     .action(
-      action(async (ctx, opts: { kind?: string; notebook?: string }) => {
+      action(async (ctx, opts: { kind?: string; project?: string; notebook?: string }) => {
         const only = opts.kind
           ? KIND_ALIASES[opts.kind.toLowerCase()]
           : undefined;
         if (opts.kind && !only)
           throw usage(
             `Unknown kind "${opts.kind}".`,
-            "Use note, canvas, project, notebook or presentation.",
+            "Use note, canvas, stack, project or deck.",
           );
-        if (opts.notebook) {
-          const nb = await resolveNotebook(ctx, opts.notebook);
+        const folder = projectRef(opts);
+        if (folder) {
+          const folderRow = await resolveProject(ctx, folder);
           const c = await ctx.api.get<{
             notes: Row[];
             canvases: Row[];
-            projects: Row[];
+            stacks: Row[];
             decks?: Row[];
-          }>(`/notebooks/${nb.id}`);
+          }>(`/projects/${folderRow.id}`);
           const items = [
             ...c.notes.map((r) => ({
               ...item(ctx, "page", r),
@@ -129,8 +140,8 @@ export function registerItems(program: Command) {
               ...item(ctx, "canvas", r),
               published: Boolean(r.publishedAt),
             })),
-            ...c.projects.map((r) => ({
-              ...item(ctx, "project", r),
+            ...(c.stacks ?? []).map((r) => ({
+              ...item(ctx, "stack", r),
               published: Boolean(r.publishedAt),
             })),
             ...(c.decks ?? []).map((r) => ({
@@ -143,7 +154,7 @@ export function registerItems(program: Command) {
         emit(
           await listAll(
             ctx,
-            only ? [only] : ["page", "canvas", "project", "notebook", "deck"],
+            only ? [only] : ["page", "canvas", "stack", "project", "deck"],
           ),
           listTable,
         );
@@ -152,7 +163,7 @@ export function registerItems(program: Command) {
 
   program
     .command("search")
-    .description("Find notes, canvases, projects, notebooks and presentations by title")
+    .description("Find notes, canvases, stacks, projects and decks by title")
     .argument("<query...>", "words to look for in titles")
     .action(
       action(async (ctx, words: string[]) => {
@@ -164,8 +175,8 @@ export function registerItems(program: Command) {
         const all = await listAll(ctx, [
           "page",
           "canvas",
+          "stack",
           "project",
-          "notebook",
           "deck",
         ]);
         emit(
@@ -195,28 +206,30 @@ export function registerItems(program: Command) {
   program
     .command("move")
     .description(
-      "Move a note, canvas, project or presentation into a notebook (or out with --out)",
+      "Move a note, canvas, stack or deck into a project (or out with --out)",
     )
-    .argument("<id>", "note, canvas or project id")
-    .option("-n, --notebook <notebook>", "target notebook (id or exact name)")
-    .option("--out", "take it out of its notebook")
+    .argument("<id>", "note, canvas, stack or deck id")
+    .addOption(projectOption("target project (id or exact name)"))
+    .addOption(notebookAlias())
+    .option("--out", "take it out of its project")
     .action(
       action(
         async (
           ctx,
           ref: string,
-          opts: { notebook?: string; out?: boolean },
+          opts: { project?: string; notebook?: string; out?: boolean },
         ) => {
           const { kind, id } = parseRef(ref);
-          if (kind === "notebook")
-            throw usage("Notebooks can't go inside notebooks.");
-          if (!opts.notebook && !opts.out)
-            throw usage("Where to?", "Pass --notebook <name|id> or --out.");
-          const notebookId = opts.out
+          if (kind === "project")
+            throw usage("Projects can't go inside projects.");
+          const folder = projectRef(opts);
+          if (!folder && !opts.out)
+            throw usage("Where to?", "Pass --project <name|id> or --out.");
+          const projectId = opts.out
             ? null
-            : (await resolveNotebook(ctx, opts.notebook!)).id;
+            : (await resolveProject(ctx, folder!)).id;
           const row = await ctx.api.post<Row>(`/${ROUTE[kind]}/${id}/move`, {
-            notebookId,
+            projectId,
           });
           emit(item(ctx, kind, row), (i) => `Moved ${describeItem(i)}`);
         },
@@ -225,13 +238,13 @@ export function registerItems(program: Command) {
 
   program
     .command("rename")
-    .description("Rename a note, canvas, project, notebook or presentation")
+    .description("Rename a note, canvas, stack, project or deck")
     .argument("<id>", "any Octonote id")
     .argument("<name>", "new name")
     .action(
       action(async (ctx, ref: string, name: string) => {
         const { kind, id } = parseRef(ref);
-        // Notes, canvases and presentations have a title; projects and notebooks a name.
+        // Notes, canvases and decks have a title; stacks and projects a name.
         const field = kind === "page" || kind === "canvas" || kind === "deck" ? "title" : "name";
         const row = await ctx.api.patch<Row>(`/${ROUTE[kind]}/${id}`, {
           [field]: name.slice(0, 120),
@@ -244,7 +257,7 @@ export function registerItems(program: Command) {
     .command("delete")
     .alias("rm")
     .description(
-      "Delete a note, canvas, project, notebook or presentation (a notebook's contents move to the top level)",
+      "Delete a note, canvas, stack, project or deck (a project's contents move to the top level)",
     )
     .argument("<id>", "any Octonote id")
     .option(

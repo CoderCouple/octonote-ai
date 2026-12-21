@@ -5,8 +5,8 @@ import { sharingToDto, type SharingDto } from "./sharing.response";
 export interface PageDto extends SharingDto {
   id: string;
   workspaceId: string;
+  stackId: string | null;
   projectId: string | null;
-  notebookId: string | null;
   title: string;
   document: unknown;
   contentMd: string;
@@ -19,7 +19,7 @@ export interface PageDto extends SharingDto {
 export interface PageSummaryDto {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   contentMd: string;
   updatedAt: string;
   createdAt: string;
@@ -33,8 +33,8 @@ export function pageToDto(page: Page, myRole?: Role): PageDto {
   return {
     id: page.id,
     workspaceId: page.workspaceId,
+    stackId: page.stackId,
     projectId: page.projectId,
-    notebookId: page.notebookId,
     title: page.title,
     document: page.document,
     contentMd: page.contentMd,

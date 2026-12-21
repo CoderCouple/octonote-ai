@@ -11,7 +11,7 @@ const { firstFigure } = await import("./thumbnail");
 const figure = (id: string, x: number, y: number, source = "A > B") => ({ id, type: "figure", x, y, w: 100, h: 100, source });
 const doc = (...items: unknown[]) => ({ version: 1, items }) as unknown as CanvasDocument;
 
-describe("a project's picture", () => {
+describe("a stack's picture", () => {
   it("is the first figure in reading order: top row, then leftmost", () => {
     expect(firstFigure(doc(figure("low", 0, 900), figure("right", 500, 20), figure("left", 0, 60)))?.id).toBe("left");
   });

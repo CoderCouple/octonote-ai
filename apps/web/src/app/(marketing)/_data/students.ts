@@ -26,12 +26,12 @@ export const STUDENT_POINTS = [
     body: "Write a few lines of Mermaid and get a clean flowchart, timeline or sequence diagram right in your notes.",
   },
   {
-    title: "A notebook per course",
+    title: "A project per course",
     body: "Keep each course's notes, drawings and problem sets together, and find anything by name.",
   },
   {
     title: "Share with your class",
-    body: "Publish a page or a whole notebook in one click. Classmates read it without an account, and your study group can edit with you.",
+    body: "Publish a page or a whole project in one click. Classmates read it without an account, and your study group can edit with you.",
   },
   {
     title: "Your notes stay yours",
@@ -49,7 +49,7 @@ export const STUDENT_STEPS = [
     body: `No card and no forms: if your school is on our list, you get ${STUDENT_PRO_MONTHS} months of Pro straight away.`,
   },
   {
-    title: "Start a notebook per course",
+    title: "Start a project per course",
     body: "Write lecture notes, draw next to them, and publish the good ones for your class.",
   },
 ];
@@ -73,7 +73,7 @@ export const STUDENT_FAQS = [
   },
   {
     q: "Can I sign up with my personal email?",
-    a: "Yes, but the free student Pro is matched on your school email. With a personal address you get the free plan: every feature, up to 10 notes, 5 canvases, 10 projects and 10 notebooks.",
+    a: "Yes, but the free student Pro is matched on your school email. With a personal address you get the free plan: every feature, up to 10 notes, 5 canvases, 10 stacks and 10 projects.",
   },
   {
     q: "Is there a phone app?",
@@ -81,6 +81,6 @@ export const STUDENT_FAQS = [
   },
   {
     q: "Can teachers use it?",
-    a: "Yes. Teachers with a school email get the same offer, and can share a course notebook with the whole class through one link.",
+    a: "Yes. Teachers with a school email get the same offer, and can share a course project with the whole class through one link.",
   },
 ];

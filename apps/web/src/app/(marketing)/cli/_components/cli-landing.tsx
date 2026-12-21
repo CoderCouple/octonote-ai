@@ -227,7 +227,7 @@ $ octonote list`}
           <p className="text-muted-foreground text-[15px]">
             One command teaches Claude Code (or Codex). Then just ask:{" "}
             <i>
-              “Write up the auth flow in my Architecture notebook, with a
+              “Write up the auth flow in my Architecture project, with a
               diagram.”
             </i>
           </p>
@@ -245,8 +245,8 @@ const EXAMPLES: { tab: string; title: string; code: string }[] = [
   {
     tab: "Basics",
     title: "terminal",
-    code: `# List your projects, or search by title
-octonote list --kind project
+    code: `# List your canvases, or search by title
+octonote list --kind canvas
 octonote search "rate limit"
 
 # Edit a note in your own editor
@@ -264,7 +264,7 @@ octonote publish prj_…`,
 octonote setup claude --skill
 
 # Then just ask. Claude runs, for example:
-octonote project create "Cache bug" --note bug.md --canvas-mermaid bug.mmd --notebook Research
+octonote stack create "Cache bug" --note bug.md --canvas-mermaid bug.mmd --project Research
 
 # A week later, in a new session:
 octonote search "rate limit"

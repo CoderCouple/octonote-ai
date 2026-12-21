@@ -18,8 +18,8 @@ export function SharedStudioItem({ item }: { item: StudioItem }) {
           </a>
         ) : null}
         {item.mine ? (
-          <Link href={`/workspace/studio/${item.id}`} className="text-muted-foreground hover:text-foreground ml-auto inline-flex items-center gap-1.5 text-sm">
-            <Pencil className="size-3.5" /> Open in Studio
+          <Link href={`/workspace/interactivity/${item.id}`} className="text-muted-foreground hover:text-foreground ml-auto inline-flex items-center gap-1.5 text-sm">
+            <Pencil className="size-3.5" /> Open in Interactivity
           </Link>
         ) : null}
       </div>
@@ -30,7 +30,7 @@ export function SharedStudioItem({ item }: { item: StudioItem }) {
       <p className="text-muted-foreground mt-10 text-center text-sm">
         Made with{" "}
         <Link href="/" className="text-foreground hover:underline">
-          Octonote Studio
+          Octonote
         </Link>
       </p>
     </main>

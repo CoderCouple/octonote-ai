@@ -35,11 +35,11 @@ export const ASSISTANTS: Record<AssistantSlug, Assistant> = {
     name: "Claude",
     title: "Octonote for Claude — notes and diagrams Claude writes for you",
     description:
-      "Connect Octonote to Claude.ai and ask Claude to write notes, draw diagrams as editable canvases, organise notebooks and publish them. Free to start.",
+      "Connect Octonote to Claude.ai and ask Claude to write notes, draw diagrams as editable canvases, organise projects and publish them. Free to start.",
     eyebrow: "Octonote + Claude",
     heroTitle: "Ask Claude. It's all kept in Octonote.",
     intro:
-      "Connect Octonote to Claude and your chats turn into real notes, editable diagrams and notebooks you keep, share and publish.",
+      "Connect Octonote to Claude and your chats turn into real notes, editable diagrams and projects you keep, share and publish.",
     openUrl: "https://claude.ai/settings/connectors",
     openLabel: "Open Claude connectors",
     steps: [
@@ -62,11 +62,11 @@ export const ASSISTANTS: Record<AssistantSlug, Assistant> = {
     name: "ChatGPT",
     title: "Octonote for ChatGPT — save notes and diagrams from your chats",
     description:
-      "Connect Octonote to ChatGPT and save answers as real notes, draw diagrams as editable canvases, organise notebooks and publish them. Free to start.",
+      "Connect Octonote to ChatGPT and save answers as real notes, draw diagrams as editable canvases, organise projects and publish them. Free to start.",
     eyebrow: "Octonote + ChatGPT",
     heroTitle: "Ask ChatGPT. It's all kept in Octonote.",
     intro:
-      "Connect Octonote to ChatGPT and good answers stop disappearing into chat history: they become notes, diagrams and notebooks you keep, share and publish.",
+      "Connect Octonote to ChatGPT and good answers stop disappearing into chat history: they become notes, diagrams and projects you keep, share and publish.",
     openUrl: "https://chatgpt.com",
     openLabel: "Open ChatGPT",
     steps: [
@@ -97,7 +97,7 @@ export const ASSISTANT_POINTS = [
   },
   {
     title: "Organised for you",
-    body: "Ask it to file things in a notebook, pair a write-up with a diagram as a project, or find something you saved last week.",
+    body: "Ask it to file things in a project, pair a write-up with a diagram as a stack, or find something you saved last week.",
   },
   {
     title: "Publish in one ask",
@@ -114,9 +114,9 @@ export const ASSISTANT_POINTS = [
 ];
 
 export const ASSISTANT_PROMPTS = [
-  "Summarise this conversation as a note in my Research notebook.",
+  "Summarise this conversation as a note in my Research project.",
   "Draw our signup flow as a canvas.",
-  "Explain this repo as a project: a write-up and a class diagram where each class links to its code.",
+  "Explain this repo as a stack: a write-up and a class diagram where each class links to its code.",
   "Find my notes about caching and add today's decision to the newest one.",
   "Turn these lecture notes into a study guide with the formulas in LaTeX.",
   "Publish the launch note and give me the link.",
@@ -125,11 +125,11 @@ export const ASSISTANT_PROMPTS = [
 export const assistantFaqs = (name: string) => [
   {
     q: `Is Octonote free to use with ${name}?`,
-    a: "Yes. The free plan includes 10 notes, 5 canvases, 10 projects and 10 notebooks. Pro is $20 a month for unlimited, and students get Pro free for a year.",
+    a: "Yes. The free plan includes 10 notes, 5 canvases, 10 stacks and 10 projects. Pro is $20 a month for unlimited, and students get Pro free for a year.",
   },
   {
     q: `What can ${name} do in my Octonote?`,
-    a: "Search and read your items, create and update notes, draw canvases from flowcharts and class diagrams, make projects and notebooks, and rename or move things. Publishing, sharing and deleting only happen when you ask.",
+    a: "Search and read your items, create and update notes, draw canvases from flowcharts and class diagrams, make stacks and projects, and rename or move things. Publishing, sharing and deleting only happen when you ask.",
   },
   {
     q: `Can ${name} see all my notes?`,

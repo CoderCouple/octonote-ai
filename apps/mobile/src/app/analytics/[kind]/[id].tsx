@@ -1,5 +1,5 @@
 /**
- * Native analytics for one note / canvas / project / notebook: unique
+ * Native analytics for one note / canvas / stack / project: unique
  * visitors and views of its published page, with ranges — the twin of the
  * web Analytics panel. Opened from a list row's long-press menu.
  */

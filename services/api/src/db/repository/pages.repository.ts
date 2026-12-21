@@ -10,7 +10,7 @@ import { liveShareCount } from "./share-count";
 export interface PageSummaryRow {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   contentMd: string;
   updatedAt: Date;
   createdAt: Date;
@@ -28,43 +28,43 @@ export class PagesRepository extends BaseRepository<typeof pages> {
     super(db, pages);
   }
 
-  /** Standalone notes (not owned by a project), in or out of notebooks. */
+  /** Standalone notes (not owned by a stack), in or out of projects. */
   listStandalone(workspaceId: string): Promise<PageSummaryRow[]> {
-    return this.listSummaries(and(eq(pages.workspaceId, workspaceId), isNull(pages.projectId))!);
+    return this.listSummaries(and(eq(pages.workspaceId, workspaceId), isNull(pages.stackId))!);
   }
 
-  listByNotebook(notebookId: string): Promise<PageSummaryRow[]> {
-    return this.listSummaries(eq(pages.notebookId, notebookId));
+  listByProject(projectId: string): Promise<PageSummaryRow[]> {
+    return this.listSummaries(eq(pages.projectId, projectId));
   }
 
-  async findActiveByProject(projectId: string) {
+  async findActiveByStack(stackId: string) {
     const rows = await this.db
       .select()
       .from(pages)
-      .where(and(eq(pages.projectId, projectId), isNull(pages.deletedAt)))
+      .where(and(eq(pages.stackId, stackId), isNull(pages.deletedAt)))
       .limit(1);
     return rows[0] ?? null;
   }
 
-  /** Each project's note, for lists: only what a card shows, not the document. */
-  async findActiveByProjects(projectIds: string[]) {
-    if (projectIds.length === 0) return new Map<string, { title: string; contentMd: string }>();
+  /** Each stack's note, for lists: only what a card shows, not the document. */
+  async findActiveByStacks(stackIds: string[]) {
+    if (stackIds.length === 0) return new Map<string, { title: string; contentMd: string }>();
     const rows = await this.db
-      .select({ projectId: pages.projectId, title: pages.title, contentMd: pages.contentMd })
+      .select({ stackId: pages.stackId, title: pages.title, contentMd: pages.contentMd })
       .from(pages)
-      .where(and(inArray(pages.projectId, projectIds), isNull(pages.deletedAt)));
-    return new Map(rows.map((r) => [r.projectId!, { title: r.title, contentMd: r.contentMd }]));
+      .where(and(inArray(pages.stackId, stackIds), isNull(pages.deletedAt)));
+    return new Map(rows.map((r) => [r.stackId!, { title: r.title, contentMd: r.contentMd }]));
   }
 
-  /** True if the project already has a non-deleted page (1:1 invariant). */
+  /** True if the stack already has a non-deleted page (1:1 invariant). */
   /** Notes' markdown by id (for text search over notes the caller can already list). */
   async markdownByIds(ids: string[]): Promise<{ id: string; contentMd: string }[]> {
     if (!ids.length) return [];
     return this.db.select({ id: pages.id, contentMd: pages.contentMd }).from(pages).where(and(inArray(pages.id, ids), isNull(pages.deletedAt)));
   }
 
-  async hasActiveInProject(projectId: string): Promise<boolean> {
-    return (await this.findActiveByProject(projectId)) !== null;
+  async hasActiveInStack(stackId: string): Promise<boolean> {
+    return (await this.findActiveByStack(stackId)) !== null;
   }
 
   async softDeleteById(id: string) {
@@ -81,7 +81,7 @@ export class PagesRepository extends BaseRepository<typeof pages> {
       .select({
         id: pages.id,
         title: pages.title,
-        notebookId: pages.notebookId,
+        projectId: pages.projectId,
         contentMd: pages.contentMd,
         updatedAt: pages.updatedAt,
         createdAt: pages.createdAt,
@@ -100,7 +100,7 @@ export class PagesRepository extends BaseRepository<typeof pages> {
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
-      notebookId: r.notebookId,
+      projectId: r.projectId,
       contentMd: r.contentMd,
       updatedAt: r.updatedAt,
       createdAt: r.createdAt,

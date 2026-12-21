@@ -39,7 +39,7 @@ export interface EngagementInput {
   days: Map<string, string[]>;
   /** Apps each person used in the last 30 days. */
   sources30: Map<string, Set<string>>;
-  /** People who made a note, canvas, project or notebook within a day of signing up. */
+  /** People who made a note, canvas, stack or project within a day of signing up. */
   createdFirstDay: Set<string>;
 }
 
@@ -89,8 +89,8 @@ export class AdminEngagementService {
       select distinct t.created_by_user_id as id from (
         select created_by_user_id, created_at from pages
         union all select created_by_user_id, created_at from canvases
+        union all select created_by_user_id, created_at from stacks
         union all select created_by_user_id, created_at from projects
-        union all select created_by_user_id, created_at from notebooks
       ) t join users u on u.id = t.created_by_user_id
       where t.created_at < u.created_at + interval '1 day'`);
     const createdFirstDay = new Set(firstDay.map((r) => String(r.id)));

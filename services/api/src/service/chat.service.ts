@@ -11,20 +11,20 @@ import { ComposeAiService, interactiveBlocks } from "./compose-ai.service";
 import { FiguresService } from "./figures.service";
 import { canvasOutline, type CanvasOutline } from "./lib/canvas-outline";
 import { DIAGRAM_SYNTAX } from "./lib/diagram-syntax";
-import { kindOf, McpToolsService } from "./mcp-tools.service";
+import { KIND_LABEL, kindFromLabel, kindOf, McpToolsService } from "./mcp-tools.service";
 import { PagesService } from "./pages.service";
-import { ProjectsService } from "./projects.service";
+import { StacksService } from "./stacks.service";
 
 /**
  * The in-app AI chat. The person @-mentions things (notes, canvases, figures,
- * projects, notebooks, blocks inside a note) and talks to them; Claude reads
+ * stacks, projects, blocks inside a note) and talks to them; Claude reads
  * and searches freely with the person's own access, shows widgets and quizzes
  * in the chat, and proposes changes that run only when the person applies
  * them (user decision 2026-11-12). Nothing is published, shared or deleted.
  */
 
 export type MentionKind =
-  "note" | "canvas" | "project" | "notebook" | "figure" | "block";
+  "note" | "canvas" | "stack" | "project" | "figure" | "block";
 
 export interface Mention {
   kind: MentionKind;
@@ -36,7 +36,7 @@ export interface Mention {
 
 /** What the person is looking at, so "this note" means something. */
 export interface Here {
-  kind: "note" | "canvas" | "project" | "notebook";
+  kind: "note" | "canvas" | "stack" | "project";
   id: string;
   title?: string;
 }
@@ -107,10 +107,10 @@ const BLOCK_KINDS = [
   "scene",
 ];
 
-const SYSTEM = `You are the assistant inside Octonote, a workspace of notes, canvases (diagrams), projects (a note and a canvas side by side) and notebooks (folders). You help the person think, learn and get work done with what they have.
+const SYSTEM = `You are the assistant inside Octonote, a workspace of notes, canvases (diagrams), stacks (a note and a canvas side by side), decks (slides) and projects (folders that hold them). You help the person think, learn and get work done with what they have.
 
 How to work:
-- Things the person @-mentions are attached to their message: read them before answering. Ids look like pag_… (note), cnv_… (canvas), prj_… (project), ntb_… (notebook), fig_… (figure), and a block is "pag_…#blockId".
+- Things the person @-mentions are attached to their message: read them before answering. Ids look like pag_… (note), cnv_… (canvas), stk_… or prj_… (stack), ntb_… (project), dck_… (deck), fig_… (figure), and a block is "pag_…#blockId".
 - Use search and read to find and open other things; never guess what a note says.
 - Answer in short Markdown. Refer to items by title.
 - To teach or explore something, you can show an interactive block in the chat with show_block: a widget (sliders, charts, simulations, draggable points), an infographic (key facts as cards, steps, stats, a comparison, a timeline or bars), flashcards, mcq (practice questions, eight kinds: single, multiple, true_false, fill_blank, numeric, order, categorize, short_answer), quiz, mindmap, matching or scene (an animated explainer). Call block_format first to get a kind's format. Show at most one or two per reply.
@@ -120,12 +120,18 @@ How to work:
 
 ${DIAGRAM_SYNTAX}`;
 
+/** Where to put an item: a project (folder). The app's proposal cards read `project`. */
+const PROJECT_ARG = {
+  type: "string",
+  description: "The project (folder) to put it in: id (ntb_…) or exact name",
+} as const;
+
 /** The tools Claude has. Reads run straight away; proposals become cards. */
 const TOOLS = [
   {
     name: "search",
     description:
-      "Find notes, canvases, projects and notebooks by title and note text. Returns ids and titles.",
+      "Find notes, canvases, stacks, projects and decks by title and note text. Returns ids and titles.",
     input_schema: {
       type: "object",
       properties: { query: { type: "string" } },
@@ -135,7 +141,7 @@ const TOOLS = [
   {
     name: "read",
     description:
-      "Read an item: a note's Markdown (interactive blocks appear as fenced JSON named after their kind, with their block ids), a canvas's shapes and arrows, a project's note and canvas, a notebook's contents, a figure (fig_…, with its picture), or one block (pag_…#blockId).",
+      "Read an item: a note's Markdown (interactive blocks appear as fenced JSON named after their kind, with their block ids), a canvas's shapes and arrows, a stack's note and canvas, a project's contents, a figure (fig_…, with its picture), or one block (pag_…#blockId).",
     input_schema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -145,15 +151,16 @@ const TOOLS = [
   {
     name: "list_items",
     description:
-      "List items in the workspace, newest first, optionally of one kind or inside one notebook (name or id).",
+      "List items in the workspace, newest first, optionally of one kind or inside one project (a folder; name or id).",
     input_schema: {
       type: "object",
       properties: {
         kind: {
           type: "string",
-          enum: ["note", "canvas", "project", "notebook"],
+          enum: ["note", "canvas", "stack", "project", "deck"],
+          description: "stack: a note + canvas side by side; project: a folder; deck: slides",
         },
-        notebook: { type: "string" },
+        project: PROJECT_ARG,
       },
     },
   },
@@ -189,7 +196,7 @@ const TOOLS = [
       properties: {
         title: { type: "string" },
         markdown: { type: "string" },
-        notebook: { type: "string" },
+        project: PROJECT_ARG,
       },
       required: ["title", "markdown"],
     },
@@ -219,7 +226,7 @@ const TOOLS = [
         title: { type: "string" },
         diagram: { type: "string", description: "The whole diagram in octodraw diagram code. Use this." },
         mermaid: { type: "string", description: "Only when the diagram language can't express it: a mermaid flowchart or class diagram." },
-        notebook: { type: "string" },
+        project: PROJECT_ARG,
       },
       required: ["title"],
     },
@@ -268,7 +275,7 @@ const TOOLS = [
   },
   {
     name: "rename",
-    description: "Propose renaming a note, canvas, project or notebook.",
+    description: "Propose renaming a note, canvas, stack, project or deck.",
     input_schema: {
       type: "object",
       properties: { id: { type: "string" }, name: { type: "string" } },
@@ -318,7 +325,7 @@ export class ChatService {
     private readonly ai: ComposeAiService,
     private readonly pages: PagesService,
     private readonly canvases: CanvasesService,
-    private readonly projects: ProjectsService,
+    private readonly stacks: StacksService,
     private readonly figures: FiguresService,
   ) {}
 
@@ -380,8 +387,8 @@ export class ChatService {
   // --- Mentions -----------------------------------------------------------------
 
   /**
-   * What the person can @-mention for a query: notes, canvases, projects and
-   * notebooks, figures, and the interactive blocks in the note they're on.
+   * What the person can @-mention for a query: notes, canvases, stacks and
+   * projects, figures, and the interactive blocks in the note they're on.
    */
   async mentionables(
     userId: string,
@@ -394,8 +401,8 @@ export class ChatService {
     const items = q
       ? await this.tools.search(userId, q, 12, ws)
       : (await this.tools.list(userId, { workspaceId: ws })).slice(0, 12);
-    // Presentations can't be @-mentioned in chat yet.
-    const out: Mention[] = items.flatMap((i) => (i.kind === "presentation" ? [] : [{ kind: i.kind, id: i.id, title: i.title }]));
+    // Decks can't be @-mentioned in chat yet.
+    const out: Mention[] = items.flatMap((i) => (i.kind === "deck" ? [] : [{ kind: i.kind, id: i.id, title: i.title }]));
     const figures = await this.figures
       .listForWorkspace(ws, userId)
       .catch(() => []);
@@ -663,9 +670,9 @@ export class ChatService {
         },
       ];
     }
-    if (kind === "project") {
+    if (kind === "stack") {
       const item = await this.tools.fetch(userId, id);
-      const p = await this.projects.getOne(id, userId);
+      const p = await this.stacks.getOne(id, userId);
       const canvas = p.canvasId
         ? (await this.canvases.getOne(p.canvasId, userId)).canvas
         : null;
@@ -675,7 +682,7 @@ export class ChatService {
       return [
         {
           type: "text",
-          text: `<project id="${id}" title="${item.title}">\n${cut(item.text + drawing)}\n</project>`,
+          text: `<stack id="${id}" title="${item.title}">\n${cut(item.text + drawing)}\n</stack>`,
         },
       ];
     }
@@ -684,7 +691,7 @@ export class ChatService {
     return [
       {
         type: "text",
-        text: `<${item.kind} id="${id}" title="${item.title}">\n${cut(item.text)}${blockIds}\n</${item.kind}>`,
+        text: `<${KIND_LABEL[item.kind]} id="${id}" title="${item.title}">\n${cut(item.text)}${blockIds}\n</${KIND_LABEL[item.kind]}>`,
       },
     ];
   }
@@ -760,7 +767,7 @@ export class ChatService {
           );
           return ok(
             found.length
-              ? found.map((i) => `- ${i.kind} ${i.id}: ${i.title}`).join("\n")
+              ? found.map((i) => `- ${KIND_LABEL[i.kind]} ${i.id}: ${i.title}`).join("\n")
               : "Nothing matched.",
           );
         }
@@ -773,17 +780,16 @@ export class ChatService {
         }
         case "list_items": {
           step("Listed items");
-          const kind = arg("kind") as
-            "note" | "canvas" | "project" | "notebook" | "";
+          const kind = kindFromLabel(arg("kind"));
           const items = await this.tools.list(userId, {
             ...(kind ? { kind } : {}),
-            ...(arg("notebook") ? { notebook: arg("notebook") } : {}),
+            ...(arg("project") ? { project: arg("project") } : {}),
             workspaceId,
           });
           return ok(
             items
               .slice(0, 60)
-              .map((i) => `- ${i.kind} ${i.id}: ${i.title}`)
+              .map((i) => `- ${KIND_LABEL[i.kind]} ${i.id}: ${i.title}`)
               .join("\n") || "(nothing)",
           );
         }
@@ -954,7 +960,7 @@ export class ChatService {
         return this.tools.createNote(userId, {
           title: a.title,
           markdown: a.markdown,
-          ...(a.notebook ? { notebook: a.notebook } : {}),
+          ...((a.project ?? a.notebook) ? { project: a.project ?? a.notebook } : {}), // notebook: proposals saved before 2026-12-20
           workspaceId,
         });
       case "update_note":
@@ -968,7 +974,7 @@ export class ChatService {
         return this.tools.createCanvas(userId, {
           title: a.title,
           ...(a.diagram ? { diagram: a.diagram } : { mermaid: a.mermaid }),
-          ...(a.notebook ? { notebook: a.notebook } : {}),
+          ...((a.project ?? a.notebook) ? { project: a.project ?? a.notebook } : {}), // notebook: proposals saved before 2026-12-20
           workspaceId,
         });
       case "redraw_canvas":
@@ -1054,7 +1060,8 @@ const cut = (text: string) =>
 function kindOfSafe(id: string): string | null {
   try {
     const kind = kindOf(id);
-    return kind === "page" ? "a note" : `a ${kind}`;
+    const word = { page: "note", canvas: "canvas", stack: "stack", project: "project", deck: "deck" }[kind];
+    return `a ${word}`;
   } catch {
     return null;
   }

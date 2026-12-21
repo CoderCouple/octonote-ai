@@ -8,19 +8,19 @@ import {
   moveCanvasClientApi,
 } from "@/features/canvas";
 import {
-  createNotebookClientApi,
-  deleteNotebookClientApi,
-} from "@/features/notebooks/api/notebooks-client-api";
+  createProjectClientApi,
+  deleteProjectClientApi,
+} from "@/features/projects/api/projects-client-api";
 import {
   createNoteClientApi,
   deleteNoteClientApi,
   moveNoteClientApi,
 } from "@/features/notes";
 import {
-  archiveProjectClientApi,
-  createProjectClientApi,
-  moveProjectClientApi,
-} from "@/features/projects";
+  archiveStackClientApi,
+  createStackClientApi,
+  moveStackClientApi,
+} from "@/features/stacks";
 import { createDeckClientApi, deleteDeckClientApi, moveDeckClientApi } from "@/features/decks";
 import { RESOURCE_PATH, type ResourceKind } from "@/features/sharing";
 
@@ -28,9 +28,9 @@ import { RESOURCE_PATH, type ResourceKind } from "@/features/sharing";
 export async function createResource(
   kind: ResourceKind,
   workspaceId: string,
-  notebookId?: string,
+  projectId?: string,
 ): Promise<string> {
-  const placement = notebookId ? { notebookId } : {};
+  const placement = projectId ? { projectId } : {};
   switch (kind) {
     case "page": {
       const n = await createNoteClientApi(workspaceId, {
@@ -46,22 +46,22 @@ export async function createResource(
       });
       return RESOURCE_PATH.canvas(c.id);
     }
-    case "project": {
-      const p = await createProjectClientApi(workspaceId, {
-        name: "Untitled project",
+    case "stack": {
+      const p = await createStackClientApi(workspaceId, {
+        name: "Untitled stack",
         ...placement,
       });
-      return RESOURCE_PATH.project(p.id);
+      return RESOURCE_PATH.stack(p.id);
     }
-    case "notebook": {
-      const nb = await createNotebookClientApi(workspaceId, {
-        name: "Untitled notebook",
+    case "project": {
+      const nb = await createProjectClientApi(workspaceId, {
+        name: "Untitled project",
       });
-      return RESOURCE_PATH.notebook(nb.id);
+      return RESOURCE_PATH.project(nb.id);
     }
     case "deck": {
       const d = await createDeckClientApi(workspaceId, {
-        title: "Untitled presentation",
+        title: "Untitled deck",
         ...placement,
       });
       return RESOURCE_PATH.deck(d.id);
@@ -80,11 +80,11 @@ export async function deleteResource(
     case "canvas":
       await deleteCanvasClientApi(id);
       return;
-    case "project":
-      await archiveProjectClientApi(id);
+    case "stack":
+      await archiveStackClientApi(id);
       return;
-    case "notebook":
-      await deleteNotebookClientApi(id);
+    case "project":
+      await deleteProjectClientApi(id);
       return;
     case "deck":
       await deleteDeckClientApi(id);
@@ -93,12 +93,12 @@ export async function deleteResource(
 }
 
 export async function moveResource(
-  kind: Exclude<ResourceKind, "notebook">,
+  kind: Exclude<ResourceKind, "project">,
   id: string,
-  notebookId: string | null,
+  projectId: string | null,
 ): Promise<void> {
-  if (kind === "page") await moveNoteClientApi(id, notebookId);
-  else if (kind === "canvas") await moveCanvasClientApi(id, notebookId);
-  else if (kind === "deck") await moveDeckClientApi(id, notebookId);
-  else await moveProjectClientApi(id, notebookId);
+  if (kind === "page") await moveNoteClientApi(id, projectId);
+  else if (kind === "canvas") await moveCanvasClientApi(id, projectId);
+  else if (kind === "deck") await moveDeckClientApi(id, projectId);
+  else await moveStackClientApi(id, projectId);
 }

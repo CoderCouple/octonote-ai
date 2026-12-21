@@ -6,7 +6,7 @@ import { getDeckApi } from "@/features/decks/api/decks-api";
 import { loadOrGate } from "@/lib/load-or-gate";
 import { NoAccess } from "@/app/(focus)/_components/no-access";
 
-export const metadata: Metadata = { title: "Print presentation", robots: { index: false } };
+export const metadata: Metadata = { title: "Print deck", robots: { index: false } };
 
 /** In-app PDF: anyone who can open the deck; `?notes=1` adds the presenter notes under each slide. */
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notes?: string }> }) {

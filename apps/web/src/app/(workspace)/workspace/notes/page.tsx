@@ -2,21 +2,21 @@ import {
   accessOf,
   CreateButton,
   LibraryTable,
-  notebookLookup,
+  projectLookup,
 } from "@/features/library";
 import { listNotesApi } from "@/features/notes/api/notes-api";
-import { listNotebooksApi } from "@/features/notebooks/api/notebooks-api";
+import { listProjectsApi } from "@/features/projects/api/projects-api";
 import { firstImageUrl, previewFromMarkdown } from "@octonote/shared";
 import { activeWorkspaceId } from "../../_lib";
 
 export default async function NotesPage() {
   const workspaceId = await activeWorkspaceId();
   if (!workspaceId) return null;
-  const [notes, notebooks] = await Promise.all([
+  const [notes, projects] = await Promise.all([
     listNotesApi(workspaceId),
-    listNotebooksApi(workspaceId),
+    listProjectsApi(workspaceId),
   ]);
-  const lookup = notebookLookup(notebooks);
+  const lookup = projectLookup(projects);
   return (
     <LibraryTable
       workspaceId={workspaceId}
@@ -25,8 +25,8 @@ export default async function NotesPage() {
       emptyKind="page"
       emptyMessage="No notes yet. Create one to start writing."
       rows={notes.map((n) => {
-        const { notebook, notebookName, publishedVia } = lookup(
-          n.notebookId,
+        const { project, projectName, publishedVia } = lookup(
+          n.projectId,
           n,
         );
         return {
@@ -36,9 +36,9 @@ export default async function NotesPage() {
           subtitle: previewFromMarkdown(n.contentMd, n.title) || "Empty note",
           // The note's first image, if it has one, as its card picture.
           thumbnailUrl: firstImageUrl(n.contentMd),
-          notebookId: n.notebookId,
-          notebookName,
-          access: accessOf(n, notebook),
+          projectId: n.projectId,
+          projectName,
+          access: accessOf(n, project),
           publishedVia,
           sharedCount: n.sharedCount,
           owner: n.creator?.name ?? null,

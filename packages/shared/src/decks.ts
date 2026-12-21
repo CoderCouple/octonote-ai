@@ -1,5 +1,5 @@
 /**
- * Presentations (decks). The deck document itself (slides, layouts, builds)
+ * Decks (slides). The deck document itself (slides, layouts, builds)
  * is defined and checked by @octonote/slides; these are the API's request
  * shapes around it.
  */
@@ -10,11 +10,14 @@ const id = (prefix: string) =>
   z.string().regex(/^[a-z]+_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).refine((v) => v.startsWith(`${prefix}_`), `Expected ${prefix}_<uuid> id`);
 
 /** What a deck can be made from. */
-export const DECK_SOURCE_KINDS = ["page", "project", "notebook"] as const;
+export const DECK_SOURCE_KINDS = ["page", "stack", "project"] as const;
 export type DeckSourceKind = (typeof DECK_SOURCE_KINDS)[number];
 
+/** Older words callers may still send: a split is a stack, a notebook a project. */
+const DECK_SOURCE_KIND_ALIASES: Record<string, DeckSourceKind> = { split: "stack", notebook: "project" };
+
 export const DeckSourceSchema = z.object({
-  kind: z.enum(DECK_SOURCE_KINDS),
+  kind: z.preprocess((v) => (typeof v === "string" && DECK_SOURCE_KIND_ALIASES[v]) || v, z.enum(DECK_SOURCE_KINDS)),
   id: z.string().min(1).max(64),
   split: z.enum(["heading", "divider"]).default("heading"),
 });
@@ -22,8 +25,8 @@ export type DeckSource = z.infer<typeof DeckSourceSchema>;
 
 /** POST /workspaces/:workspaceId/decks */
 export const DeckCreateSchema = z.object({
-  title: z.string().trim().min(1).max(120).default("Untitled presentation"),
-  notebookId: id(ID_PREFIXES.notebook).optional(),
+  title: z.string().trim().min(1).max(120).default("Untitled deck"),
+  projectId: id(ID_PREFIXES.project).optional(),
   /** The slides to start with (made in the app from a note); an empty deck when left out. */
   document: z.unknown().optional(),
   /** What it was made from, for "Update from source". The caller must be able to view it. */
@@ -33,13 +36,13 @@ export const DeckCreateSchema = z.object({
 });
 export type DeckCreate = z.infer<typeof DeckCreateSchema>;
 
-/** POST /workspaces/:workspaceId/decks/from — made on the server from a note, project or notebook. */
+/** POST /workspaces/:workspaceId/decks/from — made on the server from a note, stack or project. */
 export const DeckFromSourceSchema = z.object({
   source: DeckSourceSchema,
   /** Defaults to the source's title. */
   title: z.string().trim().min(1).max(120).optional(),
-  /** Defaults to the source's notebook (a notebook's own deck goes inside it). */
-  notebookId: id(ID_PREFIXES.notebook).optional(),
+  /** Defaults to the source's project (a project's own deck goes inside it). */
+  projectId: id(ID_PREFIXES.project).optional(),
   /** Paragraphs go to the presenter notes; slides keep the points. */
   textToNotes: z.boolean().default(true),
   /** Each block (quiz, video, app…) on its own slide. */

@@ -139,7 +139,9 @@ export function previewHtml(): string {
   var MERMAID = "${CDN}/npm/mermaid@${MERMAID_VERSION}/dist/mermaid.esm.min.mjs";
   var KATEX = "${CDN}/npm/katex@${KATEX_VERSION}/dist/katex.min.js";
   var nextId = 1, pending = {};
-  var KIND = { note: "Note", canvas: "Canvas", project: "Project · note + canvas", notebook: "Notebook" };
+  // What people read for each item kind.
+  var KIND = { note: "Note", canvas: "Canvas", stack: "Stack · note + canvas", project: "Project", deck: "Deck" };
+  var KIND_WORD = { stack: "stack", project: "project", deck: "deck" };
   var MARK = ${JSON.stringify(octopusSvg({ ink: "currentColor", paper: "var(--bg)", size: 24 }))};
 
   function post(msg) { window.parent.postMessage(msg, "*"); }
@@ -302,7 +304,7 @@ export function previewHtml(): string {
 
   /** The note could take comments and some way to call tools exists (not yet known to work). */
   function canTry() {
-    return !!(last && last.canComment && last.noteId && (last.kind === "note" || last.kind === "project") &&
+    return !!(last && last.canComment && last.noteId && (last.kind === "note" || last.kind === "stack") &&
       (tools.mcp || (window.openai && window.openai.callTool)));
   }
   function canComment() { return canTry() && tools.state === "ok"; }
@@ -602,12 +604,12 @@ export function previewHtml(): string {
     var body = "";
     if (p.kind === "note") body = '<div class="note">' + (p.html ? sanitize(p.html) : '<p class="kind">This note is empty.</p>') + "</div>";
     else if (p.kind === "canvas") body = shot(p);
-    else if (p.kind === "project") body = '<div class="split"><div class="note">' + (p.html ? sanitize(p.html) : '<p class="kind">No write-up yet.</p>') + "</div><div>" + shot(p) + "</div></div>";
-    else if (p.kind === "notebook") {
+    else if (p.kind === "stack") body = '<div class="split"><div class="note">' + (p.html ? sanitize(p.html) : '<p class="kind">No write-up yet.</p>') + "</div><div>" + shot(p) + "</div></div>";
+    else if (p.kind === "project") {
       var items = p.items || [];
       body = items.length ? '<ul class="items">' + items.map(function (i) {
-        return '<li><span class="k">' + esc(i.kind) + '</span><a href="#" data-open="' + esc(i.url) + '">' + esc(i.title) + "</a></li>";
-      }).join("") + "</ul>" : '<div class="empty">This notebook is empty.</div>';
+        return '<li><span class="k">' + esc(KIND_WORD[i.kind] || i.kind) + '</span><a href="#" data-open="' + esc(i.url) + '">' + esc(i.title) + "</a></li>";
+      }).join("") + "</ul>" : '<div class="empty">This project is empty.</div>';
     }
     document.getElementById("root").innerHTML = '<div class="card">' + head(p) + '<div id="cpanel"></div><div class="body">' + body + "</div></div>";
     enhance();

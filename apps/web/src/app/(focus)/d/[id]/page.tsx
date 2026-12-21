@@ -10,7 +10,7 @@ export default async function DeckPage({ params }: { params: Promise<{ id: strin
   const res = await loadOrGate(() => getDeckApi(id), `/d/${id}`);
   if (!res.ok) return <NoAccess />;
   const deck = res.data;
-  const back = deck.notebookId ? `/nb/${deck.notebookId}` : "/workspace/decks";
+  const back = deck.projectId ? `/project/${deck.projectId}` : "/workspace/decks";
   return (
     <>
       <DeckEditor

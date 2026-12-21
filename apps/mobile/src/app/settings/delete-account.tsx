@@ -66,7 +66,7 @@ export default function DeleteAccount() {
           This can't be undone.
         </Text>
         <Text style={[styles.text, { color: c.textSecondary }]}>
-          Your notes, canvases, projects and notebooks, your published pages and
+          Your notes, canvases, stacks and projects, your published pages and
           your shares will be deleted for good, and you'll lose access to
           anything shared with you.
         </Text>

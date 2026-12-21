@@ -7,9 +7,9 @@
 import * as Haptics from "expo-haptics";
 import type { Tabs } from "expo-router";
 import {
-  BookOpen,
+  Columns2,
   FileText,
-  FolderKanban,
+  Folder,
   House,
   LayoutGrid,
   type LucideIcon,
@@ -27,8 +27,8 @@ const TABS: Record<string, { label: string; icon: LucideIcon }> = {
   home: { label: "Home", icon: House },
   notes: { label: "Notes", icon: FileText },
   canvases: { label: "Canvases", icon: LayoutGrid },
-  projects: { label: "Projects", icon: FolderKanban },
-  notebooks: { label: "Notebooks", icon: BookOpen },
+  stacks: { label: "Stacks", icon: Columns2 },
+  projects: { label: "Projects", icon: Folder },
 };
 
 /** Height of the bar plus its margins — lists pad their bottom by this so nothing hides under it. */

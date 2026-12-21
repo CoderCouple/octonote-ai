@@ -190,7 +190,7 @@ function CreateWorkspaceDialog({
         <DialogHeader>
           <DialogTitle>New workspace</DialogTitle>
           <DialogDescription>
-            Workspaces group your notes, canvases, projects and notebooks. You
+            Workspaces group your notes, canvases, projects and stacks. You
             become the owner.
           </DialogDescription>
         </DialogHeader>

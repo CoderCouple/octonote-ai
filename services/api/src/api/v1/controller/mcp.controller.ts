@@ -8,18 +8,19 @@ import { z } from "zod";
 import { ActivityService } from "../../../common/activity.service";
 import { apiBase } from "../../../common/api-base";
 import { SkipResponseInterceptor } from "../../../common/interceptor/skip-response-interceptor.decorator";
-import { McpToolsService, type Actor } from "../../../service/mcp-tools.service";
+import { forModel, kindFromLabel, McpToolsService, KIND_LABEL, type Actor } from "../../../service/mcp-tools.service";
 import { NoteCommentsService } from "../../../service/note-comments.service";
 import { PREVIEW_MIME, PREVIEW_URI, previewHtml } from "../../../mcp/preview-view";
 import { mcpResource, OAuthService } from "../../../service/oauth.service";
 import { VERSION_INFO } from "./mcp-version";
 import { DIAGRAM_SYNTAX } from "../../../service/lib/diagram-syntax";
 
-const INSTRUCTIONS = `Octonote holds the user's notes (markdown documents), canvases (diagrams), projects (one note + one canvas side by side) and notebooks (folders).
+const INSTRUCTIONS = `Octonote holds the user's notes (markdown documents), canvases (diagrams), stacks (one note + one canvas side by side), decks (slides) and projects (folders that hold all of these). A project is a folder; a stack is one note and one canvas side by side.
 - Write notes in markdown: headings, lists, checklists, tables, code, quotes, images by URL, $inline math$, $$display math$$ and \`\`\`mermaid blocks.
 - Notes can embed live interactive blocks: explorable widgets with sliders and charts, infographics, flashcards, practice questions, quizzes, mind maps, matching, animated explainers and sandboxed mini-apps, each as a fence named after its kind holding JSON (\`\`\`quiz, \`\`\`widget…). Call interactive_block_format for the exact format before writing one; use them when doing teaches more than reading.
 - Draw canvases in octodraw diagram code (pass \`diagram\`): icons, nested groups, colours and labelled arrows, laid out for you. Call diagram_format once for the syntax. Fall back to a mermaid flowchart or class diagram (\`mermaid\`) only when diagram code can't express it; mermaid becomes plain editable shapes, and \`click Node href "https://…"\` lines make its boxes link somewhere (e.g. code on GitHub).
-- Ids carry their kind: pag_ note, cnv_ canvas, prj_ project, ntb_ notebook. Notebooks can be named by exact name.
+- Ids carry their kind: pag_ note, cnv_ canvas, stk_ or prj_ stack, ntb_ project, dck_ deck. Projects can be named by exact name. (Projects used to be called notebooks, and stacks splits or projects: the ids didn't change.)
+- create_stack makes a note + canvas side by side; create_project makes a folder; put things in a project with \`project\`.
 - Always give the user the link (url, and publicUrl once published).
 - Publish, share, change link access or delete ONLY when the user explicitly asked for it.
 - Comments from the Octonote card: when the user asks you to apply their Octonote comments (ids look like cmt_…), call note_comment_get with those ids, then for each one call note_comment_apply with markdown that replaces exactly the selected part (keep what you weren't asked to change, keep the note's style), or note_comment_decline with a short reason. Don't use update_note for these. Afterwards reply in one short line; the card already shows the updated note.`;
@@ -56,8 +57,20 @@ const APP_ONLY = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true 
 // read either `_meta.ui.resourceUri` or the older flat `ui/resourceUri` key.
 const CARD = { ui: { resourceUri: PREVIEW_URI }, "ui/resourceUri": PREVIEW_URI, "openai/outputTemplate": PREVIEW_URI } as const;
 
-const id = z.string().describe("Octonote id: pag_… note, cnv_… canvas, prj_… project, ntb_… notebook");
-const notebook = z.string().optional().describe("Put it in this notebook (id or exact name)");
+const id = z.string().describe("Octonote id: pag_… note, cnv_… canvas, stk_… or prj_… stack, ntb_… project, dck_… deck");
+/** Where to put a new item: `project` (a folder), or its old name `notebook`. */
+const placement = {
+  project: z.string().optional().describe("Put it in this project (a folder): id (ntb_…) or exact name"),
+  notebook: z.string().optional().describe("Deprecated alias of project"),
+};
+const folderOf = (a: { project?: string; notebook?: string }) => a.project ?? a.notebook;
+/** The arguments of a stack: create_stack's (and create_split's), and the old create_project's. */
+const stackFields = {
+  note_markdown: z.string().optional().describe("The stack's note, in markdown"),
+  canvas_diagram: z.string().optional().describe("The stack's canvas in octodraw diagram code (preferred; see diagram_format)"),
+  canvas_mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
+  view: z.enum(["notes", "canvas", "split"]).optional().describe("What readers see first (default split)"),
+};
 
 /**
  * The MCP server for assistant apps (Claude.ai, ChatGPT, Gemini CLI):
@@ -171,7 +184,7 @@ export class McpController {
     server.registerResource(
       "octonote-preview",
       PREVIEW_URI,
-      { title: "Octonote card", description: "Shows a note, canvas, project or notebook inline.", mimeType: PREVIEW_MIME, _meta: previewUiMeta() },
+      { title: "Octonote card", description: "Shows a note, canvas, stack, project or deck inline.", mimeType: PREVIEW_MIME, _meta: previewUiMeta() },
       async () => ({ contents: [{ uri: PREVIEW_URI, mimeType: PREVIEW_MIME, text: previewHtml(), _meta: previewUiMeta() }] }),
     );
     /** Like run(), plus the item's card data in structuredContent (kept out of the model's context). */
@@ -180,7 +193,7 @@ export class McpController {
         const result = await fn();
         const preview = await t.preview(actor.id, itemId(result)).catch(() => null);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+          content: [{ type: "text" as const, text: JSON.stringify(forModel(result), null, 2) }],
           ...(preview ? { structuredContent: { preview } } : {}),
         };
       } catch (err) {
@@ -199,7 +212,7 @@ export class McpController {
     const run = (fn: () => Promise<unknown>) => async () => {
       try {
         const result = await fn();
-        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        return { content: [{ type: "text" as const, text: JSON.stringify(forModel(result), null, 2) }] };
       } catch (err) {
         return { isError: true, content: [{ type: "text" as const, text: errorText(err) }] };
       }
@@ -210,20 +223,20 @@ export class McpController {
       "search",
       {
         title: "Search Octonote",
-        description: "Find the user's notes, canvases, projects and notebooks by title. Returns each match's id, title and link.",
+        description: "Find the user's notes, canvases, stacks, projects and decks by title. Returns each match's id, title and link.",
         inputSchema: { query: z.string().describe("Words from the title") },
         annotations: READ,
       },
       async ({ query }) =>
         run(async () => ({
-          results: (await t.search(actor.id, query)).map((i) => ({ id: i.id, title: `${i.title} (${i.kind})`, url: i.url })),
+          results: (await t.search(actor.id, query)).map((i) => ({ id: i.id, title: `${i.title} (${KIND_LABEL[i.kind]})`, url: i.url })),
         }))(),
     );
     tool(
       "fetch",
       {
         title: "Open an item",
-        description: "Read one item: a note's markdown, a project's note, a notebook's contents, or a canvas summary.",
+        description: "Read one item: a note's markdown, a stack's note, a project's contents, a deck's outline, or a canvas summary.",
         inputSchema: { id },
         annotations: READ,
         _meta: CARD,
@@ -241,14 +254,24 @@ export class McpController {
       "list_items",
       {
         title: "List items",
-        description: "List the user's items, newest first; optionally one kind, or the contents of one notebook.",
+        description: "List the user's items, newest first; optionally one kind, or the contents of one project (folder).",
         inputSchema: {
-          kind: z.enum(["note", "canvas", "project", "notebook", "presentation"]).optional(),
-          notebook: z.string().optional().describe("Only items in this notebook (id or exact name)"),
+          kind: z
+            .enum(["note", "canvas", "stack", "project", "deck", "split", "notebook", "presentation"])
+            .optional()
+            .describe("stack: note + canvas side by side; project: a folder; deck: slides (split, notebook and presentation are their old names)"),
+          project: z.string().optional().describe("Only items in this project (id or exact name)"),
+          notebook: z.string().optional().describe("Deprecated alias of project"),
         },
         annotations: READ,
       },
-      async (args) => run(() => t.list(actor.id, args))(),
+      async (args) =>
+        run(() =>
+          t.list(actor.id, {
+            ...(args.kind ? { kind: kindFromLabel(args.kind) } : {}),
+            ...(folderOf(args) ? { project: folderOf(args) } : {}),
+          }),
+        )(),
     );
 
     tool(
@@ -267,7 +290,7 @@ export class McpController {
       {
         title: "Diagram format",
         description:
-          "The octodraw diagram language that create_canvas, redraw_canvas and create_project draw with (as `diagram`): nodes with icons, nested groups, colours, labelled arrows, direction. Read it before drawing a canvas.",
+          "The octodraw diagram language that create_canvas, redraw_canvas and create_stack draw with (as `diagram`, or `canvas_diagram`): nodes with icons, nested groups, colours, labelled arrows, direction. Read it before drawing a canvas.",
         inputSchema: {},
         annotations: READ,
       },
@@ -306,11 +329,11 @@ export class McpController {
       {
         title: "Create a note",
         description: "Create a note from markdown (math, mermaid, code and tables work). Returns its link.",
-        inputSchema: { title: z.string(), markdown: z.string().optional(), notebook },
+        inputSchema: { title: z.string(), markdown: z.string().optional(), ...placement },
         annotations: WRITE,
         _meta: CARD,
       },
-      async (args) => runCard(() => t.createNote(actor.id, args), (r) => r.id)(),
+      async (args) => runCard(() => t.createNote(actor.id, { title: args.title, markdown: args.markdown, project: folderOf(args) }), (r) => r.id)(),
     );
     tool(
       "update_note",
@@ -338,12 +361,13 @@ export class McpController {
           title: z.string(),
           diagram: z.string().optional().describe("octodraw diagram code (preferred)"),
           mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
-          notebook,
+          ...placement,
         },
         annotations: WRITE,
         _meta: CARD,
       },
-      async (args) => runCard(() => t.createCanvas(actor.id, args), (r) => r.id)(),
+      async (args) =>
+        runCard(() => t.createCanvas(actor.id, { title: args.title, diagram: args.diagram, mermaid: args.mermaid, project: folderOf(args) }), (r) => r.id)(),
     );
     tool(
       "redraw_canvas",
@@ -362,73 +386,128 @@ export class McpController {
       },
       async (args) => runCard(() => t.redrawCanvas(actor.id, args), (r) => r.id)(),
     );
+    /** A stack from create_stack's (or create_split's, or the old create_project's) arguments. */
+    const createStack = (a: {
+      title?: string;
+      name?: string;
+      note_markdown?: string;
+      canvas_diagram?: string;
+      canvas_mermaid?: string;
+      view?: "notes" | "canvas" | "split";
+      project?: string;
+      notebook?: string;
+    }) =>
+      t.createStack(actor.id, {
+        title: a.title ?? a.name ?? "",
+        noteMarkdown: a.note_markdown,
+        canvasDiagram: a.canvas_diagram,
+        canvasMermaid: a.canvas_mermaid,
+        view: a.view,
+        project: folderOf(a),
+      });
+    tool(
+      "create_stack",
+      {
+        title: "Create a stack",
+        description: "Create a stack — a note and a canvas side by side — filled in one go.",
+        inputSchema: { title: z.string(), ...stackFields, ...placement },
+        annotations: WRITE,
+        _meta: CARD,
+      },
+      async (a) => runCard(() => createStack(a), (r) => r.id)(),
+    );
+    tool(
+      "create_split",
+      {
+        title: "Create a stack (old name)",
+        description: "Deprecated alias of create_stack: creates a stack (a note and a canvas side by side).",
+        inputSchema: { title: z.string(), ...stackFields, ...placement },
+        annotations: WRITE,
+        _meta: CARD,
+      },
+      async (a) => runCard(() => createStack(a), (r) => r.id)(),
+    );
     tool(
       "create_project",
       {
         title: "Create a project",
-        description: "Create a project — a note and a canvas side by side — filled in one go.",
+        description:
+          "Create a project: a folder for notes, canvases, stacks and decks. Pass `name`. (Before, create_project made a stack: called the old way — with `title` and no `name`, or with note_markdown / canvas_diagram / canvas_mermaid / view / notebook — it still makes a stack, as create_stack does.)",
         inputSchema: {
-          title: z.string(),
-          note_markdown: z.string().optional(),
-          canvas_diagram: z.string().optional().describe("The canvas in octodraw diagram code (preferred; see diagram_format)"),
-          canvas_mermaid: z.string().optional().describe("Fallback: mermaid flowchart or class diagram"),
-          view: z.enum(["notes", "canvas", "split"]).default("split").describe("What readers see first"),
-          notebook,
+          name: z.string().optional().describe("The project's name"),
+          title: z.string().optional().describe("Old form: the stack's title (use create_stack)"),
+          ...stackFields,
+          notebook: z.string().optional().describe("Old form: the project (folder) to put the stack in"),
         },
         annotations: WRITE,
         _meta: CARD,
       },
-      async (a) =>
-        runCard(
-          () =>
-            t.createProject(actor.id, {
-              title: a.title,
-              noteMarkdown: a.note_markdown,
-              canvasDiagram: a.canvas_diagram,
-              canvasMermaid: a.canvas_mermaid,
-              view: a.view,
-              notebook: a.notebook,
-            }),
-          (r) => r.id,
-        )(),
+      async (a) => {
+        const oldStack =
+          (a.title !== undefined && a.name === undefined) ||
+          [a.note_markdown, a.canvas_diagram, a.canvas_mermaid, a.view, a.notebook].some((v) => v !== undefined);
+        if (oldStack)
+          return runCard(
+            async () => ({ ...(await createStack(a)), deprecation: "create_project with stack content now means create_stack; create_project makes a project (folder)." }),
+            (r) => r.id,
+          )();
+        return runCard(async () => {
+          if (!a.name?.trim()) throw new Error("Give the project a name.");
+          return t.createProject(actor.id, { name: a.name });
+        }, (r) => r.id)();
+      },
     );
     tool(
       "create_deck",
       {
-        title: "Make a presentation",
+        title: "Create a deck",
         description:
-          "Create a presentation (slides). Either from a note, project or notebook (`from`: its id; the original stays as it is), or from slide markdown: a line of --- between slides, a line of ??? before a slide's presenter notes, and any note block (```quiz, ```widget, ```mermaid, $$maths$$…) on a slide. design \"ai\" (with `from`) lets AI plan the slides and write the notes; it uses the person's AI allowance, so only when they ask for it. Presenting happens in Octonote: give the user the link.",
+          "Create a deck (slides). Either from a note, stack or project (`from`: its id; the original stays as it is), or from slide markdown: a line of --- between slides, a line of ??? before a slide's presenter notes, and any note block (```quiz, ```widget, ```mermaid, $$maths$$…) on a slide. design \"ai\" (with `from`) lets AI plan the slides and write the notes; it uses the person's AI allowance, so only when they ask for it. Presenting happens in Octonote: give the user the link.",
         inputSchema: {
           title: z.string().optional().describe("Defaults to the source's title"),
-          from: z.string().optional().describe("A note (pag_…), project (prj_…) or notebook (ntb_…) to make it from"),
+          from: z.string().optional().describe("A note (pag_…), stack (stk_… or prj_…) or project (ntb_…) to make it from"),
           markdown: z.string().optional().describe("Slide markdown, when not using `from`"),
           split: z.enum(["heading", "divider"]).optional().describe("With `from`: a new slide at each H1/H2 heading (default) or each --- divider"),
           design: z.enum(["rules", "ai"]).optional().describe("With `from`: ai lets AI design it"),
-          notebook,
+          ...placement,
         },
         annotations: WRITE,
       },
-      async (args) => run(() => t.createDeck(actor.id, args))(),
+      async ({ project, notebook, ...args }) => run(() => t.createDeck(actor.id, { ...args, project: project ?? notebook }))(),
     );
     tool(
       "create_notebook",
-      { title: "Create a notebook", description: "Create a notebook (a folder).", inputSchema: { name: z.string() }, annotations: WRITE },
-      async (args) => run(() => t.createNotebook(actor.id, args))(),
+      {
+        title: "Create a project (old name)",
+        description: "Deprecated alias of create_project: creates a project (a folder).",
+        inputSchema: { name: z.string() },
+        annotations: WRITE,
+      },
+      async (args) => run(() => t.createProject(actor.id, args))(),
     );
     tool(
       "rename",
-      { title: "Rename", description: "Rename a note, canvas, project, notebook or presentation.", inputSchema: { id, name: z.string() }, annotations: WRITE },
+      { title: "Rename", description: "Rename a note, canvas, stack, project or deck.", inputSchema: { id, name: z.string() }, annotations: WRITE },
       async (args) => run(() => t.rename(actor.id, args))(),
     );
     tool(
       "move",
       {
         title: "Move",
-        description: "Move a note, canvas, project or presentation into a notebook, or out of it (notebook: null).",
-        inputSchema: { id, notebook: z.string().nullable().describe("Notebook id or exact name; null takes it out") },
+        description: "Move a note, canvas, stack or deck into a project (a folder), or out of it (project: null).",
+        inputSchema: {
+          id,
+          project: z.string().nullable().optional().describe("Project id or exact name; null takes it out"),
+          notebook: z.string().nullable().optional().describe("Deprecated alias of project"),
+        },
         annotations: WRITE,
       },
-      async (args) => run(() => t.move(actor.id, args))(),
+      async (args) =>
+        run(async () => {
+          const target = args.project !== undefined ? args.project : args.notebook;
+          if (target === undefined) throw new Error("Where to? Pass project (id or exact name), or null to take it out.");
+          return t.move(actor.id, { id: args.id, project: target });
+        })(),
     );
 
     tool(
@@ -436,7 +515,7 @@ export class McpController {
       {
         title: "Publish to the web",
         description:
-          "Make an item a public, read-only web page and return its publicUrl, or unpublish it. Publishing a notebook publishes everything in it. A canvas figure (fig_…) can be published by itself; its canvas stays private.",
+          "Make an item a public, read-only web page and return its publicUrl, or unpublish it. Publishing a project publishes everything in it. A canvas figure (fig_…) can be published by itself; its canvas stays private.",
         inputSchema: { id, published: z.boolean().default(true).describe("false unpublishes") },
         annotations: OUTWARD,
         _meta: CARD,
@@ -467,7 +546,7 @@ export class McpController {
       "delete",
       {
         title: "Delete",
-        description: "Delete a note, canvas, project or notebook. Deleting a notebook moves its items to the top level.",
+        description: "Delete a note, canvas, stack, project or deck. Deleting a project (folder) moves its items to the top level.",
         inputSchema: { id },
         annotations: OVERWRITE,
       },

@@ -6,7 +6,7 @@
  * story-style progress dots. Hover pauses; dots jump; arrow keys work.
  * With reduced motion it never auto-advances.
  */
-import { ArrowUpRight, Check, FileText, FolderKanban, Shapes } from "lucide-react";
+import { ArrowUpRight, Check, FileText, Columns2, Shapes } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { OctopusMark } from "@/components/octopus-mark";
@@ -240,7 +240,7 @@ function ClaudeCard() {
         title="Claude Code"
         step={step}
         showItem={step >= 5}
-        item={{ icon: FolderKanban, title: "Auth flow", meta: "Research · just now" }}
+        item={{ icon: Columns2, title: "Auth flow", meta: "Research · just now" }}
         lines={
           <>
             <p className="text-foreground-strong">
@@ -258,7 +258,7 @@ function ClaudeCard() {
             <Reveal show={step >= 3}>
               <p className="break-words">
                 <span className="text-foreground-strong">⏺ Bash</span>
-                (octonote project create &quot;Auth flow&quot; --note auth.md
+                (octonote stack create &quot;Auth flow&quot; --note auth.md
                 --canvas-mermaid auth.mmd)
               </p>
             </Reveal>
@@ -345,7 +345,7 @@ function ChatCard() {
         <Reveal show={step >= 4} className="space-y-2.5">
           <p className="font-serif text-[14px] leading-relaxed">Done. I saved Caching plan to Research, with a canvas of how a request flows.</p>
           <div className="flex items-center gap-3 rounded-xl border border-black/10 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#30302e]">
-            <FolderKanban className="size-4 opacity-60" />
+            <Columns2 className="size-4 opacity-60" />
             <span className="min-w-0 flex-1 truncate font-medium">Caching plan</span>
             <span className="text-[11px] opacity-60">octonote.ai</span>
             <ArrowUpRight className="size-3.5 opacity-60" />

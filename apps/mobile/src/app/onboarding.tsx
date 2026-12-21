@@ -22,7 +22,7 @@ import Animated, {
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   CanvasIllustration,
-  NotebookIllustration,
+  ProjectIllustration,
   NotesIllustration,
   ShareIllustration,
   type IllustrationProps,
@@ -52,8 +52,8 @@ const SLIDES: {
   },
   {
     title: "Group it.\nShare it all at once.",
-    body: "Collect notes, canvases and projects in a notebook. Share or publish it once and everything inside follows.",
-    Illustration: NotebookIllustration,
+    body: "Collect notes, canvases and stacks in a project. Share or publish it once and everything inside follows.",
+    Illustration: ProjectIllustration,
   },
 ];
 

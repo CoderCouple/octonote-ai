@@ -5,8 +5,8 @@ import { sharingToDto, type SharingDto } from "./sharing.response";
 export interface CanvasDto extends SharingDto {
   id: string;
   workspaceId: string;
+  stackId: string | null;
   projectId: string | null;
-  notebookId: string | null;
   title: string;
   document: unknown;
   thumbnailUrl: string | null;
@@ -16,13 +16,13 @@ export interface CanvasDto extends SharingDto {
   deletedAt: string | null;
 }
 
-/** Also feeds the notes `/canvas` picker, which includes project canvases. */
+/** Also feeds the notes `/canvas` picker, which includes stack canvases. */
 export interface CanvasSummaryDto {
   id: string;
   title: string;
+  stackId: string | null;
+  stackName: string | null;
   projectId: string | null;
-  projectName: string | null;
-  notebookId: string | null;
   thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -36,8 +36,8 @@ export function canvasToDto(canvas: Canvas, myRole?: Role): CanvasDto {
   return {
     id: canvas.id,
     workspaceId: canvas.workspaceId,
+    stackId: canvas.stackId,
     projectId: canvas.projectId,
-    notebookId: canvas.notebookId,
     title: canvas.title,
     document: canvas.document,
     thumbnailUrl: canvas.thumbnailUrl,

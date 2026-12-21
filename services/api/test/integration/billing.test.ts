@@ -1,5 +1,5 @@
 /**
- * Free plan: 10 notes, 5 canvases, 10 projects and 10 notebooks per
+ * Free plan: 10 notes, 5 canvases, 10 stacks and 10 projects per
  * workspace, and one workspace you own. Pro (from Stripe, via the webhook)
  * lifts both. Limits only apply once payments are set up.
  */
@@ -55,10 +55,10 @@ describe("free plan limits", () => {
     expect(await statusOf(h.canvases.create(alice.workspaceId, { title: "One too many" }, alice.id))).toBe(402);
   });
 
-  it("counts each kind separately, and a project's own note and canvas don't count", async () => {
-    for (let i = 0; i < 10; i++) await h.projects.create(alice.workspaceId, { name: `P${i}` }, alice.id);
-    expect(await statusOf(h.projects.create(alice.workspaceId, { name: "P10" }, alice.id))).toBe(402);
-    // Ten projects own ten notes and ten canvases, yet notes and canvases are untouched.
+  it("counts each kind separately, and a stack's own note and canvas don't count", async () => {
+    for (let i = 0; i < 10; i++) await h.stacks.create(alice.workspaceId, { name: `P${i}` }, alice.id);
+    expect(await statusOf(h.stacks.create(alice.workspaceId, { name: "P10" }, alice.id))).toBe(402);
+    // Ten stacks own ten notes and ten canvases, yet notes and canvases are untouched.
     expect(await statusOf(h.pages.create(alice.workspaceId, { title: "Free note" }, alice.id))).toBe(200);
     expect(await statusOf(h.canvases.create(alice.workspaceId, { title: "Free canvas" }, alice.id))).toBe(200);
   });
@@ -69,9 +69,9 @@ describe("free plan limits", () => {
     expect(await statusOf(h.pages.create(alice.workspaceId, { title: "Again" }, alice.id))).toBe(200);
   });
 
-  it("limits notebooks too", async () => {
-    for (let i = 0; i < 10; i++) await h.notebooks.create(alice.workspaceId, { name: `NB${i}` }, alice.id);
-    expect(await statusOf(h.notebooks.create(alice.workspaceId, { name: "NB10" }, alice.id))).toBe(402);
+  it("limits projects too", async () => {
+    for (let i = 0; i < 10; i++) await h.projects.create(alice.workspaceId, { name: `NB${i}` }, alice.id);
+    expect(await statusOf(h.projects.create(alice.workspaceId, { name: "NB10" }, alice.id))).toBe(402);
   });
 
   it("allows one owned workspace on Free; Pro allows more", async () => {
@@ -98,12 +98,12 @@ describe("Pro", () => {
 
   it("summarises plan, usage and limits for the workspace", async () => {
     await notes(3);
-    await h.projects.create(alice.workspaceId, { name: "Launch" }, alice.id);
+    await h.stacks.create(alice.workspaceId, { name: "Launch" }, alice.id);
     const free = await h.billing.summary(alice.workspaceId, alice.id);
     expect(free).toMatchObject({
       plan: "free",
-      usage: { page: 3, canvas: 0, project: 1, notebook: 0 },
-      limits: { page: 10, canvas: 5, project: 10, notebook: 10 },
+      usage: { page: 3, canvas: 0, stack: 1, project: 0 },
+      limits: { page: 10, canvas: 5, stack: 10, project: 10 },
       canManage: true,
     });
     await becomePro();

@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Side panel with real view analytics for one note / canvas / project /
- * notebook: views over a chosen range, change vs the previous period, and
+ * Side panel with real view analytics for one note / canvas / stack /
+ * project: views over a chosen range, change vs the previous period, and
  * the item's publish details. Counts come from anonymous hourly counters on
  * published pages (see services/api AnalyticsService).
  */

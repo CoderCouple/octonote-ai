@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
  *
  * Pass `typeToConfirm` when the action is dangerous enough that the
  * user should pause and re-read what they're about to do (deleting a
- * project, dropping a canvas, etc.). Omit it for lighter
+ * stack, dropping a canvas, etc.). Omit it for lighter
  * "are you sure?" prompts.
  */
 interface ConfirmActionDialogProps {

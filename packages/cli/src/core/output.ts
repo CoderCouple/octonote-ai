@@ -40,6 +40,11 @@ export function info(message: string) {
   if (!quiet && mode === "pretty") process.stderr.write(`${message}\n`);
 }
 
+/** A warning (e.g. a deprecated command): stderr in every mode, unless --quiet. */
+export function warn(message: string) {
+  if (!quiet) process.stderr.write(`${message}\n`);
+}
+
 export function reportError(err: unknown): number {
   const e =
     err instanceof CliError

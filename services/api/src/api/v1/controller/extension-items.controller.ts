@@ -20,7 +20,7 @@ const ListQuery = z.object({
 });
 
 /**
- * Reading the person's notes, canvases and projects from the browser
+ * Reading the person's notes, canvases and stacks from the browser
  * extension, to insert into a chat. Clipper tokens may call these only when
  * the person allowed reading ("clipper_read", see cli-token-scope.ts); web
  * sessions and full CLI tokens may too.

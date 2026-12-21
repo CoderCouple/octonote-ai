@@ -1,5 +1,5 @@
 /**
- * Canvases, projects and notebooks for people in a terminal, in the same style
+ * Canvases, stacks and projects for people in a terminal, in the same style
  * as notes (terminal-markdown.ts). A canvas can't be drawn in text, so it prints
  * as an outline: each figure's structure, then the words and links on the board.
  */
@@ -212,18 +212,18 @@ export function renderCanvas(title: string, document: unknown, color = colorEnab
   return box(title, renderCanvasBody(document, color, width - 4), width, color);
 }
 
-/** Below this a split leaves both panes too thin to read. */
-const MIN_SPLIT = 90;
+/** Below this side by side leaves both panes too thin to read. */
+const MIN_SIDE_BY_SIDE = 90;
 
-/** A project in one box: note and canvas side by side, or stacked in a narrow window. */
-export function renderProject(
+/** A stack in one box: note and canvas side by side, or stacked in a narrow window. */
+export function renderStack(
   name: string,
   markdown: string | null,
   document: unknown,
   color = colorEnabled(),
   width = terminalWidth(180, 140),
 ): string {
-  if (width < MIN_SPLIT) {
+  if (width < MIN_SIDE_BY_SIDE) {
     const inner = width - 4;
     return stacked(
       name,
@@ -243,7 +243,7 @@ export function renderProject(
   );
 }
 
-export interface NotebookEntry {
+export interface ProjectEntry {
   kind: string;
   title: string;
   url: string;
@@ -254,11 +254,12 @@ export interface NotebookEntry {
 const GROUPS: [string, string][] = [
   ["note", "Notes"],
   ["canvas", "Canvases"],
-  ["project", "Projects"],
+  ["stack", "Stacks"],
+  ["deck", "Decks"],
 ];
 
-/** A notebook: what's inside, by kind, newest first, titles linking to each item. */
-export function renderNotebook(title: string, entries: NotebookEntry[], color = colorEnabled(), width = terminalWidth()): string {
+/** A project (folder): what's inside, by kind, newest first, titles linking to each item. */
+export function renderProject(title: string, entries: ProjectEntry[], color = colorEnabled(), width = terminalWidth()): string {
   const cell = (s: string) => stripControl(s).replace(/\|/g, "\\|").replace(/[[\]]/g, "");
   const sections = GROUPS.flatMap(([kind, label]) => {
     const rows = entries
@@ -274,6 +275,6 @@ export function renderNotebook(title: string, entries: NotebookEntry[], color = 
     ];
   });
   return `${heading(title, color, width)}\n\n${
-    sections.length ? renderMarkdown(sections.join("\n"), color, width) : dim("This notebook is empty.", color)
+    sections.length ? renderMarkdown(sections.join("\n"), color, width) : dim("This project is empty.", color)
   }`;
 }

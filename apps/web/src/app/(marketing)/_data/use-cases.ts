@@ -3,7 +3,7 @@
  * feature demo and real published examples (slugs from ./examples).
  */
 
-export type UseCaseDemo = "notes" | "project" | "agents" | "canvas";
+export type UseCaseDemo = "notes" | "stack" | "agents" | "canvas";
 
 export interface UseCase {
   slug: string;
@@ -75,11 +75,11 @@ export const USE_CASES: UseCase[] = [
     h1: "Write the explainer. Draw the diagram. Publish both.",
     intro:
       "System design, algorithms, machine learning: the best explanations mix prose, equations and a drawing. Octonote AI keeps them side by side and publishes them as one page.",
-    demo: "project",
+    demo: "stack",
     steps: [
       {
-        title: "Start a project",
-        body: "A project is one note and one canvas in a split view — writing on the left, drawing on the right.",
+        title: "Start a stack",
+        body: "A stack is one note and one canvas side by side — writing on the left, drawing on the right.",
       },
       {
         title: "Drag figures into the text",
@@ -87,7 +87,7 @@ export const USE_CASES: UseCase[] = [
       },
       {
         title: "Publish and share",
-        body: "One click gives you a public page with your byline, a heading minimap, upvotes and view counts. Readers can switch between note, split and canvas.",
+        body: "One click gives you a public page with your byline, a heading minimap, upvotes and view counts. Readers can read the note, the canvas, or both side by side.",
       },
     ],
     examples: [
@@ -115,19 +115,19 @@ export const USE_CASES: UseCase[] = [
     name: "Publish notes as a website",
     title: "Publish your notes as a website in one click",
     description:
-      "Turn a note, canvas or whole notebook into a clean public page with its own link — byline, heading minimap, upvotes and private view counts included. No site builder needed.",
+      "Turn a note, canvas or whole project into a clean public page with its own link — byline, heading minimap, upvotes and private view counts included. No site builder needed.",
     h1: "Publish your notes as a website. One click.",
     intro:
-      "No site builder, no theme, no hosting. Flip one switch and any note, canvas, project or whole notebook becomes a clean public page with its own link.",
+      "No site builder, no theme, no hosting. Flip one switch and any note, canvas, stack or whole project becomes a clean public page with its own link.",
     demo: "notes",
     steps: [
       {
         title: "Write as usual",
-        body: "Notes with headings, math, code and Mermaid diagrams, canvases for drawings, or both side by side in a project.",
+        body: "Notes with headings, math, code and Mermaid diagrams, canvases for drawings, or both side by side in a stack.",
       },
       {
         title: "Publish",
-        body: "One switch gives the page its own URL with a proper link preview. Publish a notebook and everything inside it — including items you add later — goes with it.",
+        body: "One switch gives the page its own URL with a proper link preview. Publish a project and everything inside it — including items you add later — goes with it.",
       },
       {
         title: "See who read it",
@@ -186,7 +186,7 @@ export const USE_CASES: UseCase[] = [
     faqs: [
       {
         q: "Is it good for interview prep?",
-        a: "Yes. Keep one project per design — note and diagram together — in a notebook, and review them on any device.",
+        a: "Yes. Keep one stack per design — note and diagram together — in a project, and review them on any device.",
       },
       {
         q: "Can I generate the diagram from text?",
@@ -219,7 +219,7 @@ export const USE_CASES: UseCase[] = [
       },
       {
         title: "Just ask",
-        body: '"Write up the auth flow in my Architecture notebook, with a diagram, and publish it." Agents only publish, share or delete when you ask.',
+        body: '"Write up the auth flow in my Architecture project, with a diagram, and publish it." Agents only publish, share or delete when you ask.',
       },
     ],
     examples: [
@@ -230,7 +230,7 @@ export const USE_CASES: UseCase[] = [
     faqs: [
       {
         q: "What can the agent do?",
-        a: "Create and edit notes from markdown, draw canvases from Mermaid flowcharts, create projects and notebooks, search, move, publish and share — with your account's permissions.",
+        a: "Create and edit notes from markdown, draw canvases from Mermaid flowcharts, create stacks and projects, search, move, publish and share — with your account's permissions.",
       },
       {
         q: "Does it work with Codex and other agents?",

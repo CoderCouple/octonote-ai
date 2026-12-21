@@ -1,6 +1,7 @@
 "use client";
 
 import { STUDIO_KIND_LABEL, STUDIO_SOURCE_LABEL, type StudioItem } from "@octonote/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -12,6 +13,8 @@ import {
   Ellipsis,
   Eye,
   FilePlus2,
+  Folder,
+  FolderInput,
   Link2,
   Loader2,
   RotateCw,
@@ -28,9 +31,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { MoveToProjectDialog } from "@/features/library/components/move-to-project-dialog";
+import { listProjectsClientApi } from "@/features/projects/api/projects-client-api";
+import { projectKeys } from "@/features/projects/constants";
 import { RESOURCE_PATH } from "@/features/sharing";
 import { cn } from "@/lib/utils";
-import { AI_SETTINGS_PATH, errorText, needsAiKey, studioApi, type SourceCandidate } from "./api";
+import { AI_SETTINGS_PATH, errorText, needsAiKey, studioApi, studioKeys, type SourceCandidate } from "./api";
 import { KIND_ICON, KindBadge, SOURCE_ICON, StatusBadge, since } from "./kinds";
 import { StudioPreview } from "./studio-preview";
 
@@ -43,6 +49,14 @@ export function StudioItemView({ id }: { id: string }) {
   const [sharing, setSharing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const queryClient = useQueryClient();
+  const workspaceId = item?.workspaceId;
+  const projects = useQuery({
+    queryKey: projectKeys.list(workspaceId ?? ""),
+    queryFn: () => listProjectsClientApi(workspaceId!),
+    enabled: !!workspaceId && !!item?.mine,
+  });
 
   const load = useCallback(async () => {
     try {
@@ -66,10 +80,10 @@ export function StudioItemView({ id }: { id: string }) {
   if (missing)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <h1 className="text-foreground-strong text-xl font-semibold">This item isn&apos;t here</h1>
+        <h1 className="text-foreground-strong text-xl font-semibold">This interactive component isn&apos;t here</h1>
         <p className="text-muted-foreground mt-2 text-sm">It may have been deleted.</p>
         <Button asChild variant="outline" className="mt-6">
-          <Link href="/workspace/studio">Back to Studio</Link>
+          <Link href="/workspace/interactivity">Back to Interactivity</Link>
         </Button>
       </div>
     );
@@ -92,14 +106,15 @@ export function StudioItemView({ id }: { id: string }) {
   };
 
   const ready = item.status === "succeeded" && !!item.spec;
+  const projectName = item.projectId ? projects.data?.find((n) => n.id === item.projectId)?.name : undefined;
   const SourceIcon = SOURCE_ICON[item.sourceType];
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 md:px-8 md:py-8">
       <nav aria-label="Breadcrumb" className="text-muted-foreground flex items-center gap-1.5 text-sm">
-        <Link href="/workspace/studio" className="hover:text-foreground inline-flex items-center gap-1.5">
+        <Link href="/workspace/interactivity" className="hover:text-foreground inline-flex items-center gap-1.5">
           <ArrowLeft className="size-4" />
-          Studio
+          Interactivity
         </Link>
         <ChevronRight className="size-3.5" />
         <span className="text-foreground truncate">{item.title}</span>
@@ -119,6 +134,15 @@ export function StudioItemView({ id }: { id: string }) {
                 <Link2 className="size-3.5" />
                 Shared by link
               </span>
+            ) : null}
+            {item.projectId && projectName !== undefined ? (
+              <Link
+                href={`/project/${item.projectId}`}
+                className="text-muted-foreground hover:text-foreground inline-flex h-6 max-w-60 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium"
+              >
+                <Folder className="size-3.5 shrink-0" />
+                <span className="truncate">in {projectName || "Untitled project"}</span>
+              </Link>
             ) : null}
           </div>
           <EditableTitle item={item} onSaved={setItem} />
@@ -156,6 +180,12 @@ export function StudioItemView({ id }: { id: string }) {
                 <RotateCw className="size-4" />
                 Make it again
               </DropdownMenuItem>
+              {item.mine ? (
+                <DropdownMenuItem onSelect={() => setMoving(true)}>
+                  <FolderInput className="size-4" />
+                  Move to project
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
                 <Trash2 className="size-4" />
@@ -201,15 +231,29 @@ export function StudioItemView({ id }: { id: string }) {
 
       <ShareDialog item={item} open={sharing} onOpenChange={setSharing} onChange={setItem} />
       <AddToNoteDialog item={item} open={adding} onOpenChange={setAdding} />
+      {item.mine ? (
+        <MoveToProjectDialog
+          open={moving}
+          onOpenChange={setMoving}
+          workspaceId={item.workspaceId}
+          currentProjectId={item.projectId}
+          onMove={async (projectId) => {
+            setItem(await studioApi.move(item.id, projectId));
+            void queryClient.invalidateQueries({ queryKey: studioKeys.list(item.workspaceId) });
+            toast.success(projectId ? "Moved to project." : "Moved out of the project.");
+          }}
+        />
+      ) : null}
       <ConfirmActionDialog
         open={deleting}
         onOpenChange={setDeleting}
-        title="Delete this item?"
+        title="Delete this interactive component?"
         description={`“${item.title}” will be deleted. Notes you've already added it to keep their copy.`}
         onConfirm={async () => {
           await studioApi.remove(item.id);
+          void queryClient.invalidateQueries({ queryKey: studioKeys.list(item.workspaceId) });
           toast.success("Deleted");
-          router.push("/workspace/studio");
+          router.push("/workspace/interactivity");
         }}
       />
     </div>

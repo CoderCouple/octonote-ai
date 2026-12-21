@@ -13,7 +13,7 @@ const load = (id: string) => serverFetch<StudioItem>(`/studio/${encodeURICompone
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const item = await load(id).catch(() => null);
-  if (!item) return { title: "Studio", robots: { index: false } };
+  if (!item) return { title: "Interactive component", robots: { index: false } };
   return { title: item.title, robots: { index: false }, openGraph: { title: item.title } };
 }
 

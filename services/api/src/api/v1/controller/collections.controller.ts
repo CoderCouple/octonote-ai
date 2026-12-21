@@ -50,7 +50,7 @@ const SaveSchema = z.object({
   body: z.string().min(1).max(200_000),
   sources: z.string().max(50_000),
   mode: z.enum(MODES),
-  notebook: z.string().max(120).optional(),
+  project: z.string().max(120).optional(),
 });
 
 /** Research collections: named containers of clips, and documents written strictly from them. */

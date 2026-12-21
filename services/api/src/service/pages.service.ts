@@ -1,6 +1,6 @@
 /**
- * Notes. Standalone notes live in the workspace (optionally in a notebook);
- * a project's note is created with the project and can't be deleted or
+ * Notes. Standalone notes live in the workspace (optionally in a project);
+ * a stack's note is created with the stack and can't be deleted or
  * moved on its own.
  */
 import { Injectable } from "@nestjs/common";
@@ -10,7 +10,7 @@ import { BadRequest, NotFound } from "../common/error/error-factory";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { PagesRepository, type PageSummaryRow } from "../db/repository/pages.repository";
 import { toPage, type Page } from "../model/page.model";
-import { NotebookPlacement } from "./lib/notebook-placement";
+import { ProjectPlacement } from "./lib/project-placement";
 import { documentWithFigureLinks, withFigureLinks } from "./lib/figure-urls";
 import { ComposeAiService } from "./compose-ai.service";
 import { FiguresService } from "./figures.service";
@@ -24,7 +24,7 @@ export class PagesService {
   constructor(
     private readonly pagesRepo: PagesRepository,
     private readonly permissions: PermissionsService,
-    private readonly placement: NotebookPlacement,
+    private readonly placement: ProjectPlacement,
     private readonly workspacesService: WorkspacesService,
     private readonly changeEvents: ChangeEventsService,
     private readonly planLimits: PlanLimitsService,
@@ -59,12 +59,12 @@ export class PagesService {
   async create(workspaceId: string, input: PageCreate, actorUserId: string): Promise<Page> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "page");
-    if (input.notebookId) {
-      await this.placement.assertCanPlaceIn(input.notebookId, workspaceId, actorUserId);
+    if (input.projectId) {
+      await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
     }
     const row = await this.pagesRepo.insert({
       workspaceId,
-      notebookId: input.notebookId ?? null,
+      projectId: input.projectId ?? null,
       createdByUserId: actorUserId,
       title: input.title,
       document: {},
@@ -117,9 +117,9 @@ export class PagesService {
     return toPage(updated);
   }
 
-  async moveToNotebook(
+  async moveToProject(
     pageId: string,
-    notebookId: string | null,
+    projectId: string | null,
     actorUserId: string,
   ): Promise<Page> {
     const access = await this.permissions.require(
@@ -129,11 +129,11 @@ export class PagesService {
     );
     const existing = await this.pagesRepo.findById(pageId);
     if (!existing) throw NotFound("Page not found.");
-    if (existing.projectId) throw BadRequest("A project's note moves with its project.");
-    if (notebookId) {
-      await this.placement.assertCanPlaceIn(notebookId, access.workspaceId, actorUserId);
+    if (existing.stackId) throw BadRequest("A stack's note moves with its stack.");
+    if (projectId) {
+      await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
     }
-    const updated = await this.pagesRepo.updateById(pageId, { notebookId, updatedAt: new Date() });
+    const updated = await this.pagesRepo.updateById(pageId, { projectId, updatedAt: new Date() });
     if (!updated) throw NotFound("Page not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
@@ -141,8 +141,8 @@ export class PagesService {
       entityType: "page",
       entityId: pageId,
       action: "page.move",
-      before: { notebookId: existing.notebookId },
-      after: { notebookId },
+      before: { projectId: existing.projectId },
+      after: { projectId },
     });
     return toPage(updated);
   }
@@ -155,7 +155,7 @@ export class PagesService {
     );
     const existing = await this.pagesRepo.findById(pageId);
     if (!existing) throw NotFound("Page not found.");
-    if (existing.projectId) throw BadRequest("Delete the project to remove its note.");
+    if (existing.stackId) throw BadRequest("Delete the stack to remove its note.");
     const updated = await this.pagesRepo.softDeleteById(pageId);
     if (!updated) throw NotFound("Page not found.");
     await this.changeEvents.record({

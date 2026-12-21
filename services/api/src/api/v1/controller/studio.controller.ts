@@ -1,4 +1,4 @@
-import { CreateStudioItemSchema, STUDIO_LIMITS, type CreateStudioItemInput } from "@octonote/shared";
+import { CreateStudioItemSchema, MoveStudioItemSchema, STUDIO_LIMITS, type CreateStudioItemInput, type MoveStudioItemInput } from "@octonote/shared";
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import type { OptionalAuthRequest } from "../../../auth/optional-supabase-auth.guard";
@@ -41,6 +41,13 @@ export class StudioController {
   @UseGuards(SupabaseAuthGuard)
   rename(@Param("id", IdParam) id: string, @Body(new ZodValidationPipe(RenameSchema)) body: z.infer<typeof RenameSchema>, @Req() req: AuthenticatedRequest) {
     return this.studio.rename(req.user.id, id, body.title);
+  }
+
+  /** Into a project (folder) with { projectId }, or out of one with { projectId: null }. */
+  @Post(":id/move")
+  @UseGuards(SupabaseAuthGuard)
+  move(@Param("id", IdParam) id: string, @Body(new ZodValidationPipe(MoveStudioItemSchema)) body: MoveStudioItemInput, @Req() req: AuthenticatedRequest) {
+    return this.studio.moveToProject(req.user.id, id, body.projectId);
   }
 
   @Delete(":id")

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Title search on Home: finds notes, canvases, projects and notebooks by
+ * Title search on Home: finds notes, canvases, stacks and projects by
  * name, client-side over the lists the page already loaded. Press "/" to
  * focus, ↑/↓ to move, Enter to open.
  */
 import {
-  BookOpen,
+  Folder,
   FileText,
-  FolderKanban,
+  Columns2,
   LayoutGrid,
   Presentation,
   Search,
@@ -29,16 +29,16 @@ export interface SearchEntry {
 const ICON: Record<ResourceKind, typeof FileText> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
   deck: Presentation,
 };
 const KIND: Record<ResourceKind, string> = {
   page: "Note",
   canvas: "Canvas",
+  stack: "Stack",
   project: "Project",
-  notebook: "Notebook",
-  deck: "Presentation",
+  deck: "Deck",
 };
 const MAX_RESULTS = 8;
 
@@ -101,7 +101,7 @@ export function HomeSearch({ entries }: { entries: SearchEntry[] }) {
             setQuery("");
           }
         }}
-        placeholder="Search notes, canvases, projects and notebooks"
+        placeholder="Search notes, canvases, projects and stacks"
         aria-label="Search by title"
         className="h-11 pl-9 text-sm"
       />

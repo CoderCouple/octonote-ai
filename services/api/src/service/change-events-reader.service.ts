@@ -11,7 +11,7 @@ import { ChangeEventsRepository } from "../db/repository/change-events.repositor
 import { toChangeEvent, type ChangeEvent } from "../model/change-event.model";
 import { WorkspacesService } from "./workspaces.service";
 
-type RecentKind = "page" | "canvas" | "project" | "notebook";
+type RecentKind = "page" | "canvas" | "stack" | "project";
 export interface RecentItem {
   kind: RecentKind;
   id: string;
@@ -42,8 +42,8 @@ export class ChangeEventsReaderService {
 
   /**
    * What the user has been working on, most recent first: their own edits
-   * only (from the audit log). Editing a project's note or canvas counts for
-   * the project; editing anything inside a notebook counts for the notebook.
+   * only (from the audit log). Editing a stack's note or canvas counts for
+   * the stack; editing anything inside a project counts for the project.
    */
   async recentForUser(workspaceId: string, actorUserId: string): Promise<RecentItem[]> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [
@@ -60,8 +60,8 @@ export class ChangeEventsReaderService {
     };
     for (const r of rows) {
       bump(r.entityType as RecentKind, r.entityId, r.at);
+      if (r.stackId) bump("stack", r.stackId, r.at);
       if (r.projectId) bump("project", r.projectId, r.at);
-      if (r.notebookId) bump("notebook", r.notebookId, r.at);
     }
     return [...latest.values()]
       .sort((a, b) => b.lastEditedAt.getTime() - a.lastEditedAt.getTime())

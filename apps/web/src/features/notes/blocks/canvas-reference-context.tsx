@@ -25,7 +25,7 @@ export interface CanvasReferenceResolver {
    */
   resolveFigure?: (figureId: string) => Promise<FigureTarget | null>;
   /**
-   * Published project: the figure's canvas is on the same page, so the
+   * Published stack: the figure's canvas is on the same page, so the
    * block offers "See on canvas", which switches to it and zooms there.
    */
   openFigure?: (figureId: string) => void;

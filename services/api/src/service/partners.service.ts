@@ -184,8 +184,8 @@ export class PartnersService {
       select u.id, u.name, u.email, r.via, u.created_at as joined_at,
         (select count(*)::int from pages where created_by_user_id = u.id)
           + (select count(*)::int from canvases where created_by_user_id = u.id)
-          + (select count(*)::int from projects where created_by_user_id = u.id)
-          + (select count(*)::int from notebooks where created_by_user_id = u.id) as made_items,
+          + (select count(*)::int from stacks where created_by_user_id = u.id)
+          + (select count(*)::int from projects where created_by_user_id = u.id) as made_items,
         (select max(day)::text from activity_days where user_id = u.id) as last_active,
         (select m.workspace_id from workspace_members m where m.user_id = u.id and m.role = 'OWNER'
           order by m.created_at limit 1) as workspace_id,
@@ -415,8 +415,8 @@ export class PartnersService {
         (select count(*)::int from partner_referrals r where r.partner_id = p.id and (
           exists (select 1 from pages where created_by_user_id = r.user_id)
           or exists (select 1 from canvases where created_by_user_id = r.user_id)
-          or exists (select 1 from projects where created_by_user_id = r.user_id)
-          or exists (select 1 from notebooks where created_by_user_id = r.user_id))) as activated,
+          or exists (select 1 from stacks where created_by_user_id = r.user_id)
+          or exists (select 1 from projects where created_by_user_id = r.user_id))) as activated,
         (select count(distinct b.workspace_id)::int from partner_referrals r
           join workspace_members m on m.user_id = r.user_id and m.role = 'OWNER'
           join workspace_billing b on b.workspace_id = m.workspace_id

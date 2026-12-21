@@ -1,5 +1,5 @@
 /**
- * Reading notes, canvases and projects from the browser extension: asked for
+ * Reading notes, canvases and stacks from the browser extension: asked for
  * at connect (`read: true` → a "clipper_read" token), then listing, fetching
  * an item as Markdown (canvases as Mermaid) and its canvas picture.
  */
@@ -52,15 +52,15 @@ beforeEach(async () => {
     members,
     h.pages,
     h.canvases,
+    h.stacks,
     h.projects,
-    h.notebooks,
     h.noteMarkdown,
     h.canvasDiagrams,
     h.settings,
     h.shares,
     h.figures,
   );
-  items = new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects);
+  items = new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks);
   fetched = [];
   items.fetcher = async (url) => {
     fetched.push(url);
@@ -175,25 +175,25 @@ describe("who may call the item routes", () => {
 });
 
 describe("listing items", () => {
-  it("shows the caller's notes, canvases and projects, newest first, with notebook names", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Research" }, alice.id);
-    await tools.createNote(alice.id, { title: "Osmosis", markdown: "Water moves across membranes.", notebook: nb.id });
+  it("shows the caller's notes, canvases and stacks, newest first, with project names", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Research" }, alice.id);
+    await tools.createNote(alice.id, { title: "Osmosis", markdown: "Water moves across membranes.", project: nb.id });
     await tools.createCanvas(alice.id, { title: "Pipeline", mermaid: TWO_BOXES });
-    await tools.createProject(alice.id, { title: "Thesis plan", noteMarkdown: "# Plan" });
+    await tools.createStack(alice.id, { title: "Thesis plan", noteMarkdown: "# Plan" });
     await tools.createNote(bob.id, { title: "Bob's secret" });
 
     const list = await itemsController.list({ workspaceId: alice.workspaceId, limit: 20 }, webReq(alice.id));
     expect(list.map((i) => [i.kind, i.title]).sort()).toEqual([
       ["canvas", "Pipeline"],
       ["note", "Osmosis"],
-      ["project", "Thesis plan"],
+      ["stack", "Thesis plan"],
     ]);
     const sorted = [...list].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     expect(list).toEqual(sorted);
-    expect(list.find((i) => i.title === "Osmosis")).toMatchObject({ notebook: "Research" });
-    expect(list.find((i) => i.title === "Pipeline")).toMatchObject({ notebook: null });
+    expect(list.find((i) => i.title === "Osmosis")).toMatchObject({ project: "Research" });
+    expect(list.find((i) => i.title === "Pipeline")).toMatchObject({ project: null });
     for (const i of list) {
-      expect(Object.keys(i).sort()).toEqual(["id", "kind", "notebook", "title", "updatedAt"]);
+      expect(Object.keys(i).sort()).toEqual(["id", "kind", "project", "title", "updatedAt"]);
       expect(typeof i.updatedAt).toBe("string");
     }
 
@@ -247,16 +247,16 @@ describe("fetching an item", () => {
     expect((await items.get(alice.id, canvas.id)).hasImage).toBe(true);
   });
 
-  it("returns a project's note followed by its canvas", async () => {
-    const project = await tools.createProject(alice.id, { title: "Thesis", noteMarkdown: "Intro paragraph.", canvasMermaid: TWO_BOXES });
-    const item = await items.get(alice.id, project.id);
-    expect(item.kind).toBe("project");
-    expect(item.url).toMatch(new RegExp(`/p/${project.id}$`));
+  it("returns a stack's note followed by its canvas", async () => {
+    const stack = await tools.createStack(alice.id, { title: "Thesis", noteMarkdown: "Intro paragraph.", canvasMermaid: TWO_BOXES });
+    const item = await items.get(alice.id, stack.id);
+    expect(item.kind).toBe("stack");
+    expect(item.url).toMatch(new RegExp(`/stack/${stack.id}$`));
     expect(item.markdown).toMatch(/^Intro paragraph\.\n\n## Canvas\n\n```mermaid\nflowchart TD\n/);
     expect(item.markdown).toContain('"cleaned"');
     expect(item.hasImage).toBe(false);
-    await setThumbnail(project.canvasId!, `${BUCKET_URL}/${project.canvasId}/thumb-1.png`);
-    expect((await items.get(alice.id, project.id)).hasImage).toBe(true);
+    await setThumbnail(stack.canvasId!, `${BUCKET_URL}/${stack.canvasId}/thumb-1.png`);
+    expect((await items.get(alice.id, stack.id)).hasImage).toBe(true);
   });
 
   it("cuts very long notes at 500,000 characters with a note", async () => {
@@ -267,12 +267,12 @@ describe("fetching an item", () => {
     expect(item.markdown.endsWith(TRUNCATED_NOTE)).toBe(true);
   });
 
-  it("is a 404 for someone else's items, notebooks and nonsense ids", async () => {
+  it("is a 404 for someone else's items, projects and nonsense ids", async () => {
     const note = await tools.createNote(bob.id, { title: "Bob's secret" });
     const canvas = await tools.createCanvas(bob.id, { title: "Bob's map", mermaid: TWO_BOXES });
-    const project = await tools.createProject(bob.id, { title: "Bob's project" });
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Mine" }, alice.id);
-    for (const id of [note.id, canvas.id, project.id, nb.id, "nonsense", "pag_missing"]) {
+    const stack = await tools.createStack(bob.id, { title: "Bob's stack" });
+    const nb = await h.projects.create(alice.workspaceId, { name: "Mine" }, alice.id);
+    for (const id of [note.id, canvas.id, stack.id, nb.id, "nonsense", "pag_missing"]) {
       expect([id, await statusOf(items.get(alice.id, id))]).toEqual([id, 404]);
     }
     expect(await statusOf(items.image(alice.id, canvas.id))).toBe(404);
@@ -307,11 +307,11 @@ describe("the canvas picture", () => {
     expect((sent.body as Buffer).equals(PNG)).toBe(true);
   });
 
-  it("uses a project's canvas picture", async () => {
-    const project = await tools.createProject(alice.id, { title: "Thesis" });
-    expect(await statusOf(items.image(alice.id, project.id))).toBe(404);
-    await setThumbnail(project.canvasId!, `${BUCKET_URL}/${project.canvasId}/thumb-1.png`);
-    expect((await items.image(alice.id, project.id)).equals(PNG)).toBe(true);
+  it("uses a stack's canvas picture", async () => {
+    const stack = await tools.createStack(alice.id, { title: "Thesis" });
+    expect(await statusOf(items.image(alice.id, stack.id))).toBe(404);
+    await setThumbnail(stack.canvasId!, `${BUCKET_URL}/${stack.canvasId}/thumb-1.png`);
+    expect((await items.image(alice.id, stack.id)).equals(PNG)).toBe(true);
   });
 
   it("refuses to fetch a thumbnail URL outside the storage bucket", async () => {

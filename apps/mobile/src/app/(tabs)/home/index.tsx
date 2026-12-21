@@ -1,7 +1,7 @@
 /**
  * Home: pick up where you left off. Title search (in the header), what's been
  * shared with you (new shares marked "New"), then your most recently edited
- * notes, canvases, projects and notebooks as horizontal rows of cards.
+ * notes, canvases, stacks and projects as horizontal rows of cards.
  * Mirrors the web app's Home; "recent" means edits you made yourself.
  */
 import { useQueryClient } from "@tanstack/react-query";
@@ -51,8 +51,8 @@ const ICON = KIND_ICON;
 const SECTIONS: { kind: ResourceKind; tab: Href }[] = [
   { kind: "page", tab: "/notes" },
   { kind: "canvas", tab: "/canvases" },
+  { kind: "stack", tab: "/stacks" },
   { kind: "project", tab: "/projects" },
-  { kind: "notebook", tab: "/notebooks" },
 ];
 const kindName = (kind: ResourceKind) =>
   LABEL[kind].one[0]!.toUpperCase() + LABEL[kind].one.slice(1);
@@ -74,8 +74,8 @@ export default function HomeTab() {
   const lists = {
     page: useResourceList("page"),
     canvas: useResourceList("canvas"),
+    stack: useResourceList("stack"),
     project: useResourceList("project"),
-    notebook: useResourceList("notebook"),
   };
   const billing = useBilling();
   const refetchAll = () =>

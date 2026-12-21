@@ -61,23 +61,23 @@ import { PartnersService } from "../service/partners.service";
 import { PromotionsService } from "../service/promotions.service";
 import { CanvasDiagramService } from "../service/canvas-diagram.service";
 import { ChangeEventsController } from "../api/v1/controller/change-events.controller";
-import { NotebooksController } from "../api/v1/controller/notebooks.controller";
-import { PagesController } from "../api/v1/controller/pages.controller";
 import { ProjectsController } from "../api/v1/controller/projects.controller";
+import { PagesController } from "../api/v1/controller/pages.controller";
+import { StacksController } from "../api/v1/controller/stacks.controller";
 import { PublicController } from "../api/v1/controller/public.controller";
 import { SharingController } from "../api/v1/controller/sharing.controller";
 import { WorkspacesController } from "../api/v1/controller/workspaces.controller";
 import { CanvasesService } from "../service/canvases.service";
 import { DecksService } from "../service/decks.service";
 import { ChangeEventsReaderService } from "../service/change-events-reader.service";
-import { NotebooksService } from "../service/notebooks.service";
-import { PagesService } from "../service/pages.service";
 import { ProjectsService } from "../service/projects.service";
+import { PagesService } from "../service/pages.service";
+import { StacksService } from "../service/stacks.service";
 import { PublicService } from "../service/public.service";
 import { SharesService } from "../service/shares.service";
 import { SharingSettingsService } from "../service/sharing-settings.service";
 
-/** Notes, canvases, projects, notebooks, sharing/publishing, workspaces, audit. */
+/** Notes, canvases, stacks, projects, sharing/publishing, workspaces, audit. */
 @Module({
   controllers: [
     WorkspacesController,
@@ -92,8 +92,8 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     AiVideosController,
     VideosController,
     AdminFeedbackController,
-    NotebooksController,
     ProjectsController,
+    StacksController,
     PagesController,
     CanvasesController,
     DecksController,
@@ -120,8 +120,8 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
   ],
   providers: [
     FeedbackService,
-    NotebooksService,
     ProjectsService,
+    StacksService,
     PagesService,
     AiKeysService,
     ComposeAiService,

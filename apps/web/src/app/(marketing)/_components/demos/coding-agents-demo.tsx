@@ -11,7 +11,7 @@ import { Typed } from "./typed";
 /**
  * Octonote as memory for coding agents, one agent per chapter, each in its
  * own terminal tab beside the Octonote app:
- * Claude Code saves a project (0–4) · Codex recalls a decision (5–8) ·
+ * Claude Code saves a stack (0–4) · Codex recalls a decision (5–8) ·
  * Gemini CLI draws a canvas (9–12). Plays while on screen; the chapter
  * buttons underneath jump to an agent.
  */
@@ -20,12 +20,12 @@ const DURATIONS = [2600, 1300, 1700, 1500, 2600, 1800, 1200, 1200, 3200, 2400, 1
 type Agent = "claude" | "codex" | "gemini";
 
 const CHAPTERS: { agent: Agent; label: string; at: number; caption: string }[] = [
-  { agent: "claude", label: "Claude Code", at: 0, caption: "Ask Claude Code to write it up. It's saved to your notebook." },
+  { agent: "claude", label: "Claude Code", at: 0, caption: "Ask Claude Code to write it up. It's saved to your project." },
   { agent: "codex", label: "Codex", at: 5, caption: "A week later, Codex finds what you decided." },
   { agent: "gemini", label: "Gemini CLI", at: 9, caption: "Gemini CLI draws it as a real, editable canvas." },
 ];
 
-const CLAUDE_ASK = "Save what we figured out about the cache bug to my Research notebook, with a diagram";
+const CLAUDE_ASK = "Save what we figured out about the cache bug to my Research project, with a diagram";
 const CODEX_ASK = "What did we decide about rate limits?";
 const GEMINI_ASK = "Draw our deploy pipeline as an Octonote canvas in Research";
 
@@ -144,7 +144,7 @@ function ClaudeCode({ step }: { step: number }) {
         <Tool
           dot={step >= 3 ? "text-emerald-500" : CLAUDE_ORANGE}
           name="Bash"
-          arg='octonote project create "Cache bug: stale reads" --note bug.md --canvas-mermaid bug.mmd --notebook Research'
+          arg='octonote stack create "Cache bug: stale reads" --note bug.md --canvas-mermaid bug.mmd --project Research'
           result={step >= 3 ? "✓ Created prj_8f2k… → octonote.ai/p/cache-bug-stale-reads" : undefined}
         />
       ) : null}
@@ -243,7 +243,7 @@ function GeminiCli({ step }: { step: number }) {
           <p className="break-all">
             <span className={step >= 2 ? "text-emerald-500" : "text-terminal-muted"}>{step >= 2 ? "✓" : "⊷"}</span>{" "}
             <span className="text-terminal-command font-semibold">Shell</span> octonote canvas create &quot;Deploy pipeline&quot; --from-mermaid
-            deploy.mmd --notebook Research
+            deploy.mmd --project Research
           </p>
           {step >= 2 ? <p className="text-terminal-muted mt-1">Created cnv_d3p1… → octonote.ai/c/deploy-pipeline</p> : null}
         </div>
@@ -283,12 +283,12 @@ function OctonoteApp({ agent, step }: { agent: Agent; step: number }) {
           <OctopusMark className="text-foreground-strong size-5" paper="var(--sidebar)" />
           <span className="text-foreground-strong text-[14px] font-bold tracking-tight">Octonote AI</span>
         </div>
-        {["Home", "Notes", "Canvases", "Projects"].map((n) => (
+        {["Home", "Notes", "Canvases", "Stacks"].map((n) => (
           <span key={n} className="text-muted-foreground rounded-md px-2 py-1.5">
             {n}
           </span>
         ))}
-        <p className="text-muted-foreground mt-3 px-2 text-[10px] font-medium tracking-wide uppercase">Notebooks</p>
+        <p className="text-muted-foreground mt-3 px-2 text-[10px] font-medium tracking-wide uppercase">Projects</p>
         <span className="bg-accent text-foreground rounded-md px-2 py-1.5 font-medium">Research</span>
         <span className="text-muted-foreground px-2 py-1.5">Team wiki</span>
       </div>
@@ -316,22 +316,22 @@ function OctonoteApp({ agent, step }: { agent: Agent; step: number }) {
         </div>
 
         <div key={`${agent}-${saved || found}`} className="animate-in fade-in min-h-0 flex-1 overflow-hidden duration-500">
-          {agent === "claude" && saved ? <ProjectView /> : null}
+          {agent === "claude" && saved ? <StackView /> : null}
           {agent === "codex" && found ? <NoteView /> : null}
           {agent === "gemini" && saved ? <CanvasView /> : null}
-          {!saved && !found ? <NotebookList agent={agent} /> : null}
+          {!saved && !found ? <ProjectList agent={agent} /> : null}
         </div>
       </div>
     </div>
   );
 }
 
-function NotebookList({ agent }: { agent: Agent }) {
+function ProjectList({ agent }: { agent: Agent }) {
   const items =
     agent === "codex"
-      ? [{ icon: FolderKanban, title: "Cache bug: stale reads", meta: "Project · 1w" }, ...RESEARCH]
+      ? [{ icon: FolderKanban, title: "Cache bug: stale reads", meta: "Stack · 1w" }, ...RESEARCH]
       : agent === "gemini"
-        ? [{ icon: FolderKanban, title: "Cache bug: stale reads", meta: "Project · 1w" }, ...RESEARCH]
+        ? [{ icon: FolderKanban, title: "Cache bug: stale reads", meta: "Stack · 1w" }, ...RESEARCH]
         : RESEARCH;
   return (
     <div className="p-4">
@@ -356,7 +356,7 @@ function NotebookList({ agent }: { agent: Agent }) {
   );
 }
 
-function ProjectView() {
+function StackView() {
   return (
     <div className="grid h-full grid-cols-2">
       <div className="space-y-3 overflow-hidden border-r p-4">

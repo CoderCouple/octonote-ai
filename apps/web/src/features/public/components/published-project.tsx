@@ -1,372 +1,423 @@
 "use client";
 
 /**
- * A published project: its note and its canvas under one header (title,
- * byline, votes, share). Desktop switches Note / Split / Canvas, opening on
- * the author's saved view; phones get a Note | Canvas toggle. Each pane
- * reads like its own published page — the note with its heading minimap at
- * the pane's edge and the phone reader bar, the canvas with its figures
- * minimap, zoom controls and Figures sheet. A figure embedded in the note
- * offers "See on canvas", which switches over and zooms to it.
- *
- * Both panes stay mounted: a hidden pane is laid over the visible one,
- * invisible, so the canvas keeps its size and the reader keeps their place.
+ * A published project: the front page of a small publication. A header
+ * (name, item count, author, votes, share), kind filters, and the items as
+ * a grid of cards or a list of rows — the reader's choice, remembered in
+ * their browser (grid on desktop, list on phones until they pick). Cards
+ * show a canvas thumbnail (a stack's canvas) or a note's opening lines.
  */
-import { Link2 } from "lucide-react";
-import { MadeWithCta } from "./made-with-cta";
+import {
+  BookOpen,
+  Check,
+  FileText,
+  FolderKanban,
+  LayoutGrid,
+  Link2,
+  List,
+  Presentation,
+} from "lucide-react";
 import Link from "next/link";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { toast } from "sonner";
-import {
-  collectSections,
-  computeReadingMinutes,
-} from "@/features/notes/lib/derive-published-meta";
-import { RightTocRail } from "@/features/notes/published/right-toc-rail";
-import { useNoteTypography } from "@/features/notes/typography/use-note-typography";
+import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import type { PublicByline, PublicProject } from "../types";
-import type { CanvasViewApi } from "./canvas-readonly";
-import { NotebookLine, NotebookRail, type NotebookContext } from "./notebook-nav";
-import { NotesReadOnly } from "./notes-readonly";
-import { HeaderSlot } from "./header-slot";
-import { CanvasStage } from "./published-canvas";
+import type {
+  PublicByline,
+  PublicKind,
+  PublicProject,
+  PublicProjectItem,
+} from "../types";
+import { MadeWithCta } from "./made-with-cta";
 import { ReaderBar } from "./reader-bar";
 import { VoteButtons, VotesProvider } from "./votes";
 
-type DeskMode = "notes" | "split" | "canvas";
-type PhoneTab = "notes" | "canvas";
+type View = "grid" | "list";
+type KindFilter = "all" | "page" | "canvas" | "stack" | "deck";
 
-const WIDE = "(min-width: 1024px)";
-function subscribeWide(onChange: () => void) {
-  const mq = window.matchMedia(WIDE);
-  mq.addEventListener("change", onChange);
-  return () => mq.removeEventListener("change", onChange);
+const KIND_NAME: Record<PublicKind, string> = {
+  page: "Note",
+  canvas: "Canvas",
+  stack: "Stack",
+  project: "Project",
+  deck: "Deck",
+};
+const KIND_ICON: Record<PublicKind, typeof FileText> = {
+  page: FileText,
+  canvas: LayoutGrid,
+  stack: FolderKanban,
+  project: BookOpen,
+  deck: Presentation,
+};
+const FILTERS: [KindFilter, string][] = [
+  ["all", "All"],
+  ["page", "Notes"],
+  ["canvas", "Canvases"],
+  ["stack", "Stacks"],
+  ["deck", "Decks"],
+];
+// Stored key kept from before the rename, so readers keep their choice.
+const VIEW_KEY = "octonote:pub-notebook-view";
+
+function useReaderView(): [View, (v: View) => void] {
+  const [view, setView] = useState<View>("grid");
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(VIEW_KEY);
+    } catch {
+      // Storage blocked: fall back to the screen-size default.
+    }
+    if (saved === "grid" || saved === "list") setView(saved);
+    else if (window.matchMedia("(max-width: 767px)").matches) setView("list");
+  }, []);
+  return [
+    view,
+    (v) => {
+      setView(v);
+      try {
+        localStorage.setItem(VIEW_KEY, v);
+      } catch {
+        // Not remembered; fine for this visit.
+      }
+    },
+  ];
 }
-const useIsWide = () =>
-  useSyncExternalStore(
-    subscribeWide,
-    () => window.matchMedia(WIDE).matches,
-    () => false,
-  );
 
 export function PublishedProject({
   project,
   slug,
   byline,
-  notebook,
-  back,
 }: {
   project: PublicProject;
   slug: string;
   byline: PublicByline;
-  notebook: NotebookContext | null;
-  back: React.ReactNode;
 }) {
-  const { note, canvas } = project;
-  const both = Boolean(note && canvas);
-  const title = project.name || "Untitled project";
-  const isWide = useIsWide();
+  const [view, setView] = useReaderView();
+  const [filter, setFilter] = useState<KindFilter>("all");
+  const items = useMemo(
+    () =>
+      [...project.items].sort((a, b) =>
+        a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
+      ),
+    [project.items],
+  );
+  const counts = useMemo(() => {
+    const c: Record<KindFilter, number> = {
+      all: items.length,
+      page: 0,
+      canvas: 0,
+      stack: 0,
+      deck: 0,
+    };
+    for (const i of items) if (i.kind in c) c[i.kind as KindFilter] += 1;
+    return c;
+  }, [items]);
+  const shown =
+    filter === "all" ? items : items.filter((i) => i.kind === filter);
+  const filters = FILTERS.filter(([k]) => k === "all" || counts[k] > 0);
 
-  const [deskMode, setDeskMode] = useState<DeskMode>(() =>
-    !canvas ? "notes" : !note ? "canvas" : (project.defaultView ?? "split"),
-  );
-  const [phoneTab, setPhoneTab] = useState<PhoneTab>(() =>
-    !note || (canvas && project.defaultView === "canvas") ? "canvas" : "notes",
-  );
-  const mode: DeskMode = isWide ? deskMode : phoneTab;
-  const showNote = Boolean(note) && mode !== "canvas";
-  const showCanvas = Boolean(canvas) && mode !== "notes";
-  const split = showNote && showCanvas;
-
-  const [api, setApi] = useState<CanvasViewApi | null>(null);
-  const [noteEl, setNoteEl] = useState<HTMLDivElement | null>(null);
-  const [pendingFigure, setPendingFigure] = useState<string | null>(null);
-
-  const [loaded, setLoaded] = useState<unknown[] | null>(null);
-  const sections = useMemo(
-    () => (note ? collectSections(loaded ?? note.document) : []),
-    [loaded, note],
-  );
-  const minutes = useMemo(
-    () => (note ? computeReadingMinutes(note.contentMd) : 0),
-    [note],
-  );
-  const { style } = useNoteTypography();
-  const date = new Date(
+  const author = byline.author;
+  const published = new Date(
     byline.publishedAt ?? project.updatedAt,
   ).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
   });
-  const author = byline.author?.name ?? null;
-  const figures = api?.figures.length ?? 0;
-
-  const openFigure = useCallback((figureId: string) => {
-    setPendingFigure(figureId);
-    if (window.matchMedia(WIDE).matches) {
-      setDeskMode((m) => (m === "notes" ? "split" : m));
-    } else {
-      setPhoneTab("canvas");
-    }
-  }, []);
-
-  // Zoom to a figure asked for from the note, once the canvas is showing.
-  useEffect(() => {
-    if (!pendingFigure || !api || !showCanvas) return;
-    const t = setTimeout(() => {
-      if (!api.zoomToEmbeddedFigure(pendingFigure)) {
-        toast("That figure is on another canvas.");
-      }
-      setPendingFigure(null);
-    }, 80);
-    return () => clearTimeout(t);
-  }, [pendingFigure, api, showCanvas]);
-
-  // Desktop: switching views resizes the canvas pane, so re-fit it (unless
-  // a figure is about to be zoomed to).
-  const firstMode = useRef(true);
-  useEffect(() => {
-    if (firstMode.current) {
-      firstMode.current = false;
-      return;
-    }
-    if (!isWide || !api || pendingFigure) return;
-    if (deskMode === "notes") return;
-    const t = setTimeout(() => api.fit(), 80);
-    return () => clearTimeout(t);
-    // Only when the view changes, not when a pending zoom clears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deskMode]);
-
-  const pane = (visible: boolean, edge: boolean) =>
-    visible
-      ? cn(
-          "relative h-full min-w-0 overflow-hidden",
-          split ? "w-1/2" : "flex-1",
-          edge && "border-r",
-        )
-      : "pointer-events-none invisible absolute inset-0";
+  const updated = new Date(project.updatedAt).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  const title = project.name || "Untitled project";
 
   return (
     <VotesProvider slug={slug} kind="project" id={project.id}>
-      <div className="flex h-[calc(100svh-3.5rem)] flex-col">
-        {/* Desktop: title, byline, view switcher, votes and share sit in the site header. */}
-        <HeaderSlot>
-          <div className="hidden min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 lg:grid">
-            <div className="flex min-w-0 items-center gap-3">
-              <span aria-hidden className="bg-border h-6 w-px shrink-0" />
-              <h1 className="text-foreground-strong max-w-[60%] shrink-0 truncate text-base font-bold tracking-tight">
-                {title}
-              </h1>
-              <p className="text-muted-foreground min-w-0 truncate text-sm">
-                {notebook ? `in ${notebook.name} · ` : null}
-                {author ? (
-                  <span className="text-foreground-strong font-semibold">
-                    {author}
+      <div className="mx-auto w-full max-w-6xl px-5 pt-6 pb-28 md:px-10 md:pt-14 lg:pb-16">
+        <header className="flex flex-col gap-2 md:gap-3.5">
+          <p className="text-muted-foreground text-2xs font-semibold tracking-[0.14em] uppercase">
+            Project · {items.length} {items.length === 1 ? "item" : "items"}
+          </p>
+          <h1 className="text-foreground-strong text-3xl leading-[1.08] font-extrabold tracking-tight md:text-5xl">
+            {title}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-3 md:mt-3 md:border-y md:py-3">
+            <div className="flex items-center gap-2.5 md:gap-3">
+              <AuthorAvatar author={author} />
+              <span className="flex flex-col">
+                {author?.name ? (
+                  <span className="text-foreground-strong text-sm font-semibold md:text-[15px]">
+                    {author.name}
                   </span>
                 ) : null}
-                {author ? " · " : null}
-                {date}
-                {note ? ` · ${minutes} min read` : null}
-              </p>
-            </div>
-            {both ? (
-              <Segmented
-                className="inline-flex"
-                label="View"
-                value={deskMode}
-                onChange={setDeskMode}
-                options={[
-                  { value: "notes", label: "Note" },
-                  { value: "split", label: "Split" },
-                  { value: "canvas", label: "Canvas" },
-                ]}
-              />
-            ) : (
-              <span />
-            )}
-            <div className="flex items-center justify-end gap-2">
-              <VoteButtons />
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(window.location.href);
-                  toast.success("Link copied");
-                }}
-                className="hover:bg-accent flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm"
-              >
-                <Link2 className="size-3.5" />
-                Copy link
-              </button>
-            </div>
-          </div>
-        </HeaderSlot>
-
-        {/* Phones: a compact title strip and the Note | Canvas toggle. */}
-        <header className="grid shrink-0 gap-2.5 border-b px-4 pt-2 pb-2.5 lg:hidden">
-          <div className="flex min-w-0 flex-col">
-            {notebook ? (
-              <NotebookLine nb={notebook} />
-            ) : (
-              <div className="[&>a]:mb-1">{back}</div>
-            )}
-            <h1 className="text-foreground-strong truncate text-xl font-extrabold tracking-tight">
-              {title}
-            </h1>
-            <p className="text-muted-foreground truncate text-sm">
-              {author ? (
-                <span className="text-foreground-strong font-semibold">
-                  {author}
+                <span className="text-muted-foreground text-xs md:text-sm">
+                  Published {published}
+                  {updated !== published ? ` · updated ${updated}` : null}
                 </span>
-              ) : null}
-              {author ? " · " : null}
-              {date}
-              {note ? ` · ${minutes} min read` : null}
-            </p>
+              </span>
+            </div>
+            <div className="hidden items-center gap-2 md:flex">
+              <VoteButtons />
+              <CopyLink />
+            </div>
           </div>
-          {both ? (
-            <Segmented
-              className="grid grid-cols-2"
-              label="View"
-              value={phoneTab}
-              onChange={setPhoneTab}
-              options={[
-                { value: "notes", label: "Note" },
-                {
-                  value: "canvas",
-                  label: figures
-                    ? `Canvas · ${figures} ${figures === 1 ? "figure" : "figures"}`
-                    : "Canvas",
-                },
-              ]}
-            />
-          ) : null}
         </header>
 
-        <div className="relative flex min-h-0 flex-1">
-          {notebook ? (
-            <div className="absolute top-1/2 left-3 z-20 hidden -translate-y-1/2 lg:block">
-              <NotebookRail nb={notebook} />
-            </div>
-          ) : null}
-          {note ? (
-            <section
-              aria-label="Note"
-              aria-hidden={!showNote || undefined}
-              inert={!showNote}
-              className={pane(showNote, split)}
-            >
-              <div
-                ref={setNoteEl}
+        <div className="mt-6 flex items-center justify-between gap-3 border-b pb-3 md:mt-8 md:border-0 md:pb-0">
+          <div
+            role="tablist"
+            aria-label="Filter by kind"
+            className="hide-scrollbar flex min-w-0 gap-1.5 overflow-x-auto"
+          >
+            {filters.map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={filter === k}
+                onClick={() => setFilter(k)}
                 className={cn(
-                  "h-full overflow-y-auto",
-                  sections.length > 1 && "hide-scrollbar",
+                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors",
+                  filter === k
+                    ? "bg-foreground-strong text-background border-transparent font-semibold"
+                    : "text-foreground hover:bg-accent font-medium",
                 )}
               >
-                <div
+                {label}
+                <span
                   className={cn(
-                    // The padding goes on top of the reading width, and .published-note
-                    // drops the editor's drag-handle gutters: readers don't need them.
-                    "reader-typography published-note mx-auto w-full max-w-[calc(var(--reader-content-width)+2.5rem)] px-5 pt-6 pb-28 md:max-w-[calc(var(--reader-content-width)+5rem)] md:px-10 lg:pt-10 lg:pb-16",
-                    // Room for the notebook rail on the pane's left edge.
-                    notebook && "lg:max-w-[calc(var(--reader-content-width)+8rem)] lg:px-16",
+                    "tabular-nums",
+                    filter === k ? "opacity-80" : "text-muted-foreground",
                   )}
-                  style={{ ...style, maxWidth: undefined }}
                 >
-                  {project.description ? (
-                    <p className="text-muted-foreground mb-6 text-lg leading-relaxed">
-                      {project.description}
-                    </p>
-                  ) : null}
-                  <NotesReadOnly
-                    initialContent={note.document}
-                    slug={slug}
-                    onOpenFigure={canvas ? openFigure : undefined}
-                    onLoaded={setLoaded}
-                  />
-                  <MadeWithCta slug={slug} className="mt-16" />
-                </div>
-              </div>
-              {/* The heading minimap is the note pane's scrollbar. */}
-              {sections.length > 1 ? (
-                <div className="absolute top-1/2 right-3 z-20 hidden -translate-y-1/2 justify-end lg:flex">
-                  <RightTocRail sections={sections} scrollRoot={noteEl} />
-                </div>
-              ) : null}
-              <ReaderBar
-                sections={sections}
-                title={title}
-                scrollRoot={noteEl}
-              />
-            </section>
-          ) : null}
-
-          {canvas ? (
-            <section
-              aria-label="Canvas"
-              aria-hidden={!showCanvas || undefined}
-              inert={!showCanvas}
-              className={pane(showCanvas, false)}
-            >
-              <CanvasStage
-                canvasId={canvas.id}
-                canvasDocument={canvas.document}
-                title={title}
-                notebook={null}
-                onReady={setApi}
-              />
-            </section>
-          ) : null}
+                  {counts[k]}
+                </span>
+              </button>
+            ))}
+          </div>
+          <ViewToggle value={view} onChange={setView} />
         </div>
+
+        {shown.length === 0 ? (
+          <p className="text-muted-foreground mt-12 text-center text-sm">
+            This project is empty.
+          </p>
+        ) : view === "grid" ? (
+          <ul className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((item) => (
+              <li key={`${item.kind}:${item.id}`}>
+                <ItemCard item={item} href={hrefFor(slug, item)} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="mt-2 flex flex-col md:mt-5 md:border-t">
+            {shown.map((item) => (
+              <li key={`${item.kind}:${item.id}`}>
+                <ItemRow item={item} href={hrefFor(slug, item)} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <MadeWithCta slug={slug} className="mt-16" />
       </div>
+      <ReaderBar sections={[]} title={title} />
     </VotesProvider>
   );
 }
 
-function Segmented<T extends string>({
-  label,
+function hrefFor(slug: string, item: PublicProjectItem) {
+  return `/pub/${slug}/${item.kind}/${item.id}`;
+}
+
+function metaLine(item: PublicProjectItem) {
+  const date = new Date(item.updatedAt).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  if (item.slideCount !== undefined) return `${item.slideCount} ${item.slideCount === 1 ? "slide" : "slides"} · ${date}`;
+  return item.minutes ? `${item.minutes} min read · ${date}` : date;
+}
+
+/** The card's picture: a canvas thumbnail, a note's opening, or the kind. */
+function Picture({
+  item,
+  size,
+}: {
+  item: PublicProjectItem;
+  size: "card" | "row";
+}) {
+  const Icon = KIND_ICON[item.kind];
+  if (item.thumbnailUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={item.thumbnailUrl}
+        alt=""
+        loading="lazy"
+        className="h-full w-full bg-white object-contain p-2"
+      />
+    );
+  }
+  if (item.excerpt) {
+    return (
+      <span
+        className={cn(
+          "bg-background text-muted-foreground block h-full overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]",
+          size === "card"
+            ? "px-5 pt-4 text-sm leading-relaxed"
+            : "px-2 pt-1.5 text-[7px] leading-snug",
+        )}
+      >
+        {item.excerpt}
+      </span>
+    );
+  }
+  return (
+    <span className="grid h-full place-items-center">
+      <Icon
+        className={cn(
+          "text-muted-foreground/70",
+          size === "card" ? "size-8" : "size-5",
+        )}
+      />
+    </span>
+  );
+}
+
+function ItemCard({ item, href }: { item: PublicProjectItem; href: string }) {
+  return (
+    <Link
+      href={href}
+      className="group bg-card flex h-full flex-col overflow-hidden rounded-2xl border transition-shadow hover:shadow-md"
+    >
+      <span className="bg-muted/40 block aspect-[16/10] overflow-hidden border-b">
+        <Picture item={item} size="card" />
+      </span>
+      <span className="flex flex-1 flex-col gap-1.5 px-4 pt-3.5 pb-4">
+        <span className="text-muted-foreground text-2xs font-semibold tracking-[0.08em] uppercase">
+          {item.kind === "stack"
+            ? "Stack · note + canvas"
+            : KIND_NAME[item.kind]}
+        </span>
+        <span className="text-foreground-strong line-clamp-2 text-[17px] leading-snug font-bold underline-offset-4 group-hover:underline">
+          {item.title || "Untitled"}
+        </span>
+        <span className="text-muted-foreground mt-auto pt-1 text-sm">
+          {metaLine(item)}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+function ItemRow({ item, href }: { item: PublicProjectItem; href: string }) {
+  return (
+    <Link
+      href={href}
+      className="group hover:bg-accent/40 flex items-center gap-4 border-b py-3.5 transition-colors md:gap-5 md:px-2 md:py-4"
+    >
+      <span className="bg-muted/40 block h-14 w-[72px] shrink-0 overflow-hidden rounded-lg border md:h-[76px] md:w-[120px]">
+        <Picture item={item} size="row" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-foreground-strong line-clamp-2 text-[15px] leading-snug font-bold underline-offset-4 group-hover:underline md:text-[17px]">
+          {item.title || "Untitled"}
+        </span>
+        {item.excerpt ? (
+          <span className="text-muted-foreground hidden truncate text-sm md:block">
+            {item.excerpt}
+          </span>
+        ) : null}
+        <span className="text-muted-foreground text-xs md:text-sm">
+          {KIND_NAME[item.kind]} · {metaLine(item)}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+function ViewToggle({
   value,
   onChange,
-  options,
-  className,
 }: {
-  label: string;
-  value: T;
-  onChange: (v: T) => void;
-  options: { value: T; label: string }[];
-  className?: string;
+  value: View;
+  onChange: (v: View) => void;
 }) {
+  const options: [View, string, typeof List][] = [
+    ["grid", "Grid view", LayoutGrid],
+    ["list", "List view", List],
+  ];
   return (
     <div
       role="radiogroup"
-      aria-label={label}
-      className={cn("bg-muted gap-0.5 rounded-[10px] p-[3px]", className)}
+      aria-label="View"
+      className="bg-muted flex h-9 shrink-0 items-center gap-0.5 rounded-lg p-[3px]"
     >
-      {options.map((o) => (
+      {options.map(([v, label, Icon]) => (
         <button
-          key={o.value}
+          key={v}
           type="button"
           role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
+          aria-checked={value === v}
+          aria-label={label}
+          title={label}
+          onClick={() => onChange(v)}
           className={cn(
-            "h-9 rounded-lg px-3.5 text-sm font-semibold transition-colors",
-            o.value === value
+            "grid h-full w-8 place-items-center rounded-md transition-colors",
+            value === v
               ? "bg-background text-foreground-strong shadow-sm"
               : "text-muted-foreground hover:text-foreground-strong",
           )}
         >
-          {o.label}
+          <Icon className="size-4" />
         </button>
       ))}
     </div>
+  );
+}
+
+function AuthorAvatar({ author }: { author: PublicByline["author"] }) {
+  if (author?.avatarUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={author.avatarUrl}
+        alt=""
+        className="size-7 shrink-0 rounded-full object-cover md:size-10"
+      />
+    );
+  }
+  const initials = (author?.name ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+  return (
+    <span
+      aria-hidden
+      className="bg-foreground-strong text-background grid size-7 shrink-0 place-items-center rounded-full text-2xs font-bold md:size-10 md:text-sm"
+    >
+      {initials || <BookOpen className="size-1/2" />}
+    </span>
+  );
+}
+
+function CopyLink() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard.writeText(window.location.href).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="hover:bg-accent flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm"
+    >
+      {copied ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
+      {copied ? "Copied" : "Copy link"}
+    </button>
   );
 }

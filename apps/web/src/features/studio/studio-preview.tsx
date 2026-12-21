@@ -18,7 +18,7 @@ import { defaultComponents, InteractiveProvider, webStorageStore } from "@octono
 import { webWidgetStore, WidgetsProvider } from "@octonote/widgets";
 import { useEffect, useMemo, useState } from "react";
 import { exportWatermark } from "@/components/made-with-badge";
-import { notesCatalog, renderRichText } from "@/features/notes/blocks/interactive-block";
+import { notesCatalog, renderMath, renderRichText } from "@/features/notes/blocks/interactive-block";
 
 const store = typeof window === "undefined" ? undefined : webStorageStore(window.localStorage, "octonote-studio:");
 const widgetStore = typeof window === "undefined" ? undefined : webWidgetStore(window.localStorage, "octonote-studio-widget:");
@@ -35,7 +35,7 @@ export function StudioPreview({ id, kind, spec }: { id: string; kind: string; sp
     );
   return (
     <InteractiveProvider exportOverlay={exportWatermark} components={defaultComponents} theme={theme} store={store} renderText={renderRichText}><SceneExportProvider overlay={exportWatermark}>
-      <WidgetsProvider theme={theme} store={widgetStore}>
+      <WidgetsProvider theme={theme} store={widgetStore} renderMath={renderMath}>
         <BlockView block={result.block} theme={theme} />
       </WidgetsProvider>
     </SceneExportProvider></InteractiveProvider>

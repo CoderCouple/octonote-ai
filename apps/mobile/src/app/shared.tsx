@@ -20,7 +20,7 @@ export default function SharedScreen() {
         refreshing={shared.isRefetching}
         onRefresh={() => void shared.refetch()}
         emptyText={
-          "Nothing has been shared with you yet. When someone shares a note, canvas, project or notebook with your email, it shows up here."
+          "Nothing has been shared with you yet. When someone shares a note, canvas, stack or project with your email, it shows up here."
         }
         error={shared.error}
         emptyKind="shared"

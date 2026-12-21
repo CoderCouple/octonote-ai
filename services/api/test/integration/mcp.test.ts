@@ -31,8 +31,8 @@ beforeEach(async () => {
     new WorkspaceMembersRepository(h.db),
     h.pages,
     h.canvases,
+    h.stacks,
     h.projects,
-    h.notebooks,
     h.noteMarkdown,
     h.canvasDiagrams,
     h.settings,
@@ -113,7 +113,7 @@ describe("mcp server", () => {
     const client = await connect(await tokenFor(alice.id));
     const { tools } = await client.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-    for (const name of ["search", "fetch", "list_items", "create_note", "update_note", "create_canvas", "redraw_canvas", "create_project", "create_notebook", "create_deck", "rename", "move", "publish", "share", "set_link_access", "delete"]) {
+    for (const name of ["search", "fetch", "list_items", "create_note", "update_note", "create_canvas", "redraw_canvas", "create_stack", "create_split", "create_project", "create_notebook", "create_deck", "rename", "move", "publish", "share", "set_link_access", "delete"]) {
       expect(byName[name], name).toBeTruthy();
     }
     // Every tool states all three hints and a title (directory reviews check them).
@@ -154,12 +154,12 @@ describe("mcp server", () => {
     await client.close();
   });
 
-  it("makes presentations, and renames, moves, lists, reads and deletes them", async () => {
+  it("makes decks, and renames, moves, lists, reads and deletes them", async () => {
     const client = await connect(await tokenFor(alice.id));
     const nb = (await call(client, "create_notebook", { name: "Talks" })).json;
     const note = (await call(client, "create_note", { title: "Caching", markdown: "Intro.\n\n## Why\n\n- speed\n\n## How\n\n- Redis" })).json;
     const fromNote = (await call(client, "create_deck", { from: note.id })).json;
-    expect(fromNote).toMatchObject({ kind: "presentation", title: "Caching", slides: 3 });
+    expect(fromNote).toMatchObject({ kind: "deck", title: "Caching", slides: 3 });
     expect(fromNote.url).toContain(`/d/${fromNote.id}`);
 
     const written = (await call(client, "create_deck", { title: "Talk", markdown: "# Talk\n???\nHello\n---\n## Point\n- one", notebook: "Talks" })).json;
@@ -170,10 +170,10 @@ describe("mcp server", () => {
     expect(text).toContain("2. Point [");
 
     expect((await call(client, "rename", { id: written.id, name: "Talk v2" })).json.title).toBe("Talk v2");
-    expect((await call(client, "move", { id: fromNote.id, notebook: nb.id })).json.notebookId).toBe(nb.id);
-    const inNb = (await call(client, "list_items", { notebook: nb.id, kind: "presentation" })).json;
+    expect((await call(client, "move", { id: fromNote.id, notebook: nb.id })).json.projectId).toBe(nb.id);
+    const inNb = (await call(client, "list_items", { notebook: nb.id, kind: "deck" })).json;
     expect(inNb.map((i: { id: string }) => i.id).sort()).toEqual([fromNote.id, written.id].sort());
-    expect((await call(client, "list_items", { kind: "presentation" })).json).toHaveLength(2);
+    expect((await call(client, "list_items", { kind: "deck" })).json).toHaveLength(2);
 
     expect((await call(client, "delete", { id: written.id })).json.deleted).toBe(true);
     expect((await call(client, "fetch", { id: written.id })).isError).toBe(true);
@@ -297,6 +297,88 @@ describe("mcp server", () => {
     expect(status.structuredContent.comments[0]!.status).toBe("done");
     expect(status.structuredContent.html).toContain("Price is twelve.");
     expect(status.structuredContent.html).toContain("Intro line.");
+    await client.close();
+  });
+
+  it("speaks of stacks and projects: create_stack, create_project (a folder), project params", async () => {
+    const client = await connect(await tokenFor(alice.id));
+    const { tools } = await client.listTools();
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    expect(byName.create_notebook!.description).toMatch(/^Deprecated alias of create_project/);
+    expect(Object.keys(byName.create_note!.inputSchema.properties ?? {})).toEqual(expect.arrayContaining(["project", "notebook"]));
+
+    const folder = (await call(client, "create_project", { name: "Research" })).json;
+    expect(folder).toMatchObject({ kind: "project", title: "Research" });
+    expect(folder.id).toMatch(/^ntb_/);
+
+    const stack = (await call(client, "create_stack", { title: "Auth", note_markdown: "# Auth\n\nTokens.", canvas_mermaid: "graph TD\n  A-->B", project: "Research" })).json;
+    expect(stack).toMatchObject({ kind: "stack", title: "Auth" });
+    expect(stack.id).toMatch(/^stk_/);
+
+    const note = (await call(client, "create_note", { title: "Reading list", markdown: "- one", project: folder.id })).json;
+    expect(note.kind).toBe("note");
+
+    const inside = (await call(client, "list_items", { project: "Research" })).json;
+    expect(inside.map((i: { kind: string; id: string }) => [i.kind, i.id]).sort()).toEqual([["note", note.id], ["stack", stack.id]].sort());
+    expect((await call(client, "list_items", { project: "Research", kind: "stack" })).json.map((i: { id: string }) => i.id)).toEqual([stack.id]);
+    expect((await call(client, "list_items", { kind: "project" })).json.map((i: { id: string }) => i.id)).toEqual([folder.id]);
+    // Old names still work: kind "notebook" and the notebook param.
+    expect((await call(client, "list_items", { kind: "notebook" })).json.map((i: { kind: string }) => i.kind)).toEqual(["project"]);
+    expect((await call(client, "list_items", { notebook: folder.id, kind: "note" })).json.map((i: { id: string }) => i.id)).toEqual([note.id]);
+
+    const fetchedFolder = (await call(client, "fetch", { id: folder.id })).json;
+    expect(fetchedFolder.metadata.kind).toBe("project");
+    expect(fetchedFolder.text).toContain('Project "Research" holds 2 item(s)');
+    expect(fetchedFolder.text).toContain(`- stack ${stack.id}: Auth`);
+    const fetchedStack = (await call(client, "fetch", { id: stack.id })).json;
+    expect(fetchedStack.metadata.kind).toBe("stack");
+    expect(fetchedStack.text).toContain('Stack "Auth"');
+    expect(fetchedStack.text).toContain("Tokens.");
+
+    const found = (await call(client, "search", { query: "auth" })).json;
+    expect(found.results.find((r: { id: string }) => r.id === stack.id).title).toBe("Auth (stack)");
+
+    // move: project is the name, notebook the old one, null takes it out.
+    expect((await call(client, "move", { id: note.id, project: null })).json.projectId).toBeNull();
+    expect((await call(client, "move", { id: note.id, notebook: "Research" })).json.projectId).toBe(folder.id);
+    expect((await call(client, "move", { id: note.id })).isError).toBe(true);
+    const nested = await call(client, "move", { id: folder.id, project: "Research" });
+    expect(nested.isError).toBe(true);
+    expect(nested.json.message).toBe("Projects can't go inside projects.");
+
+    const missing = await call(client, "create_note", { title: "x", project: "Nope" });
+    expect(missing.json.message).toMatch(/No project named "Nope"/);
+    await client.close();
+  });
+
+  it("keeps the old create_project (a stack), create_split and create_notebook working", async () => {
+    const client = await connect(await tokenFor(alice.id));
+    const nb = (await call(client, "create_notebook", { name: "Old" })).json;
+    expect(nb.kind).toBe("project");
+    expect(nb.id).toMatch(/^ntb_/);
+
+    // The old shape: title + note/canvas content (+ notebook) still makes a stack.
+    const old = (await call(client, "create_project", { title: "Flow", note_markdown: "Steps.", canvas_mermaid: "graph LR\n  A-->B", view: "canvas", notebook: "Old" })).json;
+    expect(old).toMatchObject({ kind: "stack", title: "Flow" });
+    expect(old.id).toMatch(/^stk_/);
+    expect(old.deprecation).toMatch(/create_stack/);
+    expect((await call(client, "fetch", { id: old.id })).json.text).toContain("Steps.");
+    expect((await call(client, "list_items", { project: nb.id })).json.map((i: { id: string }) => i.id)).toEqual([old.id]);
+
+    // A title alone was a (blank) stack too.
+    const bare = (await call(client, "create_project", { title: "Blank" })).json;
+    expect(bare.kind).toBe("stack");
+    expect(bare.id).toMatch(/^stk_/);
+
+    // create_split is the deprecated name of create_stack.
+    const viaSplit = (await call(client, "create_split", { title: "Old name", note_markdown: "Hi." })).json;
+    expect(viaSplit).toMatchObject({ kind: "stack", title: "Old name" });
+    expect(viaSplit.id).toMatch(/^stk_/);
+    expect((await call(client, "list_items", { kind: "split" })).json.map((i: { kind: string }) => i.kind)).toContain("stack");
+
+    // A name alone makes a folder; nothing at all is an error.
+    expect((await call(client, "create_project", { name: "New" })).json.id).toMatch(/^ntb_/);
+    expect((await call(client, "create_project", {})).isError).toBe(true);
     await client.close();
   });
 

@@ -1,10 +1,10 @@
 /**
  * "General access" (restricted / anyone with the link) and "Publish to web"
- * for notes, canvases, projects, notebooks and presentations. Owner-only ("manage").
+ * for notes, canvases, stacks, projects and decks. Owner-only ("manage").
  *
  * Published state is inherited at read time: a resource is public if it or
  * any ancestor is published. getPublishState reports which ancestor so the
- * editor can show "Published via <notebook>".
+ * editor can show "Published via <project>".
  */
 import { Injectable } from "@nestjs/common";
 import type { GeneralAccessUpdate } from "../api/v1/request/sharing.request";

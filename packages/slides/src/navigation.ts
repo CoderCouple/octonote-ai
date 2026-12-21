@@ -1,8 +1,8 @@
-/** Moving through a presentation, one click at a time. */
+/** Moving through a deck, one click at a time. */
 import type { DeckSlide } from "./model.js";
 import { slideSteps } from "./timeline.js";
 
-/** A place in a presentation: slide index (among shown slides) and how many clicks have played. */
+/** A place in a deck: slide index (among shown slides) and how many clicks have played. */
 export interface DeckPosition {
   slide: number;
   step: number;

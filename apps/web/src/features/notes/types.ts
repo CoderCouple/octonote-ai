@@ -6,7 +6,7 @@ export type { Page, PageCreate, PageUpdate };
 export interface NoteSummary {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   contentMd: string;
   createdAt: string;
   updatedAt: string;

@@ -99,12 +99,12 @@ describe("votes", () => {
     expect(await statusOf(h.votes.summary("no-such-slug", "page", secret.id, null))).toBe(404);
   });
 
-  it("works on items inside a published notebook", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Guides" }, alice.id);
-    const inside = await h.pages.create(alice.workspaceId, { title: "Inside", notebookId: nb.id }, alice.id);
-    await h.settings.setPublished("notebook", nb.id, true, alice.id);
+  it("works on items inside a published project", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Guides" }, alice.id);
+    const inside = await h.pages.create(alice.workspaceId, { title: "Inside", projectId: nb.id }, alice.id);
+    await h.settings.setPublished("project", nb.id, true, alice.id);
     const view = await h.public.getBySlug(
-      (await h.db.query.notebooks.findFirst({ where: (n, { eq }) => eq(n.id, nb.id) }))!.publicSlug!,
+      (await h.db.query.projects.findFirst({ where: (n, { eq }) => eq(n.id, nb.id) }))!.publicSlug!,
     );
     expect((await h.votes.vote(view.root.slug, "page", inside.id, bob.id, 1)).up).toBe(1);
   });

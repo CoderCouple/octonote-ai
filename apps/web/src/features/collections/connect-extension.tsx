@@ -7,7 +7,7 @@
  * and hands the code to the extension. The extension trades code + secret for
  * its own key, which can only work with collections — and, when the side
  * panel asks with `?read=1` and the person allows it, read the notes,
- * canvases and projects they pick to insert into a chat. No key ever passes
+ * canvases and stacks they pick to insert into a chat. No key ever passes
  * through this page. The key shows in Settings → CLI & agents as "Browser
  * extension", where it can be revoked.
  */
@@ -61,7 +61,7 @@ export function ConnectExtension({
   workspaceId: string;
   workspaceName: string;
   challenge: string | null;
-  /** The extension asks to read notes, canvases and projects too. */
+  /** The extension asks to read notes, canvases and stacks too. */
   read?: boolean;
 }) {
   const validChallenge = challenge !== null && CHALLENGE.test(challenge);
@@ -229,7 +229,7 @@ export function ConnectExtension({
                   </p>
                   {read ? (
                     <p>
-                      It can read notes, canvases and projects you choose to
+                      It can read notes, canvases and stacks you choose to
                       insert into a chat. It only reads an item when you pick
                       it.
                     </p>

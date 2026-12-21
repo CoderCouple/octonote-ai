@@ -22,8 +22,8 @@ import { env } from "./env";
 const NOUN: Record<LimitedKind, string> = {
   page: "notes",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
 };
 
 export function openPlans() {
@@ -39,7 +39,7 @@ export function promptUpgrade(kind: LimitedKind | "workspace" | null) {
         : "Upgrade to Pro";
   Alert.alert(
     title,
-    "Upgrade to Pro for unlimited notes, canvases, projects, notebooks and workspaces.",
+    "Upgrade to Pro for unlimited notes, canvases, stacks, projects and workspaces.",
     [
       { text: "Not now", style: "cancel" },
       { text: "See plans", onPress: openPlans },

@@ -1,7 +1,7 @@
 /**
  * The link-preview image (Open Graph / X card) for a published page:
  * 1200×630, light theme, title + kind + author, and the canvas picture
- * when there is one (a canvas, a project's canvas, a notebook's first few).
+ * when there is one (a canvas, a stack's canvas, a project's first few).
  */
 import { light } from "@octonote/design-tokens";
 import { octopusSvg, previewFromMarkdown } from "@octonote/shared";
@@ -17,9 +17,9 @@ export const OG_CONTENT_TYPE = "image/png";
 const KIND_LABEL = {
   page: "Note",
   canvas: "Canvas",
+  stack: "Stack",
   project: "Project",
-  notebook: "Notebook",
-  deck: "Presentation",
+  deck: "Deck",
 } as const;
 
 // Inter, the site's font (Satori reads woff, not woff2), loaded once per server.
@@ -82,7 +82,7 @@ export async function ogCard(view: PublicView | null) {
     excerpt = previewFromMarkdown(r.contentMd, r.title, 200) || null;
   } else if (r.kind === "canvas") {
     pictures = [await inline(r.thumbnailUrl)].filter(Boolean) as string[];
-  } else if (r.kind === "project") {
+  } else if (r.kind === "stack") {
     detail = r.note ? `${minutesOf(r.note.contentMd)} min read` : null;
     excerpt = r.description;
     pictures = [await inline(r.canvas?.thumbnailUrl)].filter(
@@ -342,7 +342,7 @@ function TitleBar({ title, dark }: { title: string; dark?: boolean }) {
   );
 }
 
-/** The app: a note and its diagram side by side, the way projects look. */
+/** The app: a note and its diagram side by side, the way stacks look. */
 function AppShot() {
   const box = (label: string) => (
     <div
@@ -545,7 +545,7 @@ function TerminalShot() {
   );
 }
 
-/** One canvas picture, or up to three fanned out for a notebook. */
+/** One canvas picture, or up to three fanned out for a project. */
 function Pictures({ sources }: { sources: string[] }) {
   const frame = {
     display: "flex",

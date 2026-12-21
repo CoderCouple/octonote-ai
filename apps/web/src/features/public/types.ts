@@ -1,5 +1,18 @@
 /** Mirrors the API's PublicService response shapes (content plus a byline: author name/avatar, never emails or ids). */
-export type PublicKind = "page" | "canvas" | "project" | "notebook" | "deck";
+export type PublicKind = "page" | "canvas" | "stack" | "project" | "deck";
+
+/**
+ * The kind named in a /pub/<slug>/<kind>/<id> address. Links made before the
+ * 2026-12-20 rename say "project" for a stack and "notebook" for a project,
+ * so the id's prefix decides: stk_/prj_ is a stack, ntb_ a project.
+ */
+export function publicKindFromUrl(kind: string, id: string): PublicKind | null {
+  if (id.startsWith("stk_") || id.startsWith("prj_")) return kind === "stack" || kind === "project" || kind === "split" ? "stack" : null;
+  if (id.startsWith("ntb_")) return kind === "project" || kind === "notebook" ? "project" : null;
+  if (kind === "page" || kind === "canvas" || kind === "deck") return kind;
+  if (kind === "presentation") return "deck";
+  return null;
+}
 
 export interface PublicNote {
   kind: "page";
@@ -19,8 +32,8 @@ export interface PublicCanvas {
   updatedAt: string;
 }
 
-export interface PublicProject {
-  kind: "project";
+export interface PublicStack {
+  kind: "stack";
   id: string;
   name: string;
   description: string | null;
@@ -30,15 +43,15 @@ export interface PublicProject {
   updatedAt: string;
 }
 
-export interface PublicNotebook {
-  kind: "notebook";
+export interface PublicProject {
+  kind: "project";
   id: string;
   name: string;
-  items: PublicNotebookItem[];
+  items: PublicProjectItem[];
   updatedAt: string;
 }
 
-/** A notebook item, with what its grid card / list row shows. */
+/** A project item, with what its grid card / list row shows. */
 export interface PublicDeck {
   kind: "deck";
   id: string;
@@ -48,14 +61,14 @@ export interface PublicDeck {
   updatedAt: string;
 }
 
-export interface PublicNotebookItem {
+export interface PublicProjectItem {
   kind: PublicKind;
   id: string;
   title: string;
   updatedAt: string;
-  /** Canvas thumbnail (a project's comes from its canvas); null for notes. */
+  /** Canvas thumbnail (a stack's comes from its canvas); null for notes. */
   thumbnailUrl: string | null;
-  /** The opening of the note (a project's own note), plain text. */
+  /** The opening of the note (a stack's own note), plain text. */
   excerpt: string | null;
   /** Reading time; null for canvases. */
   minutes: number | null;
@@ -64,7 +77,7 @@ export interface PublicNotebookItem {
 }
 
 export type PublicResource =
-  PublicNote | PublicCanvas | PublicProject | PublicNotebook | PublicDeck;
+  PublicNote | PublicCanvas | PublicStack | PublicProject | PublicDeck;
 
 export interface PublicByline {
   /** Display name and avatar only — never an email or id. */
@@ -83,5 +96,5 @@ export interface PublicView {
 }
 
 export function publicTitle(r: PublicResource): string {
-  return r.kind === "project" || r.kind === "notebook" ? r.name : r.title;
+  return r.kind === "stack" || r.kind === "project" ? r.name : r.title;
 }

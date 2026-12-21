@@ -79,7 +79,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         feature: "Free plan",
-        us: "10 notes, 5 canvases, 10 projects, 10 notebooks",
+        us: "10 notes, 5 canvases, 10 stacks, 10 projects",
         them: "Unlimited blocks for one person; limited with 2+ members",
       },
       {
@@ -91,7 +91,7 @@ export const COMPARISONS: Comparison[] = [
     differences: [
       {
         title: "A canvas, not just pages",
-        body: "Notion has no native whiteboard. In Octonote AI every canvas is an infinite, zoomable board with auto-shape, and a project pairs one note with one canvas in a split view.",
+        body: "Notion has no native whiteboard. In Octonote AI every canvas is an infinite, zoomable board with auto-shape, and a stack pairs one note with one canvas side by side.",
       },
       {
         title: "Figures that stay in sync",
@@ -99,7 +99,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         title: "Publishing built for readers",
-        body: "A published page shows your name, reading time, a heading minimap, upvotes and private view counts, and works for a note, a canvas, a project or a whole notebook.",
+        body: "A published page shows your name, reading time, a heading minimap, upvotes and private view counts, and works for a note, a canvas, a stack or a whole project.",
       },
     ],
     chooseUs: [
@@ -123,7 +123,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         q: "How does Octonote AI's price compare with Notion?",
-        a: "Pro is $20 a month per workspace for unlimited notes, canvases, projects and notebooks, with publishing included and no per-member charges. Notion Plus is $10 per member per month, so Notion costs less for one person and the same for two. A custom domain for Notion Sites is a paid add-on.",
+        a: "Pro is $20 a month per workspace for unlimited notes, canvases, stacks and projects, with publishing included and no per-member charges. Notion Plus is $10 per member per month, so Notion costs less for one person and the same for two. A custom domain for Notion Sites is a paid add-on.",
       },
     ],
     sources: [
@@ -169,12 +169,12 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         feature: "Public pages",
-        us: "Published pages with byline, upvotes, analytics; whole notebooks",
+        us: "Published pages with byline, upvotes, analytics; whole projects",
         them: "Publicly viewable share links",
       },
       {
         feature: "Free plan",
-        us: "10 notes, 5 canvases, 10 projects, 10 notebooks",
+        us: "10 notes, 5 canvases, 10 stacks, 10 projects",
         them: "5 files, 10 AI diagrams",
       },
       {
@@ -194,7 +194,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         title: "Made to be read",
-        body: "Publish a note, canvas, project or a whole notebook as a clean page with a heading minimap, upvotes and private view counts.",
+        body: "Publish a note, canvas, stack or a whole project as a clean page with a heading minimap, upvotes and private view counts.",
       },
     ],
     chooseUs: [
@@ -218,7 +218,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         q: "How do the free plans compare?",
-        a: "Eraser's free plan has 5 files and 10 AI diagrams. Octonote AI's free plan has 10 notes, 5 canvases, 10 projects and 10 notebooks, with every feature.",
+        a: "Eraser's free plan has 5 files and 10 AI diagrams. Octonote AI's free plan has 10 notes, 5 canvases, 10 stacks and 10 projects, with every feature.",
       },
     ],
     sources: [
@@ -284,11 +284,11 @@ export const COMPARISONS: Comparison[] = [
     differences: [
       {
         title: "Draw next to your notes",
-        body: "Every project pairs a note with an infinite canvas. Sketch rough, let auto-shape clean it up, and drag the figure into the note — it stays in sync.",
+        body: "Every stack pairs a note with an infinite canvas. Sketch rough, let auto-shape clean it up, and drag the figure into the note — it stays in sync.",
       },
       {
         title: "Publishing is included",
-        body: "Publish a note, canvas, project or whole notebook as a clean page with a heading minimap, upvotes and private view counts, at no extra cost.",
+        body: "Publish a note, canvas, stack or whole project as a clean page with a heading minimap, upvotes and private view counts, at no extra cost.",
       },
       {
         title: "Same notes on web and phone",
@@ -372,7 +372,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         feature: "Free plan",
-        us: "10 notes, 5 canvases, 10 projects, 10 notebooks",
+        us: "10 notes, 5 canvases, 10 stacks, 10 projects",
         them: "Free forever: one scene, unlimited collaborators",
       },
       {
@@ -384,15 +384,15 @@ export const COMPARISONS: Comparison[] = [
     differences: [
       {
         title: "Words around the drawing",
-        body: "A project pairs a canvas with a full note: headings, math, code and Mermaid. Drag a group of shapes into the note as a figure and it stays in sync.",
+        body: "A stack pairs a canvas with a full note: headings, math, code and Mermaid. Drag a group of shapes into the note as a figure and it stays in sync.",
       },
       {
         title: "Organised work",
-        body: "Notes, canvases and projects live in notebooks, searchable by name, on any computer or phone.",
+        body: "Notes, canvases and stacks live in projects, searchable by name, on any computer or phone.",
       },
       {
         title: "Pages people can read",
-        body: "Publish a canvas, a note or a whole notebook as a page with your byline, upvotes and view counts — not just a board link.",
+        body: "Publish a canvas, a note or a whole project as a page with your byline, upvotes and view counts — not just a board link.",
       },
     ],
     chooseUs: [
@@ -445,7 +445,7 @@ export const COMPARISONS: Comparison[] = [
       { feature: "Infinite canvas", us: true, them: true },
       {
         feature: "Notes editor next to the canvas",
-        us: "Projects: one note + one canvas, split view",
+        us: "Stacks: one note + one canvas, side by side",
         them: "Miro Docs on the board",
       },
       { feature: "LaTeX math in notes", us: true, them: "Not documented" },
@@ -467,12 +467,12 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         feature: "Publish as a page",
-        us: "Byline, upvotes, view analytics, whole notebooks",
+        us: "Byline, upvotes, view analytics, whole projects",
         them: "Board sharing",
       },
       {
         feature: "Free plan",
-        us: "10 notes, 5 canvases, 10 projects, 10 notebooks",
+        us: "10 notes, 5 canvases, 10 stacks, 10 projects",
         them: "3 editable boards",
       },
       {
@@ -488,7 +488,7 @@ export const COMPARISONS: Comparison[] = [
       },
       {
         title: "Made to be published",
-        body: "Turn a project into a public page your readers can switch between note, split and canvas — with your byline, upvotes and view counts.",
+        body: "Turn a stack into a public page where readers see the note, the canvas or both side by side — with your byline, upvotes and view counts.",
       },
       {
         title: "Simple pricing for one person",

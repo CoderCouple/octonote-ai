@@ -2,7 +2,8 @@
 
 `octonote` — Octonote from your terminal, built for **AI agents** (Claude Code,
 Codex) as much as for people. Write notes from markdown, draw canvases from
-mermaid flowcharts, organise them in notebooks, publish and share — all
+mermaid flowcharts, put a note and a canvas side by side in a stack, make
+slide decks, organise everything in projects (folders), publish and share — all
 through the same API the app uses, with your permissions.
 
 ```bash
@@ -14,7 +15,7 @@ octonote setup claude          # or: octonote setup codex — teaches your agent
 Full docs — every command, Claude Code & Codex setup, troubleshooting:
 **https://octonote.ai/cli**
 
-Then just ask your agent: *“Write up the auth flow in my Architecture notebook,
+Then just ask your agent: *“Write up the auth flow in my Architecture project,
 with a diagram, and publish it.”*
 
 ## For agents
@@ -33,12 +34,32 @@ with a diagram, and publish it.”*
 octonote login | logout | whoami | workspace list|use | token list|revoke
 octonote note create|show|pull|push|append|rename
 octonote canvas create [--from-mermaid f.mmd | --file c.json] | redraw | pull | push
-octonote project create <name> --note doc.md --canvas-mermaid flow.mmd | show
-octonote notebook list|create|show
+octonote stack create <name> --note doc.md --canvas-mermaid flow.mmd | show
+octonote deck create|from|show|pull|push
+octonote project list|create|show          # projects are folders
 octonote list | search | open | move | delete --yes
 octonote publish | unpublish | share --email … --role viewer|editor | share --link view|edit|off
 octonote guide | setup claude|codex [--global] [--skill]
 ```
+
+## Upgrading from 0.x
+
+1.0 renames three things (existing ids keep working):
+
+- **Stacks** are one note + one canvas side by side — they used to be called
+  splits, and before that projects. New ids are `stk_…`; older `prj_…` ids
+  are stacks too. `octonote stack create|show` (`octonote split …` still
+  works). The old `octonote project create … --note/--canvas-*/--view` and
+  `project show prj_…` still make and show stacks, with a warning on stderr.
+- **Projects** are folders (ids `ntb_…`) — they were called notebooks.
+  `octonote project list|create|show`; every `--notebook` option is now
+  `--project`. `octonote notebook …` and `--notebook` / `-n` still work.
+- **Decks** are slides — they were called presentations.
+  `octonote deck …` (`octonote presentation …` still works).
+- JSON `kind` is `"stack"`, `"project"` or `"deck"`, and an item's folder is
+  in `projectId`; `list --kind` takes `stack`, `project` and `deck` (the old
+  words still work). The CLI talks to the API's `/stacks` and `/projects`
+  routes, so use 1.0 with the current API.
 
 ## Without a browser (CI, cloud agents)
 

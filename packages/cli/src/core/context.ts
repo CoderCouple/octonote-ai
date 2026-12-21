@@ -74,36 +74,36 @@ export async function createContext(
   };
 }
 
-export interface NotebookSummary {
+export interface ProjectSummary {
   id: string;
   name: string;
 }
 
-/** A notebook by id (ntb_…) or by exact name, case-insensitive. */
-export async function resolveNotebook(
+/** A project (folder) by id (ntb_…) or by exact name, case-insensitive. */
+export async function resolveProject(
   ctx: Ctx,
   ref: string,
-): Promise<NotebookSummary> {
+): Promise<ProjectSummary> {
   if (/^ntb_/.test(ref)) {
-    const { notebook } = await ctx.api.get<{ notebook: NotebookSummary }>(
-      `/notebooks/${ref}`,
+    const { project } = await ctx.api.get<{ project: ProjectSummary }>(
+      `/projects/${ref}`,
     );
-    return notebook;
+    return project;
   }
   const ws = await ctx.workspaceId();
-  const all = await ctx.api.get<NotebookSummary[]>(
-    `/workspaces/${ws}/notebooks`,
+  const all = await ctx.api.get<ProjectSummary[]>(
+    `/workspaces/${ws}/projects`,
   );
   const wanted = ref.trim().toLowerCase();
   const matches = all.filter((n) => n.name.trim().toLowerCase() === wanted);
   if (matches.length === 1) return matches[0]!;
   if (matches.length > 1) {
     throw usage(
-      `More than one notebook is called "${ref}".`,
+      `More than one project is called "${ref}".`,
       `Use its id: ${matches.map((m) => m.id).join(", ")}`,
     );
   }
-  throw new CliError(`No notebook called "${ref}".`, "NOT_FOUND", {
-    hint: "`octonote notebook list` shows them; `octonote notebook create` makes one.",
+  throw new CliError(`No project called "${ref}".`, "NOT_FOUND", {
+    hint: "`octonote project list` shows them; `octonote project create` makes one.",
   });
 }

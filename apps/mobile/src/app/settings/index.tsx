@@ -147,7 +147,7 @@ export default function Settings() {
 
       <Section
         title="Workspace"
-        description="The shared container for your projects, notes, and canvases."
+        description="The shared container for your projects, stacks, notes, and canvases."
       >
         <WorkspaceName
           c={c}
@@ -228,7 +228,7 @@ export default function Settings() {
           <Field
             first
             label="Delete workspace"
-            description="Removes all projects, notes, canvases, and shares. Cannot be undone."
+            description="Removes all projects, stacks, notes, canvases, and shares. Cannot be undone."
             stacked
           >
             <SmallButton
@@ -312,7 +312,7 @@ function NotificationsSection({ c }: { c: Palette }) {
       <Field
         first
         label="Email me when someone shares with me"
-        description="A note, canvas, project or notebook shared with your email."
+        description="A note, canvas, stack or project shared with your email."
       >
         <Switch
           value={prefs.data?.emailOnShare ?? true}
@@ -679,8 +679,8 @@ const styles = StyleSheet.create({
 const USAGE_ROWS: [LimitedKind, string][] = [
   ["page", "Notes"],
   ["canvas", "Canvases"],
+  ["stack", "Stacks"],
   ["project", "Projects"],
-  ["notebook", "Notebooks"],
 ];
 
 /** Plan, usage against the free limits, and the way to upgrade (on the web). */
@@ -703,7 +703,7 @@ function PlanSection({ c }: { c: Palette }) {
               ? billing?.currentPeriodEnd
                 ? `${billing.cancelAtPeriodEnd ? "Ends" : "Renews"} on ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.`
                 : undefined
-              : `Free includes ${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} projects, ${FREE_LIMIT} notebooks and one workspace.`
+              : `Free includes ${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} stacks, ${FREE_LIMIT} projects and one workspace.`
         }
       >
         <View style={[styles.badge, { backgroundColor: c.tint }]}>

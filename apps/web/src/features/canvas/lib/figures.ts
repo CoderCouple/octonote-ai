@@ -116,8 +116,8 @@ export async function syncFigures(
 }
 
 /**
- * Drag a whole figure out of the canvas into a note (e.g. in a project's
- * split view): while a single selected figure is being dragged, the note
+ * Drag a whole figure out of the canvas into a note (e.g. in a stack's
+ * stack view): while a single selected figure is being dragged, the note
  * under the pointer lights up; letting go there embeds the figure and calls
  * `onDropped` (the host undoes the move, so the figure stays put on the
  * canvas). Returns a cleanup function.

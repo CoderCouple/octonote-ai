@@ -18,15 +18,15 @@ export function updateDeckClientApi(deckId: string, body: DeckUpdate) {
   return clientApi.patch<Deck>(`/decks/${deckId}`, body);
 }
 
-export function moveDeckClientApi(deckId: string, notebookId: string | null) {
-  return clientApi.post<Deck>(`/decks/${deckId}/move`, { notebookId });
+export function moveDeckClientApi(deckId: string, projectId: string | null) {
+  return clientApi.post<Deck>(`/decks/${deckId}/move`, { projectId });
 }
 
 export function deleteDeckClientApi(deckId: string) {
   return clientApi.delete<Deck>(`/decks/${deckId}`);
 }
 
-/** Made on the server from a note, project or notebook (the "Let AI design it" path). */
+/** Made on the server from a note, stack or project (the "Let AI design it" path). */
 export function createDeckFromSourceClientApi(workspaceId: string, body: Partial<DeckFromSource> & Pick<DeckFromSource, "source">) {
   return clientApi.post<Deck>(`/workspaces/${workspaceId}/decks/from`, body);
 }

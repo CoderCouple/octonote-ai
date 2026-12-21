@@ -5,8 +5,8 @@
  * (title, byline, votes, share). Figures play the role headings play in a
  * note: a dash minimap on the right edge (hover → list; click zooms to the
  * figure; the dark dash follows the figure in the middle of the screen),
- * and on phones a Figures sheet. Opened inside a published notebook, the
- * notebook minimap sits on the left edge, as on notes.
+ * and on phones a Figures sheet. Opened inside a published project, the
+ * project minimap sits on the left edge, as on notes.
  */
 import {
   Group,
@@ -33,10 +33,10 @@ import {
   type CanvasViewState,
 } from "./canvas-readonly";
 import {
-  NotebookLine,
-  NotebookRail,
-  type NotebookContext,
-} from "./notebook-nav";
+  ProjectLine,
+  ProjectRail,
+  type ProjectContext,
+} from "./project-nav";
 import { HeaderSlot } from "./header-slot";
 import { shareThisPage } from "./reader-bar";
 import { VoteButtons, VotesProvider } from "./votes";
@@ -49,13 +49,13 @@ export function PublishedCanvas({
   canvas,
   slug,
   byline,
-  notebook,
+  project,
   back,
 }: {
   canvas: PublicCanvas;
   slug: string;
   byline: PublicByline;
-  notebook: NotebookContext | null;
+  project: ProjectContext | null;
   back: React.ReactNode;
 }) {
   const [api, setApi] = useState<CanvasViewApi | null>(null);
@@ -84,7 +84,7 @@ export function PublishedCanvas({
               {title}
             </h1>
             <p className="text-muted-foreground min-w-0 truncate text-sm">
-              {notebook ? `in ${notebook.name} · ` : null}
+              {project ? `in ${project.name} · ` : null}
               {author ? (
                 <span className="text-foreground-strong font-semibold">
                   {author}
@@ -113,8 +113,8 @@ export function PublishedCanvas({
 
         {/* Phones: a compact title strip under the site header. */}
         <header className="flex shrink-0 flex-col gap-0.5 border-b px-4 py-2 lg:hidden">
-          {notebook ? (
-            <NotebookLine nb={notebook} />
+          {project ? (
+            <ProjectLine nb={project} />
           ) : (
             <div className="[&>a]:mb-1">{back}</div>
           )}
@@ -138,7 +138,7 @@ export function PublishedCanvas({
             canvasId={canvas.id}
             canvasDocument={canvas.document}
             title={title}
-            notebook={notebook}
+            project={project}
             onReady={setApi}
           />
         </div>
@@ -151,20 +151,20 @@ export function PublishedCanvas({
  * The read-only canvas with its reading aids: the figures minimap on the
  * right edge and zoom controls (desktop), the floating votes · Figures ·
  * fit · share bar and the Figures sheet (phones). Used by published
- * canvases and by the canvas pane of published projects.
+ * canvases and by the canvas pane of published stacks.
  */
 export function CanvasStage({
   canvasId,
   canvasDocument,
   title,
-  notebook,
+  project,
   onReady,
 }: {
   canvasId: string;
   canvasDocument: unknown;
   title: string;
-  /** Read inside a published notebook: its minimap on the left edge. */
-  notebook: NotebookContext | null;
+  /** Read inside a published project: its minimap on the left edge. */
+  project: ProjectContext | null;
   onReady?: (api: CanvasViewApi) => void;
 }) {
   const [api, setApi] = useState<CanvasViewApi | null>(null);
@@ -200,9 +200,9 @@ export function CanvasStage({
                 <FiguresRail api={api!} activeId={view.activeFigureId} />
               </div>
             ) : null}
-            {notebook ? (
+            {project ? (
               <div className="absolute top-1/2 left-3 z-20 hidden -translate-y-1/2 lg:block">
-                <NotebookRail nb={notebook} />
+                <ProjectRail nb={project} />
               </div>
             ) : null}
 

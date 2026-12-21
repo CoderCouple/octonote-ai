@@ -3,7 +3,7 @@ import { EmbeddedDeck } from "@/features/decks/components/embedded-deck";
 import { PrintableDeck } from "@/features/decks/components/printable-deck";
 import { fetchPublishedChild, fetchPublishedRoot } from "@/features/public/lib/fetch-public";
 
-/** A published deck by slug (the root) or by id inside a published notebook; anything else is 404. */
+/** A published deck by slug (the root) or by id inside a published project; anything else is 404. */
 async function publishedDeck(slug: string, id?: string) {
   const view = id ? await fetchPublishedChild(slug, "deck", id) : await fetchPublishedRoot(slug);
   if (!view || view.resource.kind !== "deck") notFound();

@@ -1,6 +1,6 @@
 /**
  * Tab chips with counts plus the sort button — mirrors the web tabs. Lists use
- * access tabs (All / Private / Shared / Published); a notebook uses type tabs.
+ * access tabs (All / Private / Shared / Published); a project uses type tabs.
  */
 import type { Access } from "@octonote/shared";
 import { ArrowUpDown, LayoutGrid, List } from "lucide-react-native";

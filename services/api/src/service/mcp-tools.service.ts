@@ -17,10 +17,10 @@ import { figureApiId } from "@octonote/shared";
 import { FiguresService } from "./figures.service";
 import { canvasOutline, type CanvasOutline } from "./lib/canvas-outline";
 import { resourceUrl } from "./lib/resource-url";
-import { NotebooksService } from "./notebooks.service";
+import { ProjectsService } from "./projects.service";
 import { NoteMarkdownService } from "./note-markdown.service";
 import { PagesService } from "./pages.service";
-import { ProjectsService } from "./projects.service";
+import { StacksService } from "./stacks.service";
 import { SharesService } from "./shares.service";
 import { SharingSettingsService } from "./sharing-settings.service";
 import { DecksService } from "./decks.service";
@@ -37,17 +37,48 @@ export interface Actor {
 }
 
 export interface ItemRef {
-  kind: "note" | "canvas" | "project" | "notebook" | "presentation";
+  kind: "note" | "canvas" | "stack" | "project" | "deck";
   id: string;
   title: string;
   url: string;
-  notebookId?: string | null;
+  projectId?: string | null;
   updatedAt?: string;
 }
 
-const KIND_BY_PREFIX: Record<string, ResourceKind> = { pag: "page", cnv: "canvas", prj: "project", ntb: "notebook", dck: "deck" };
-const KIND_NAME: Record<ResourceKind, ItemRef["kind"]> = { page: "note", canvas: "canvas", project: "project", notebook: "notebook", deck: "presentation" };
+/** Kind by id prefix. Stacks made before 2026-12-20 have prj_ ids, newer ones stk_. */
+const KIND_BY_PREFIX: Record<string, ResourceKind> = { pag: "page", cnv: "canvas", stk: "stack", prj: "stack", ntb: "project", dck: "deck" };
+const KIND_NAME: Record<ResourceKind, ItemRef["kind"]> = { page: "note", canvas: "canvas", stack: "stack", project: "project", deck: "deck" };
 const VIEWS = { notes: "notes", canvas: "canvas", split: "split" } as const;
+
+/** What people and assistants call each kind (the same words as ItemRef now). */
+export type KindLabel = ItemRef["kind"];
+export const KIND_LABEL: Record<ItemRef["kind"], KindLabel> = {
+  note: "note",
+  canvas: "canvas",
+  stack: "stack",
+  project: "project",
+  deck: "deck",
+};
+
+/** A kind an assistant named, including the old words (split, notebook, presentation) → the ItemRef kind. */
+export function kindFromLabel(label: string): ItemRef["kind"] | undefined {
+  const map: Record<string, ItemRef["kind"]> = {
+    note: "note",
+    canvas: "canvas",
+    stack: "stack",
+    split: "stack",
+    project: "project",
+    notebook: "project",
+    deck: "deck",
+    presentation: "deck",
+  };
+  return map[label];
+}
+
+/** A tool result as an assistant should read it. Item kinds already use the words people read, so it's returned as is. */
+export function forModel<T>(value: T): T {
+  return value;
+}
 
 /** An interactive block in the card: a video, a custom app in its sandbox, or a tile that opens it in Octonote. */
 export type PreviewEmbed =
@@ -70,11 +101,11 @@ export interface ItemPreview {
   url: string;
   publicUrl: string | null;
   /**
-   * A note's content (or a project's note) as HTML, each top-level block
+   * A note's content (or a stack's note) as HTML, each top-level block
    * wrapped in `<div data-b="…">` so the card can anchor comments.
    */
   html?: string;
-  /** The note comments go to (a project's own note for projects). */
+  /** The note comments go to (a stack's own note for stacks). */
   noteId?: string | null;
   /**
    * Blocks the card draws itself, in note order: the HTML has an empty
@@ -86,11 +117,11 @@ export interface ItemPreview {
   version?: string | null;
   /** Whether this person may edit the note, so the card offers comments. */
   canComment?: boolean;
-  /** A canvas's (or a project's canvas's) PNG snapshot. */
+  /** A canvas's (or a stack's canvas's) PNG snapshot. */
   thumbnailUrl?: string | null;
   /** The canvas drawn as vectors, so the card can show it without a snapshot. */
   outline?: CanvasOutline | null;
-  /** A notebook's contents. */
+  /** A project's contents. */
   items?: ItemRef[];
 }
 
@@ -113,7 +144,7 @@ const BLOCK_NAME: Record<string, string> = {
 export function kindOf(id: string): ResourceKind {
   const kind = KIND_BY_PREFIX[id.slice(0, 3)];
   if (!kind || id[3] !== "_") {
-    throw BadRequest(`"${id}" isn't an Octonote id. Ids look like pag_… (note), cnv_… (canvas), prj_… (project) or ntb_… (notebook).`);
+    throw BadRequest(`"${id}" isn't an Octonote id. Ids look like pag_… (note), cnv_… (canvas), stk_… or prj_… (stack), ntb_… (project) or dck_… (deck).`);
   }
   return kind;
 }
@@ -132,8 +163,8 @@ export class McpToolsService {
     private readonly members: WorkspaceMembersRepository,
     private readonly pages: PagesService,
     private readonly canvases: CanvasesService,
+    private readonly stacks: StacksService,
     private readonly projects: ProjectsService,
-    private readonly notebooks: NotebooksService,
     private readonly noteMarkdown: NoteMarkdownService,
     private readonly diagrams: CanvasDiagramService,
     private readonly settings: SharingSettingsService,
@@ -143,9 +174,9 @@ export class McpToolsService {
     @Optional() private readonly decksService?: DecksService,
   ) {}
 
-  /** Presentations; absent only in tests that don't wire them. */
+  /** Decks; absent only in tests that don't wire them. */
   private get decks(): DecksService {
-    if (!this.decksService) throw BadRequest("Presentations aren't available here.");
+    if (!this.decksService) throw BadRequest("Decks aren't available here.");
     return this.decksService;
   }
 
@@ -227,44 +258,44 @@ export class McpToolsService {
     return pick.workspaceId;
   }
 
-  async resolveNotebook(userId: string, nameOrId: string, workspaceId?: string): Promise<string> {
+  async resolveProject(userId: string, nameOrId: string, workspaceId?: string): Promise<string> {
     if (nameOrId.startsWith("ntb_")) return nameOrId;
-    const all = await this.notebooks.listForWorkspace(await this.workspaceId(userId, workspaceId), userId);
+    const all = await this.projects.listForWorkspace(await this.workspaceId(userId, workspaceId), userId);
     const exact = all.filter((n) => n.name === nameOrId);
     const loose = exact.length ? exact : all.filter((n) => n.name.toLowerCase() === nameOrId.toLowerCase());
     if (loose.length === 1) return loose[0]!.id;
-    if (!loose.length) throw NotFound(`No notebook named "${nameOrId}". list_items with kind "notebook" shows them.`);
-    throw BadRequest(`More than one notebook is named "${nameOrId}"; use its id.`);
+    if (!loose.length) throw NotFound(`No project named "${nameOrId}". list_items with kind "project" shows them.`);
+    throw BadRequest(`More than one project is named "${nameOrId}"; use its id.`);
   }
 
   // --- Find ------------------------------------------------------------------
 
-  async list(userId: string, opts: { kind?: ItemRef["kind"]; notebook?: string; workspaceId?: string } = {}): Promise<ItemRef[]> {
-    if (opts.notebook) {
-      const c = await this.notebooks.getContents(await this.resolveNotebook(userId, opts.notebook, opts.workspaceId), userId);
+  async list(userId: string, opts: { kind?: ItemRef["kind"]; project?: string; workspaceId?: string } = {}): Promise<ItemRef[]> {
+    if (opts.project) {
+      const c = await this.projects.getContents(await this.resolveProject(userId, opts.project, opts.workspaceId), userId);
       const items = [
-        ...c.notes.map((n) => ref("page", n.id, n.title, { notebookId: n.notebookId, updatedAt: n.updatedAt.toISOString() })),
-        ...c.canvases.map((n) => ref("canvas", n.id, n.title, { notebookId: n.notebookId, updatedAt: n.updatedAt.toISOString() })),
-        ...c.projects.map((p) => ref("project", p.id, p.name, { notebookId: p.notebookId, updatedAt: p.updatedAt.toISOString() })),
-        ...c.decks.map((d) => ref("deck", d.id, d.title, { notebookId: d.notebookId, updatedAt: d.updatedAt.toISOString() })),
+        ...c.notes.map((n) => ref("page", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
+        ...c.canvases.map((n) => ref("canvas", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
+        ...c.stacks.map((p) => ref("stack", p.id, p.name, { projectId: p.projectId, updatedAt: p.updatedAt.toISOString() })),
+        ...c.decks.map((d) => ref("deck", d.id, d.title, { projectId: d.projectId, updatedAt: d.updatedAt.toISOString() })),
       ];
       return opts.kind ? items.filter((i) => i.kind === opts.kind) : items;
     }
     const ws = await this.workspaceId(userId, opts.workspaceId);
     const want = (k: ItemRef["kind"]) => !opts.kind || opts.kind === k;
-    const [notes, canvases, projects, notebooks, decks] = await Promise.all([
+    const [notes, canvases, stacks, projects, decks] = await Promise.all([
       want("note") ? this.pages.listStandalone(ws, userId) : [],
       want("canvas") ? this.canvases.listStandalone(ws, userId) : [],
+      want("stack") ? this.stacks.listForWorkspace(ws, userId) : [],
       want("project") ? this.projects.listForWorkspace(ws, userId) : [],
-      want("notebook") ? this.notebooks.listForWorkspace(ws, userId) : [],
-      want("presentation") && this.decksService ? this.decksService.list(ws, userId) : [],
+      want("deck") && this.decksService ? this.decksService.list(ws, userId) : [],
     ]);
     return [
-      ...notes.map((n) => ref("page", n.id, n.title, { notebookId: n.notebookId, updatedAt: n.updatedAt.toISOString() })),
-      ...canvases.map((n) => ref("canvas", n.id, n.title, { notebookId: n.notebookId, updatedAt: n.updatedAt.toISOString() })),
-      ...projects.map((p) => ref("project", p.id, p.name, { notebookId: p.notebookId, updatedAt: p.updatedAt.toISOString() })),
-      ...notebooks.map((n) => ref("notebook", n.id, n.name, { updatedAt: n.updatedAt.toISOString() })),
-      ...decks.map((d) => ref("deck", d.id, d.title, { notebookId: d.notebookId, updatedAt: d.updatedAt.toISOString() })),
+      ...notes.map((n) => ref("page", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
+      ...canvases.map((n) => ref("canvas", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
+      ...stacks.map((p) => ref("stack", p.id, p.name, { projectId: p.projectId, updatedAt: p.updatedAt.toISOString() })),
+      ...projects.map((n) => ref("project", n.id, n.name, { updatedAt: n.updatedAt.toISOString() })),
+      ...decks.map((d) => ref("deck", d.id, d.title, { projectId: d.projectId, updatedAt: d.updatedAt.toISOString() })),
     ].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   }
 
@@ -292,7 +323,7 @@ export class McpToolsService {
     return scored.slice(0, limit).map((s) => s.item);
   }
 
-  /** One item as text an assistant can read: a note's markdown, a project's note, a notebook's contents. */
+  /** One item as text an assistant can read: a note's markdown, a stack's note, a project's (folder's) contents. */
   async fetch(userId: string, id: string): Promise<ItemRef & { text: string }> {
     const kind = kindOf(id);
     if (kind === "page") {
@@ -306,13 +337,13 @@ export class McpToolsService {
         text: `Canvas "${canvas.title}": a drawing of shapes and arrows, viewable at its link. Canvases can be redrawn from a mermaid flowchart or class diagram.`,
       };
     }
-    if (kind === "project") {
-      const p = await this.projects.getOne(id, userId);
+    if (kind === "stack") {
+      const p = await this.stacks.getOne(id, userId);
       const note = p.noteId ? await this.noteMarkdown.read(p.noteId, userId) : null;
       return {
-        ...ref("project", id, p.project.name),
+        ...ref("stack", id, p.stack.name),
         text: [
-          `Project "${p.project.name}": note ${p.noteId ?? "—"} and canvas ${p.canvasId ?? "—"}, side by side.`,
+          `Stack "${p.stack.name}": note ${p.noteId ?? "—"} and canvas ${p.canvasId ?? "—"}, side by side.`,
           note ? `\n## Note\n\n${note.markdown}` : "",
         ].join("\n"),
       };
@@ -321,16 +352,16 @@ export class McpToolsService {
       const { deck } = await this.decks.getOne(id, userId);
       return { ...ref("deck", id, deck.title), text: deckText(deck.title, deck.document) };
     }
-    const c = await this.notebooks.getContents(id, userId);
+    const c = await this.projects.getContents(id, userId);
     const lines = [
       ...c.notes.map((n) => `- note ${n.id}: ${n.title}`),
       ...c.canvases.map((n) => `- canvas ${n.id}: ${n.title}`),
-      ...c.projects.map((p) => `- project ${p.id}: ${p.name}`),
-      ...c.decks.map((d) => `- presentation ${d.id}: ${d.title}`),
+      ...c.stacks.map((p) => `- stack ${p.id}: ${p.name}`),
+      ...c.decks.map((d) => `- deck ${d.id}: ${d.title}`),
     ];
     return {
-      ...ref("notebook", id, c.notebook.name),
-      text: `Notebook "${c.notebook.name}" holds ${lines.length} item(s):\n${lines.join("\n") || "(empty)"}`,
+      ...ref("project", id, c.project.name),
+      text: `Project "${c.project.name}" holds ${lines.length} item(s):\n${lines.join("\n") || "(empty)"}`,
     };
   }
 
@@ -404,13 +435,13 @@ export class McpToolsService {
       const { canvas } = await this.canvases.getOne(id, userId);
       return { ...ref(kind, id, canvas.title), publicUrl, thumbnailUrl: canvas.thumbnailUrl, outline: await this.outline(canvas, userId) };
     }
-    if (kind === "project") {
-      const p = await this.projects.getOne(id, userId);
+    if (kind === "stack") {
+      const p = await this.stacks.getOne(id, userId);
       const loaded = p.noteId ? await this.pages.getOne(p.noteId, userId) : null;
       const note = loaded?.page ?? null;
       const canvas = p.canvasId ? (await this.canvases.getOne(p.canvasId, userId)).canvas : null;
       return {
-        ...ref(kind, id, p.project.name),
+        ...ref(kind, id, p.stack.name),
         publicUrl,
         ...(note ? await this.previewHtml(note.document) : { html: "", embeds: [] }),
         noteId: note?.id ?? null,
@@ -421,20 +452,20 @@ export class McpToolsService {
       };
     }
     if (kind === "deck") {
-      // The card shows a presentation as its outline; presenting happens in Octonote.
+      // The card shows a deck as its outline; presenting happens in Octonote.
       const { deck } = await this.decks.getOne(id, userId);
       return { ...ref(kind, id, deck.title), publicUrl, html: deckHtml(deck.document), embeds: [] };
     }
-    return { ...ref(kind, id, (await this.notebooks.getContents(id, userId)).notebook.name), publicUrl, items: await this.list(userId, { notebook: id }) };
+    return { ...ref(kind, id, (await this.projects.getContents(id, userId)).project.name), publicUrl, items: await this.list(userId, { project: id }) };
   }
 
   // --- Write -----------------------------------------------------------------
 
-  async createNote(userId: string, input: { title: string; markdown?: string; notebook?: string; workspaceId?: string }) {
-    const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook, input.workspaceId) : undefined;
+  async createNote(userId: string, input: { title: string; markdown?: string; project?: string; workspaceId?: string }) {
+    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
     const page = await this.noteMarkdown.create(
       await this.workspaceId(userId, input.workspaceId),
-      { title: input.title.slice(0, 120) || "Untitled", ...(notebookId ? { notebookId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
+      { title: input.title.slice(0, 120) || "Untitled", ...(projectId ? { projectId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
       userId,
     );
     return ref("page", page.id, page.title);
@@ -449,12 +480,12 @@ export class McpToolsService {
     return ref("page", page.id, page.title);
   }
 
-  async createCanvas(userId: string, input: { title: string; mermaid?: string; diagram?: string; notebook?: string; workspaceId?: string }) {
-    const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook, input.workspaceId) : undefined;
+  async createCanvas(userId: string, input: { title: string; mermaid?: string; diagram?: string; project?: string; workspaceId?: string }) {
+    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
     if (input.diagram?.trim()) {
       const canvas = await this.diagrams.createFromDiagram(
         await this.workspaceId(userId, input.workspaceId),
-        { title: input.title.slice(0, 120) || "Untitled canvas", ...(notebookId ? { notebookId } : {}) },
+        { title: input.title.slice(0, 120) || "Untitled canvas", ...(projectId ? { projectId } : {}) },
         input.diagram,
         userId,
       );
@@ -462,7 +493,7 @@ export class McpToolsService {
     }
     const canvas = await this.diagrams.create(
       await this.workspaceId(userId, input.workspaceId),
-      { title: input.title.slice(0, 120) || "Untitled canvas", ...(notebookId ? { notebookId } : {}), ...(input.mermaid ? { mermaid: input.mermaid } : {}) },
+      { title: input.title.slice(0, 120) || "Untitled canvas", ...(projectId ? { projectId } : {}), ...(input.mermaid ? { mermaid: input.mermaid } : {}) },
       userId,
     );
     return ref("canvas", canvas.id, canvas.title);
@@ -481,43 +512,43 @@ export class McpToolsService {
     return ref("canvas", canvas.id, canvas.title);
   }
 
-  /** A project with its note and canvas filled in — removed again if filling fails. */
-  async createProject(
+  /** A stack with its note and canvas filled in — removed again if filling fails. */
+  async createStack(
     userId: string,
-    input: { title: string; noteMarkdown?: string; canvasDiagram?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; notebook?: string },
+    input: { title: string; noteMarkdown?: string; canvasDiagram?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; project?: string },
   ) {
-    const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook) : undefined;
-    const { project, noteId, canvasId } = await this.projects.create(
+    const projectId = input.project ? await this.resolveProject(userId, input.project) : undefined;
+    const { stack, noteId, canvasId } = await this.stacks.create(
       await this.workspaceId(userId),
-      { name: input.title.slice(0, 120) || "Untitled project", ...(notebookId ? { notebookId } : {}) },
+      { name: input.title.slice(0, 120) || "Untitled stack", ...(projectId ? { projectId } : {}) },
       userId,
     );
     try {
-      await this.projects.update(project.id, { settings: { defaultView: VIEWS[input.view ?? "split"] } }, userId);
+      await this.stacks.update(stack.id, { settings: { defaultView: VIEWS[input.view ?? "split"] } }, userId);
       if (input.noteMarkdown?.trim() && noteId) await this.noteMarkdown.replace(noteId, input.noteMarkdown, undefined, userId);
       if (input.canvasDiagram?.trim() && canvasId) await this.diagrams.replaceWithDiagram(canvasId, input.canvasDiagram, undefined, userId);
       else if (input.canvasMermaid?.trim() && canvasId) await this.diagrams.replace(canvasId, input.canvasMermaid, undefined, userId);
     } catch (err) {
-      await this.projects.archive(project.id, userId).catch(() => {});
+      await this.stacks.archive(stack.id, userId).catch(() => {});
       throw err;
     }
-    return { ...ref("project", project.id, project.name), noteId, canvasId };
+    return { ...ref("stack", stack.id, stack.name), noteId, canvasId };
   }
 
   /**
-   * A presentation: from slide markdown (--- between slides, ??? before a
-   * slide's notes), or made from a note, project or notebook (the original
+   * A deck: from slide markdown (--- between slides, ??? before a
+   * slide's notes), or made from a note, stack or project (the original
    * stays as it is; design "ai" lets a model plan it).
    */
   async createDeck(
     userId: string,
-    input: { title?: string; markdown?: string; from?: string; split?: "heading" | "divider"; design?: "rules" | "ai"; notebook?: string; workspaceId?: string },
+    input: { title?: string; markdown?: string; from?: string; split?: "heading" | "divider"; design?: "rules" | "ai"; project?: string; workspaceId?: string },
   ) {
     const ws = await this.workspaceId(userId, input.workspaceId);
-    const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook, input.workspaceId) : undefined;
+    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
     if (input.from) {
       const kind = kindOf(input.from);
-      if (kind !== "page" && kind !== "project" && kind !== "notebook") throw BadRequest("A presentation is made from a note, project or notebook.");
+      if (kind !== "page" && kind !== "stack" && kind !== "project") throw BadRequest("A deck is made from a note, stack or project.");
       const deck = await this.decks.createFromSource(
         ws,
         {
@@ -526,7 +557,7 @@ export class McpToolsService {
           onePerSlide: true,
           design: input.design ?? "rules",
           ...(input.title ? { title: input.title.slice(0, 120) } : {}),
-          ...(notebookId ? { notebookId } : {}),
+          ...(projectId ? { projectId } : {}),
         },
         userId,
       );
@@ -534,15 +565,15 @@ export class McpToolsService {
     }
     const deck = await this.decks.create(
       ws,
-      { title: input.title?.slice(0, 120) || "Untitled presentation", ...(notebookId ? { notebookId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
+      { title: input.title?.slice(0, 120) || "Untitled deck", ...(projectId ? { projectId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
       userId,
     );
     return { ...ref("deck", deck.id, deck.title), slides: slideCount(deck.document) };
   }
 
-  async createNotebook(userId: string, input: { name: string }) {
-    const nb = await this.notebooks.create(await this.workspaceId(userId), { name: input.name.slice(0, 120) }, userId);
-    return ref("notebook", nb.id, nb.name);
+  async createProject(userId: string, input: { name: string }) {
+    const nb = await this.projects.create(await this.workspaceId(userId), { name: input.name.slice(0, 120) }, userId);
+    return ref("project", nb.id, nb.name);
   }
 
   async rename(userId: string, input: { id: string; name: string }) {
@@ -550,29 +581,29 @@ export class McpToolsService {
     const name = input.name.slice(0, 120);
     if (kind === "page") return ref(kind, input.id, (await this.pages.update(input.id, { title: name }, userId)).title);
     if (kind === "canvas") return ref(kind, input.id, (await this.canvases.update(input.id, { title: name }, userId)).title);
-    if (kind === "project") return ref(kind, input.id, (await this.projects.update(input.id, { name }, userId)).name);
+    if (kind === "stack") return ref(kind, input.id, (await this.stacks.update(input.id, { name }, userId)).name);
     if (kind === "deck") return ref(kind, input.id, (await this.decks.update(input.id, { title: name }, userId)).title);
-    return ref(kind, input.id, (await this.notebooks.update(input.id, { name }, userId)).name);
+    return ref(kind, input.id, (await this.projects.update(input.id, { name }, userId)).name);
   }
 
-  async move(userId: string, input: { id: string; notebook: string | null }) {
+  async move(userId: string, input: { id: string; project: string | null }) {
     const kind = kindOf(input.id);
-    if (kind === "notebook") throw BadRequest("Notebooks can't go inside notebooks.");
-    const notebookId = input.notebook ? await this.resolveNotebook(userId, input.notebook) : null;
+    if (kind === "project") throw BadRequest("Projects can't go inside projects.");
+    const projectId = input.project ? await this.resolveProject(userId, input.project) : null;
     if (kind === "page") {
-      const p = await this.pages.moveToNotebook(input.id, notebookId, userId);
-      return ref(kind, p.id, p.title, { notebookId: p.notebookId });
+      const p = await this.pages.moveToProject(input.id, projectId, userId);
+      return ref(kind, p.id, p.title, { projectId: p.projectId });
     }
     if (kind === "canvas") {
-      const c = await this.canvases.moveToNotebook(input.id, notebookId, userId);
-      return ref(kind, c.id, c.title, { notebookId: c.notebookId });
+      const c = await this.canvases.moveToProject(input.id, projectId, userId);
+      return ref(kind, c.id, c.title, { projectId: c.projectId });
     }
     if (kind === "deck") {
-      const d = await this.decks.moveToNotebook(input.id, notebookId, userId);
-      return ref(kind, d.id, d.title, { notebookId: d.notebookId });
+      const d = await this.decks.moveToProject(input.id, projectId, userId);
+      return ref(kind, d.id, d.title, { projectId: d.projectId });
     }
-    const p = await this.projects.moveToNotebook(input.id, notebookId, userId);
-    return ref(kind, p.id, p.name, { notebookId: p.notebookId });
+    const p = await this.stacks.moveToProject(input.id, projectId, userId);
+    return ref(kind, p.id, p.name, { projectId: p.projectId });
   }
 
   // --- Publish, share, delete (only when the person asked) -------------------
@@ -608,13 +639,13 @@ export class McpToolsService {
     const kind = kindOf(input.id);
     if (kind === "page") await this.pages.softDelete(input.id, userId);
     else if (kind === "canvas") await this.canvases.softDelete(input.id, userId);
-    else if (kind === "project") await this.projects.archive(input.id, userId);
+    else if (kind === "stack") await this.stacks.archive(input.id, userId);
     else if (kind === "deck") await this.decks.softDelete(input.id, userId);
-    else await this.notebooks.delete(input.id, userId);
+    else await this.projects.delete(input.id, userId);
     return {
       id: input.id,
       deleted: true,
-      ...(kind === "notebook" ? { note: "The notebook's items moved to the top level; nothing inside was deleted." } : {}),
+      ...(kind === "project" ? { note: "The project's items moved to the top level; nothing inside was deleted." } : {}),
     };
   }
 }
@@ -636,16 +667,16 @@ const slideHeading = (s: OutlineSlide) => {
   return textOf(box?.blocks?.find((b) => b.type === "heading") ?? box?.blocks?.find((b) => textOf(b)));
 };
 
-/** A presentation as text an assistant can read: each slide's title, how many objects it has, and its notes. */
+/** A deck as text an assistant can read: each slide's title, how many objects it has, and its notes. */
 function deckText(title: string, document: unknown): string {
   const slides = slidesOf(document);
   const lines = slides.map((s, i) => `${i + 1}. ${slideHeading(s) || "(no title)"} [${(s.elements ?? []).length} object(s)${s.hidden ? ", hidden" : ""}]${s.notes ? `\n   notes: ${s.notes.replace(/\s+/g, " ").slice(0, 300)}` : ""}`);
-  return `Presentation "${title}", ${slides.length} slide(s):\n${lines.join("\n") || "(empty)"}\nPresent it from its link in Octonote.`;
+  return `Deck "${title}", ${slides.length} slide(s):\n${lines.join("\n") || "(empty)"}\nPresent it from its link in Octonote.`;
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** The card's view of a presentation: its slides as a numbered outline. */
+/** The card's view of a deck: its slides as a numbered outline. */
 function deckHtml(document: unknown): string {
   const items = slidesOf(document)
     .filter((s) => !s.hidden)

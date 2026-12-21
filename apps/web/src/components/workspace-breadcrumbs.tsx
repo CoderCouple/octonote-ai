@@ -20,10 +20,10 @@ const ROUTE_LABELS: Record<string, string> = {
   home: "Home",
   notes: "Notes",
   canvases: "Canvases",
+  decks: "Decks",
   projects: "Projects",
-  decks: "Presentations",
-  notebooks: "Notebooks",
-  studio: "Studio",
+  stacks: "Stacks",
+  interactivity: "Interactivity",
   collections: "Collections",
   shared: "Shared",
   settings: "Settings",
@@ -91,12 +91,16 @@ function leafLabel(tab: string | undefined): string {
   switch (tab) {
     case "projects":
       return "Project";
+    case "stacks":
+      return "Stack";
+    case "decks":
+      return "Deck";
     case "notes":
       return "Note";
     case "canvas":
       return "Canvas";
-    case "studio":
-      return "Item";
+    case "interactivity":
+      return "Interactive component";
     case "collections":
       return "Collection";
     case "admin":

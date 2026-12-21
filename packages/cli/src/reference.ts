@@ -38,7 +38,8 @@ export interface Reference {
 
 function options(cmd: Command): RefOption[] {
   return cmd.options
-    .filter((o) => !["--help", "--version"].includes(o.long ?? ""))
+    // Hidden options are old names kept for compatibility (e.g. --notebook).
+    .filter((o) => !o.hidden && !["--help", "--version"].includes(o.long ?? ""))
     .map((o) => ({
       flags: o.flags,
       description: o.description,
@@ -53,6 +54,8 @@ export function buildReference(program: Command, version: string): Reference {
   const commands: RefCommand[] = [];
   const walk = (cmd: Command, prefix: string[]) => {
     for (const sub of cmd.commands) {
+      // Hidden commands are old names kept for compatibility (e.g. `notebook`).
+      if ((sub as unknown as { _hidden?: boolean })._hidden) continue;
       const path = [...prefix, sub.name()];
       if (sub.commands.length) {
         walk(sub, path);

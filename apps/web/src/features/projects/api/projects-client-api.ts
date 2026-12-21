@@ -1,20 +1,16 @@
 import { clientApi } from "@/lib/api/client-fetch";
-import type { Project, ProjectCreate, ProjectUpdate, ProjectWithPair } from "../types";
+import type { Project, ProjectCreate, ProjectUpdate } from "../types";
 
 export function createProjectClientApi(workspaceId: string, body: ProjectCreate) {
-  return clientApi.post<ProjectWithPair>(`/workspaces/${workspaceId}/projects`, body);
+  return clientApi.post<Project>(`/workspaces/${workspaceId}/projects`, body);
 }
 
 export function updateProjectClientApi(projectId: string, body: ProjectUpdate) {
   return clientApi.patch<Project>(`/projects/${projectId}`, body);
 }
 
-export function archiveProjectClientApi(projectId: string) {
-  return clientApi.delete<Project>(`/projects/${projectId}`);
-}
-
-export function moveProjectClientApi(projectId: string, notebookId: string | null) {
-  return clientApi.post<Project>(`/projects/${projectId}/move`, { notebookId });
+export function deleteProjectClientApi(projectId: string) {
+  return clientApi.delete<void>(`/projects/${projectId}`);
 }
 
 export function listProjectsClientApi(workspaceId: string) {

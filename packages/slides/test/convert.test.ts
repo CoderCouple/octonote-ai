@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   blockText, heading, paragraph, type NoteBlock } from "../src/index.js";
-import { planFromNote, planFromNotebook, planFromProject } from "../src/convert.js";
+import { planFromNote, planFromProject, planFromStack } from "../src/convert.js";
 import { legacyDeckProblems as deckProblems, type LegacySlide } from "../src/legacy.js";
 
 /** A planned (fixed-layout) slide's title: its first heading. */
@@ -90,12 +90,12 @@ describe("note → deck", () => {
   });
 });
 
-describe("project and notebook → deck", () => {
+describe("stack and project → deck", () => {
   const canvasDoc = { version: 1, items: [{ id: "frame-1", type: "frame" }] };
   const canvas = { title: "Diagram", canvasId: "cnv_1", slides: [{ itemId: "frame-1", title: "Encoder" }, { itemId: "fig-2", title: "Decoder" }], document: canvasDoc };
 
-  it("a project's note slides, then one canvas slide per frame or figure", () => {
-    const deck = planFromProject({ title: "Transformer", note: { title: "ignored", blocks: [heading("Idea", 2), bullet("x")] }, canvas });
+  it("a stack's note slides, then one canvas slide per frame or figure", () => {
+    const deck = planFromStack({ title: "Transformer", note: { title: "ignored", blocks: [heading("Idea", 2), bullet("x")] }, canvas });
     expect(deck.slides.map((s) => [s.layout, slideTitle(s), s.canvas?.itemId ?? null])).toEqual([
       ["title", "Transformer", null],
       ["content", "Idea", null],
@@ -108,20 +108,20 @@ describe("project and notebook → deck", () => {
   });
 
   it("a canvas with no frames or figures is one slide of the whole canvas", () => {
-    const deck = planFromProject({ title: "P", note: null, canvas: { ...canvas, slides: [] } });
+    const deck = planFromStack({ title: "P", note: null, canvas: { ...canvas, slides: [] } });
     expect(deck.slides.map((s) => [s.layout, s.canvas ?? null])).toEqual([
       ["title", null],
       ["canvas", { canvasId: "cnv_1", itemId: null }],
     ]);
   });
 
-  it("a notebook is a title slide, then a section per item in order", () => {
-    const deck = planFromNotebook({
+  it("a project is a title slide, then a section per item in order", () => {
+    const deck = planFromProject({
       title: "Transformers",
       items: [
         { kind: "page", title: "Attention", blocks: [paragraph("intro"), heading("QKV", 2), bullet("q")] },
         { kind: "canvas", ...canvas },
-        { kind: "project", title: "Training", note: { title: "", blocks: [] }, canvas: null },
+        { kind: "stack", title: "Training", note: { title: "", blocks: [] }, canvas: null },
       ],
     });
     expect(deck.slides.map((s) => [s.layout, slideTitle(s)])).toEqual([

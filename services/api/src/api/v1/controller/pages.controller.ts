@@ -7,7 +7,7 @@ import { SupabaseAuthGuard } from "../../../auth/supabase-auth.guard";
 import { ZodValidationPipe } from "../../../common/zod-validation.pipe";
 import { NoteMarkdownService } from "../../../service/note-markdown.service";
 import { PagesService } from "../../../service/pages.service";
-import { MoveToNotebookSchema, type MoveToNotebook } from "../request/notebook.request";
+import { MoveToProjectSchema, type MoveToProject } from "../request/project.request";
 import {
   PageCreateSchema,
   PageUpdateSchema,
@@ -25,7 +25,7 @@ export class PagesController {
     private readonly noteMarkdown: NoteMarkdownService,
   ) {}
 
-  /** Standalone notes (not owned by a project), each with its notebookId. */
+  /** Standalone notes (not owned by a stack), each with its projectId. */
   @Get("workspaces/:workspaceId/pages")
   @UseGuards(SupabaseAuthGuard)
   async list(
@@ -79,10 +79,10 @@ export class PagesController {
   @UseGuards(SupabaseAuthGuard)
   async move(
     @Param("id", IdParam) id: string,
-    @Body(new ZodValidationPipe(MoveToNotebookSchema)) body: MoveToNotebook,
+    @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<PageDto> {
-    return pageToDto(await this.pages.moveToNotebook(id, body.notebookId, req.user.id));
+    return pageToDto(await this.pages.moveToProject(id, body.projectId, req.user.id));
   }
 
   @Delete("pages/:id")

@@ -3,19 +3,19 @@ import {
   accessOf,
   CreateButton,
   LibraryTable,
-  notebookLookup,
+  projectLookup,
 } from "@/features/library";
-import { listNotebooksApi } from "@/features/notebooks/api/notebooks-api";
+import { listProjectsApi } from "@/features/projects/api/projects-api";
 import { activeWorkspaceId } from "../../_lib";
 
 export default async function CanvasesPage() {
   const workspaceId = await activeWorkspaceId();
   if (!workspaceId) return null;
-  const [canvases, notebooks] = await Promise.all([
+  const [canvases, projects] = await Promise.all([
     listCanvasesApi(workspaceId),
-    listNotebooksApi(workspaceId),
+    listProjectsApi(workspaceId),
   ]);
-  const lookup = notebookLookup(notebooks);
+  const lookup = projectLookup(projects);
   return (
     <LibraryTable
       workspaceId={workspaceId}
@@ -24,8 +24,8 @@ export default async function CanvasesPage() {
       emptyKind="canvas"
       emptyMessage="No canvases yet. Create one to start drawing."
       rows={canvases.map((c) => {
-        const { notebook, notebookName, publishedVia } = lookup(
-          c.notebookId,
+        const { project, projectName, publishedVia } = lookup(
+          c.projectId,
           c,
         );
         return {
@@ -33,9 +33,9 @@ export default async function CanvasesPage() {
           id: c.id,
           title: c.title,
           thumbnailUrl: c.thumbnailUrl,
-          notebookId: c.notebookId,
-          notebookName,
-          access: accessOf(c, notebook),
+          projectId: c.projectId,
+          projectName,
+          access: accessOf(c, project),
           publishedVia,
           sharedCount: c.sharedCount,
           owner: c.creator?.name ?? null,

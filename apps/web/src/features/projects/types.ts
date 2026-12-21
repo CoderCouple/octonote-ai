@@ -1,6 +1,18 @@
-import type { Project, ProjectCreate, ProjectUpdate, ProjectView } from "@octonote/shared";
+import type { Project, ProjectCreate, ProjectStudioItem, ProjectUpdate } from "@octonote/shared";
+import type { CanvasSummary } from "@/features/canvas";
+import type { DeckSummary } from "@/features/decks";
+import type { NoteSummary } from "@/features/notes";
+import type { Stack } from "@/features/stacks";
 
-export type { Project, ProjectCreate, ProjectUpdate, ProjectView };
+export type { Project, ProjectCreate, ProjectUpdate };
 
-/** `GET /projects/:id` and `POST .../projects` add the ids of the owned pair. */
-export type ProjectWithPair = Project & { noteId: string | null; canvasId: string | null };
+export interface ProjectContents {
+  project: Project;
+  notes: NoteSummary[];
+  canvases: CanvasSummary[];
+  stacks: Stack[];
+  /** Older API versions don't send it. */
+  decks?: DeckSummary[];
+  /** Interactive components in the project: the viewer's own plus published ones. Older API versions don't send it. */
+  studio?: ProjectStudioItem[];
+}

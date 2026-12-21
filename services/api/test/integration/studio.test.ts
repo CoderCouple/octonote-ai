@@ -5,9 +5,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { AppError } from "../../src/common/error/app-error";
 import { ErrorCode } from "../../src/common/error/error-codes";
+import type { StudioKind } from "@octonote/shared";
+import * as schema from "../../src/db/schema";
 import { WorkspaceMembersRepository } from "../../src/db/repository/workspace-members.repository";
 import { ComposeAiService } from "../../src/service/compose-ai.service";
 import { ExtensionItemsService } from "../../src/service/extension-items.service";
+import { ProjectPlacement } from "../../src/service/lib/project-placement";
 import { htmlToText, readPdf } from "../../src/service/lib/studio-sources";
 import { McpToolsService } from "../../src/service/mcp-tools.service";
 import { StudioService, toMarkdown } from "../../src/service/studio.service";
@@ -25,6 +28,20 @@ const INFOGRAPHIC = {
     { label: "CO2 is fixed", icon: "leaf" },
     { label: "Glucose is made", icon: "star" },
   ],
+};
+
+/** A widget as the notes' ```widget fence takes it (without kind): a slider, a formula, stats and a chart. */
+const WIDGET = {
+  title: "Compound growth",
+  description: "Drag the rate and watch the curve bend upward.",
+  inputs: [{ kind: "slider", id: "rate", label: "Annual return", min: 0, max: 15, step: 0.5, value: 7, format: { suffix: "%" } }],
+  values: [{ name: "balance", formula: "1000 * (1 + rate/100)^15" }],
+  views: [
+    { type: "formula", text: "balance = 1000 × (1 + {rate}%)^15" },
+    { type: "stats", items: [{ label: "After 15 years", value: "balance", format: { style: "currency" } }] },
+    { type: "chart", x: { from: 0, to: 15, label: "Year" }, series: [{ label: "Balance", y: "1000 * (1 + rate/100)^x" }], marks: [{ x: "15", y: "balance", label: "Now" }] },
+  ],
+  note: "Annual compounding, no further deposits.",
 };
 
 /** Stands in for the AI: returns a scripted block, or fails, or waits until released. */
@@ -53,8 +70,8 @@ beforeEach(async () => {
     new WorkspaceMembersRepository(h.db),
     h.pages,
     h.canvases,
+    h.stacks,
     h.projects,
-    h.notebooks,
     h.noteMarkdown,
     h.canvasDiagrams,
     h.settings,
@@ -62,10 +79,10 @@ beforeEach(async () => {
     h.figures,
   );
   ai = new FakeAi();
-  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects), h.planLimits);
+  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, new ProjectPlacement(h.permissions));
 });
 
-const make = (kind = "infographic" as const, text = SOURCE) =>
+const make = (kind: StudioKind = "infographic", text = SOURCE) =>
   studio.create(alice.id, { workspaceId: alice.workspaceId, kind, source: { type: "text", text } });
 
 describe("making an item", () => {
@@ -105,7 +122,7 @@ describe("making an item", () => {
     const saved = process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     try {
-      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.notebooks, h.noteMarkdown, h.canvases, h.projects), h.planLimits);
+      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, new ProjectPlacement(h.permissions));
       expect(await statusOf(noKey.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", source: { type: "text", text: SOURCE } }))).toBe(503);
       expect((await studio.list(alice.id, alice.workspaceId)).items).toHaveLength(0);
     } finally {
@@ -271,10 +288,108 @@ describe("the AI making one block", () => {
     expect(model.requests[0]!.system).toContain("Octonote Studio");
   });
 
+  it("makes a widget: the same JSON a note's ```widget fence holds, checked by the same validator", async () => {
+    const model = new ScriptedModel([WIDGET]);
+    const made = await model.generate(alice.id, { kind: "widget", title: "Savings", source: SOURCE });
+    expect(made).toEqual({ spec: WIDGET, title: "Compound growth" });
+    expect(model.requests[0]!.system).toContain("ONE widget block");
+    expect(await model.checkSpec("widget", made.spec)).toEqual({ ok: true });
+  });
+
+  it("repairs a widget that doesn't validate, and refuses one that stays broken", async () => {
+    const broken = { ...WIDGET, values: [{ name: "balance", formula: "1000 * (1 + rate/100)^years" }] }; // "years" is never defined
+    expect((await new ComposeAiService().checkSpec("widget", broken)).ok).toBe(false);
+
+    const repaired = new ScriptedModel([broken, WIDGET]);
+    expect((await repaired.generate(alice.id, { kind: "widget", title: "Savings", source: SOURCE })).spec).toEqual(WIDGET);
+    expect(repaired.requests.map((r) => r.tool)).toEqual(["make_block", "fix_block"]);
+
+    const stuck = new ScriptedModel([broken, broken]);
+    await expect(stuck.generate(alice.id, { kind: "widget", title: "Savings", source: SOURCE })).rejects.toThrow(/widget didn't check out/);
+  });
+
   it("gives up with the reason when the repair fails too", async () => {
     const broken = { ...INFOGRAPHIC, layout: "bars" };
     const model = new ScriptedModel([broken, broken]);
     await expect(model.generate(alice.id, { kind: "infographic", title: "Leaves", source: SOURCE })).rejects.toThrow(/didn't check out \(items\.0\.value/);
+  });
+});
+
+describe("interactive components in a project (folder)", () => {
+  it("can be made straight into a project in the same workspace, and not into someone else's", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Biology" }, alice.id);
+    const item = await studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "widget", projectId: nb.id, source: { type: "text", text: SOURCE } });
+    expect(item).toMatchObject({ projectId: nb.id, kind: "widget", title: expect.stringMatching(/^Widget: /) });
+    expect((await studio.list(alice.id, alice.workspaceId)).items[0]!.projectId).toBe(nb.id);
+
+    const bobs = await h.projects.create(bob.workspaceId, { name: "Bob's" }, bob.id);
+    expect([403, 404]).toContain(await statusOf(studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", projectId: bobs.id, source: { type: "text", text: SOURCE } })));
+  });
+
+  it("refuses a project from a different workspace, with the project wording", async () => {
+    // Alice is also a member of Bob's workspace, so she can edit its projects, but not mix workspaces.
+    await h.db.insert(schema.workspaceMembers).values({ workspaceId: bob.workspaceId, userId: alice.id, role: "MEMBER" });
+    const nb = await h.projects.create(bob.workspaceId, { name: "Elsewhere" }, bob.id);
+    await expect(studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", projectId: nb.id, source: { type: "text", text: SOURCE } })).rejects.toThrow(
+      "That project belongs to a different workspace.",
+    );
+  });
+
+  it("moves into a project and out again; only its maker can move it", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Biology" }, alice.id);
+    const item = await make();
+    expect(item.projectId).toBeNull();
+    expect((await studio.moveToProject(alice.id, item.id, nb.id)).projectId).toBe(nb.id);
+    expect((await studio.get(alice.id, item.id)).projectId).toBe(nb.id);
+    expect(await statusOf(studio.moveToProject(bob.id, item.id, null))).toBe(404);
+    expect((await studio.moveToProject(alice.id, item.id, null)).projectId).toBeNull();
+
+    const bobs = await h.projects.create(bob.workspaceId, { name: "Bob's" }, bob.id);
+    expect([403, 404]).toContain(await statusOf(studio.moveToProject(alice.id, item.id, bobs.id)));
+  });
+
+  it("shows in the project's contents and counts: the maker's own items, others' only once published", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Biology" }, alice.id);
+    const item = await studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "widget", projectId: nb.id, source: { type: "text", text: SOURCE } });
+    await studio.settled(item.id);
+
+    const contents = await h.projects.getContents(nb.id, alice.id);
+    expect(contents.studio).toEqual([expect.objectContaining({ id: item.id, kind: "widget", projectId: nb.id, mine: true, published: false })]);
+    expect((await h.projects.listForWorkspace(alice.workspaceId, alice.id)).find((n) => n.id === nb.id)?.counts).toMatchObject({ studio: 1 });
+
+    // Bob can open the project, but a private item stays private.
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
+    expect((await h.projects.getContents(nb.id, bob.id)).studio).toEqual([]);
+
+    await studio.setPublished(alice.id, item.id, true);
+    expect((await h.projects.getContents(nb.id, bob.id)).studio).toEqual([expect.objectContaining({ id: item.id, mine: false, published: true })]);
+  });
+
+  it("falls out to no project when the project is deleted, and isn't deleted with it", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Biology" }, alice.id);
+    const item = await studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", projectId: nb.id, source: { type: "text", text: SOURCE } });
+    await studio.settled(item.id);
+    await h.projects.delete(nb.id, alice.id);
+    expect((await studio.get(alice.id, item.id)).projectId).toBeNull();
+  });
+
+  it("hides where an item is kept from people opening it by link", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Biology" }, alice.id);
+    const item = await studio.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", projectId: nb.id, source: { type: "text", text: SOURCE } });
+    await studio.settled(item.id);
+    await studio.setPublished(alice.id, item.id, true);
+    expect((await studio.get(null, item.id)).projectId).toBeNull();
+  });
+});
+
+describe("the widget kind", () => {
+  it("adds to a note as a ```widget fence the note accepts", async () => {
+    ai.next = async () => ({ spec: WIDGET, title: WIDGET.title });
+    const item = await make("widget");
+    await studio.settled(item.id);
+    expect(await studio.get(alice.id, item.id)).toMatchObject({ status: "succeeded", kind: "widget", spec: WIDGET });
+    const note = await studio.addToNote(alice.id, item.id, {});
+    expect((await h.noteMarkdown.read(note.id, alice.id)).markdown).toContain("```widget");
   });
 });
 

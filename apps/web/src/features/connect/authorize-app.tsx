@@ -58,7 +58,7 @@ export function AuthorizeApp({ requestId, email }: { requestId: string; email: s
     <CliScreen
       icon={info.local ? <MonitorSmartphone className="size-5" /> : <Bot className="size-5" />}
       title={`Connect ${info.clientName} to Octonote?`}
-      body={`${info.clientName} will be able to read, create and edit your notes, canvases, projects and notebooks, and publish or share them when you ask it to.`}
+      body={`${info.clientName} will be able to read, create and edit your notes, canvases, projects and stacks, and publish or share them when you ask it to.`}
     >
       <dl className="bg-muted/40 w-full space-y-2 rounded-xl border px-4 py-3 text-left text-sm">
         <div>

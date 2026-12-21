@@ -53,9 +53,9 @@
               "guides/notes",
               "guides/canvases",
               "guides/neural-networks",
+              "guides/stacks",
               "guides/projects",
-              "guides/presentations",
-              "guides/notebooks",
+              "guides/decks",
               "guides/home-and-search"
             ]
           },
@@ -113,9 +113,9 @@
               "cli/reference/account",
               "cli/reference/notes",
               "cli/reference/canvases",
+              "cli/reference/stacks",
               "cli/reference/projects",
-              "cli/reference/presentations",
-              "cli/reference/notebooks",
+              "cli/reference/decks",
               "cli/reference/organise",
               "cli/reference/sharing",
               "cli/reference/collections",
@@ -128,6 +128,12 @@
       }
     ]
   },
+  "redirects": [
+    { "source": "/guides/notebooks", "destination": "/guides/projects" },
+    { "source": "/guides/presentations", "destination": "/guides/decks" },
+    { "source": "/cli/reference/notebooks", "destination": "/cli/reference/projects" },
+    { "source": "/cli/reference/presentations", "destination": "/cli/reference/decks" }
+  ],
   "footer": {
     "links": [
       {

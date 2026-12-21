@@ -5,9 +5,9 @@ import { pickSharing, type SharingState } from "./sharing.model";
 export interface Canvas extends SharingState {
   id: string;
   workspaceId: string;
-  /** Set when the canvas belongs to a project; then notebookId is null. */
+  /** Set when the canvas belongs to a stack; then projectId is null. */
+  stackId: string | null;
   projectId: string | null;
-  notebookId: string | null;
   createdByUserId: string;
   title: string;
   /** An octodraw document (`{ version: 1, items }`). */
@@ -23,8 +23,8 @@ export function toCanvas(row: typeof canvases.$inferSelect): Canvas {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
+    stackId: row.stackId,
     projectId: row.projectId,
-    notebookId: row.notebookId,
     createdByUserId: row.createdByUserId,
     title: row.title,
     document: toOctodrawDocument(row.document),

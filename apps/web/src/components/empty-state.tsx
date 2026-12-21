@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react";
 
-export type EmptyKind = "page" | "canvas" | "project" | "notebook" | "deck" | "shared";
+export type EmptyKind = "page" | "canvas" | "stack" | "project" | "deck" | "shared";
 
 /**
  * What goes inside an empty library table: the picture, the message's first
@@ -197,7 +197,7 @@ export function EmptyIllustration({
           <path d="M104 58v10l8-5z" fill={S} />
           <path d="M84 92v12m-12 0h24" stroke={S} strokeWidth={1.5} />
         </>
-      ) : kind === "project" ? (
+      ) : kind === "stack" ? (
         <>
           <Doc x={34} y={28} w={50} h={72} lines={4} />
           <rect
@@ -222,7 +222,7 @@ export function EmptyIllustration({
           <circle cx={125} cy={74} r={9} stroke={S} strokeWidth={1.5} />
           <path d="M111 54v12l6 4" stroke={S} strokeWidth={1.5} />
         </>
-      ) : kind === "notebook" ? (
+      ) : kind === "project" ? (
         <>
           <rect
             x={48}

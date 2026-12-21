@@ -8,7 +8,7 @@ import { ConnectExtension } from "@/features/collections/connect-extension";
 /**
  * Opened by the Octonote Clipper side panel as
  * /workspace/extension?challenge=<base64url(sha256(verifier))>, plus
- * `&read=1` when it asks to read notes, canvases and projects too.
+ * `&read=1` when it asks to read notes, canvases and stacks too.
  */
 export default async function ExtensionPage({
   searchParams,

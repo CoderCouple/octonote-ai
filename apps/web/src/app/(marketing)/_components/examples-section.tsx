@@ -2,14 +2,14 @@ import { ArrowUpRight, Columns2, FileText, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   EXAMPLES,
-  EXAMPLES_NOTEBOOK_SLUG,
+  EXAMPLES_PROJECT_SLUG,
   type Example,
 } from "../_data/examples";
 import { ExamplesCarousel } from "./examples-carousel";
 
-const GALLERY = `https://octonote.ai/pub/${EXAMPLES_NOTEBOOK_SLUG}`;
+const GALLERY = `https://octonote.ai/pub/${EXAMPLES_PROJECT_SLUG}`;
 
-const ICON = { Project: Columns2, Note: FileText, Canvas: LayoutGrid } as const;
+const ICON = { Stack: Columns2, Note: FileText, Canvas: LayoutGrid } as const;
 
 export function ExamplesSection() {
   const featured = EXAMPLES.filter((e) => e.featured);

@@ -24,7 +24,7 @@ const CLIPPER_ROUTES: ReadonlyArray<readonly [method: string, path: RegExp]> = [
 
 /**
  * What a "clipper_read" token adds, when the person allowed the extension to
- * read: listing their notes, canvases and projects and reading one they pick
+ * read: listing their notes, canvases and stacks and reading one they pick
  * to insert into a chat (as Markdown, or its canvas picture).
  */
 const CLIPPER_READ_ROUTES: ReadonlyArray<readonly [method: string, path: RegExp]> = [

@@ -77,8 +77,8 @@ beforeEach(async () => {
     new WorkspaceMembersRepository(h.db),
     h.pages,
     h.canvases,
+    h.stacks,
     h.projects,
-    h.notebooks,
     h.noteMarkdown,
     h.canvasDiagrams,
     h.settings,
@@ -97,7 +97,7 @@ const chat = (rounds: Round[]) => {
       ai,
       h.pages,
       h.canvases,
-      h.projects,
+      h.stacks,
       h.figures,
     ),
   };

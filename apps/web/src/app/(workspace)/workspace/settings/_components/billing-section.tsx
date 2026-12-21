@@ -186,15 +186,15 @@ export function BillingSection({ workspaceId }: { workspaceId: string }) {
       {s?.limits ? (
         <Row
           label="Usage"
-          description="Per workspace. A project's own note and canvas don't count."
+          description="Per workspace. A stack's own note and canvas don't count."
         >
           <div className="grid gap-3 sm:grid-cols-2">
             {(
               [
                 ["page", "Notes"],
                 ["canvas", "Canvases"],
+                ["stack", "Stacks"],
                 ["project", "Projects"],
-                ["notebook", "Notebooks"],
               ] as const
             ).map(([k, label]) => {
               const used = s.usage[k];
@@ -487,5 +487,5 @@ function planLine(s: BillingSummary | null): string | undefined {
       ? `Ends on ${until}.`
       : `Renews on ${until} (${s.interval === "year" ? "yearly" : "monthly"}).`;
   }
-  return `Free includes ${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} projects, ${FREE_LIMIT} notebooks and one workspace.`;
+  return `Free includes ${FREE_LIMIT} notes, ${FREE_CANVAS_LIMIT} canvases, ${FREE_LIMIT} stacks, ${FREE_LIMIT} projects and one workspace.`;
 }

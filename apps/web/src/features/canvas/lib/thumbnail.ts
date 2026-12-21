@@ -1,8 +1,8 @@
 /**
  * Renders a canvas's picture to a PNG (always light), uploads it to Supabase
  * Storage and records the URL on the canvas. A canvas shows the whole canvas; a
- * project shows its first figure, which stays readable at card size, or the
- * whole canvas if it has none. (A project with an empty canvas shows its note's
+ * stack shows its first figure, which stays readable at card size, or the
+ * whole canvas if it has none. (A stack with an empty canvas shows its note's
  * first image; the API falls back to that.)
  *
  * The object path carries a random segment so a thumbnail URL can't be
@@ -35,9 +35,9 @@ export function firstFigure(doc: CanvasDocument): FigureItem | null {
 async function renderPicture(
   doc: CanvasDocument,
   width: number,
-  inProject: boolean,
+  inStack: boolean,
 ): Promise<Blob | null> {
-  const figure = inProject ? firstFigure(doc) : null;
+  const figure = inStack ? firstFigure(doc) : null;
   if (figure) {
     try {
       return (await renderFigurePng(figure, width, { fill: true })).blob;
@@ -52,11 +52,11 @@ export async function uploadCanvasThumbnail(
   doc: CanvasDocument,
   canvasId: string,
   previousUrl: string | null,
-  { inProject = false }: { inProject?: boolean } = {},
+  { inStack = false }: { inStack?: boolean } = {},
 ): Promise<string | null> {
   let blob: Blob | null = null;
   for (const width of WIDTHS_PX) {
-    blob = await renderPicture(doc, width, inProject);
+    blob = await renderPicture(doc, width, inStack);
     if (!blob || blob.size <= MAX_BYTES) break;
   }
   if (!blob) return null;

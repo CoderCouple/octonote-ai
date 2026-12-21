@@ -8,7 +8,7 @@ import { CanvasReferenceContext } from "@/features/notes/blocks/canvas-reference
 import { publicCanvasResolver } from "@/features/public/lib/public-canvas-resolver";
 import { DeckPlayer } from "./deck-player";
 
-/** A published presentation inside someone else's page (an iframe): the slides and the controls, nothing else. */
+/** A published deck inside someone else's page (an iframe): the slides and the controls, nothing else. */
 export function EmbeddedDeck({ slug, document, start, badge = true }: { slug: string; title: string; document: unknown; start: number; href: string; badge?: boolean }) {
   const deck = useMemo(() => toDeckDocument(document), [document]);
   const resolver = useMemo(() => publicCanvasResolver(slug), [slug]);

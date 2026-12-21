@@ -1,5 +1,5 @@
 /**
- * Presentations (decks), version 2: free-form slides. A slide is a set of
+ * Decks, version 2: free-form slides. A slide is a set of
  * objects placed on a fixed stage (960 × 540, or 720 × 540 for 4:3) — text
  * boxes, blocks (a quiz, a video, an app…), images, shapes and canvas views —
  * plus an animation timeline: entrance, emphasis and exit effects that run on
@@ -164,7 +164,7 @@ export type SplitMode = "heading" | "divider";
 
 /** Where a deck was made from, so "Update from source" can rebuild it. */
 export interface DeckSource {
-  kind: "page" | "project" | "notebook";
+  kind: "page" | "stack" | "project";
   id: string;
   split: SplitMode;
 }
@@ -222,7 +222,7 @@ export function emptyDeck(title = ""): DeckDocument {
     theme: "paper",
     aspect: "16:9",
     transition: "fade",
-    slides: [newSlide({ elements: [textElement([heading(title || "Untitled presentation", 1)], { x: 80, y: 190, w: 800, h: 160 }, { role: "title", style: { vAlign: "middle" } })] })],
+    slides: [newSlide({ elements: [textElement([heading(title || "Untitled deck", 1)], { x: 80, y: 190, w: 800, h: 160 }, { role: "title", style: { vAlign: "middle" } })] })],
   };
 }
 

@@ -191,7 +191,7 @@ export default function LandingPage() {
             Now inside <RotatingWord words={["Claude", "ChatGPT", "Gemini"]} />.
           </>
         }
-        body="Connect Octonote to Claude or ChatGPT once and ask in the chat: answers become real notes, diagrams become editable canvases, and everything is filed in your notebooks. Add the Octonote Clipper for Chrome to clip answers from Claude, ChatGPT and Gemini as you go and bring your notes back into any chat."
+        body="Connect Octonote to Claude or ChatGPT once and ask in the chat: answers become real notes, diagrams become editable canvases, and everything is filed in your projects. Add the Octonote Clipper for Chrome to clip answers from Claude, ChatGPT and Gemini as you go and bring your notes back into any chat."
         demo={<AssistantsDemo />}
         points={[
           {
@@ -204,7 +204,7 @@ export default function LandingPage() {
           },
           {
             title: "Bring your notes in",
-            body: "Type #octonote in the chat box to insert a note, canvas or project. Note access is off until you turn it on.",
+            body: "Type #octonote in the chat box to insert a note, canvas or stack. Note access is off until you turn it on.",
           },
         ]}
         footer={<AssistantSetup />}
@@ -231,7 +231,7 @@ export default function LandingPage() {
           },
           {
             title: "Save as you work",
-            body: "Ask your agent to write it up: notes from markdown and real, editable diagrams, filed in your notebooks.",
+            body: "Ask your agent to write it up: notes from markdown and real, editable diagrams, filed in your projects.",
           },
           {
             title: "Recall it later",
@@ -245,7 +245,7 @@ export default function LandingPage() {
         id="mobile"
         eyebrow="Everywhere"
         title="Coming soon to iPhone and Android."
-        body="Native apps are on their way to the App Store and Google Play, with the same five tabs on both — Home, Notes, Canvases, Projects and Notebooks — and the same editor you use on the web."
+        body="Native apps are on their way to the App Store and Google Play, with the same five tabs on both — Home, Notes, Canvases, Stacks and Projects — and the same editor you use on the web."
         demo={<MobileDemo />}
         points={[
           {
@@ -254,7 +254,7 @@ export default function LandingPage() {
           },
           {
             title: "Find anything",
-            body: "Search notes, canvases, projects and notebooks by name.",
+            body: "Search notes, canvases, stacks and projects by name.",
           },
           {
             title: "No passwords",

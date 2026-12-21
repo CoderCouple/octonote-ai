@@ -43,7 +43,7 @@ export function deleteWorkspaceApi(id: string) {
 export function listRecentApi(workspaceId: string) {
   return serverFetch<
     {
-      kind: "page" | "canvas" | "project" | "notebook";
+      kind: "page" | "canvas" | "stack" | "project";
       id: string;
       lastEditedAt: string;
     }[]

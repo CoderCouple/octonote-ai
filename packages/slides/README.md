@@ -1,6 +1,6 @@
 # @octonote/slides
 
-Presentations for React. A deck is a list of slides; each slide has a layout and holds ordinary note blocks, so a slide can carry anything a note can: a quiz, a custom app, a Manim video, a mermaid diagram, a live canvas.
+Slide decks for React. A deck is a list of slides; each slide has a layout and holds ordinary note blocks, so a slide can carry anything a note can: a quiz, a custom app, a Manim video, a mermaid diagram, a live canvas.
 
 ```tsx
 import { Presenter, SlideStage, SlideView, deckFromNote } from "@octonote/slides";
@@ -23,12 +23,12 @@ const deck = deckFromNote({ title: note.title, blocks: note.document.blocks });
 - **Transitions:** none, fade, push, zoom and morph, using the browser's View Transitions.
   - Morph moves blocks that appear on both slides to their new place and size, like Keynote's Magic Move or reveal.js's auto-animate.
   - Without view transitions, or with reduced motion, slides change at once.
-- **Converters:** `deckFromNote`, `deckFromProject` and `deckFromNotebook`.
+- **Converters:** `deckFromNote`, `deckFromStack` and `deckFromProject`.
   - A note splits at its headings (H1/H2) or its dividers.
   - Text goes left and the section's block right, or the block fills the slide.
   - Optionally, paragraphs move to the presenter notes and the slide keeps the points.
-  - A project's canvas becomes one slide per frame or figure.
-  - A notebook becomes a section per item.
+  - A stack's canvas becomes one slide per frame or figure.
+  - A project becomes a section per item.
   - Pure and deterministic apart from new ids, so the app can preview before it creates.
 - **React:**
   - `SlideStage` lays a slide out at 960 × 540 (or 720 × 540), close to a note's column so blocks keep their proportions, and scales it to fit.

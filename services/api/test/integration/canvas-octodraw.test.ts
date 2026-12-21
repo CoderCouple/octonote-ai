@@ -20,10 +20,10 @@ async function rowOf(id: string) {
 
 
 describe("new canvases", () => {
-  it("start as empty octodraw documents, standalone and in projects", async () => {
+  it("start as empty octodraw documents, standalone and in stacks", async () => {
     const c = await h.canvases.create(alice.workspaceId, { title: "Board" }, alice.id);
     expect(c.document).toEqual({ version: 1, items: [] });
-    const p = await h.projects.create(alice.workspaceId, { name: "Plan" }, alice.id);
+    const p = await h.stacks.create(alice.workspaceId, { name: "Plan" }, alice.id);
     const row = await rowOf(p.canvasId);
     expect(row.document).toEqual({ version: 1, items: [] });
   });

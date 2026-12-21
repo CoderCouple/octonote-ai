@@ -1,7 +1,7 @@
 /**
  * Slug generation for public URLs.
  *
- * Project/page/canvas all share one workspace-scoped namespace under
+ * Stack/page/canvas all share one workspace-scoped namespace under
  * /p/<workspace-slug>/<slug>, so slugs must be unique across all three tables
  * within a workspace. We generate from the title, then append a short random
  * suffix to collisions instead of incrementing — keeps URLs stable when a

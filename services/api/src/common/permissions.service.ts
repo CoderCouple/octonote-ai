@@ -1,9 +1,9 @@
 /**
  * Google Docs / Drive-style access resolution. Every read and write of a
- * note, canvas, project, notebook or presentation goes through here.
+ * note, canvas, stack, project or deck goes through here.
  *
- * Walks the containment chain (note/canvas → project → notebook; a
- * presentation → notebook) and takes
+ * Walks the containment chain (note/canvas → stack → project; a
+ * deck → project) and takes
  * the highest role granted by any of:
  *   - workspace membership: OWNER/ADMIN → owner, MEMBER → editor
  *   - having created any resource in the chain → owner
@@ -19,15 +19,15 @@ import { Database, DRIZZLE } from "../db/database.module";
 import {
   canvases,
   decks,
-  notebooks,
-  pages,
   projects,
+  pages,
+  stacks,
   resourceShares,
   users,
   workspaceMembers,
 } from "../db/schema";
 
-export type ResourceKind = "page" | "canvas" | "project" | "notebook" | "deck";
+export type ResourceKind = "page" | "canvas" | "stack" | "project" | "deck";
 export type Role = "viewer" | "editor" | "owner";
 export type ShareRole = "viewer" | "editor";
 
@@ -202,7 +202,7 @@ export class PermissionsService {
         return {
           kind: "page",
           ...pickCommon(row),
-          parent: itemParent(row.projectId, row.notebookId),
+          parent: itemParent(row.stackId, row.projectId),
         };
       }
       case "canvas": {
@@ -215,7 +215,20 @@ export class PermissionsService {
         return {
           kind: "canvas",
           ...pickCommon(row),
-          parent: itemParent(row.projectId, row.notebookId),
+          parent: itemParent(row.stackId, row.projectId),
+        };
+      }
+      case "stack": {
+        const [row] = await this.db
+          .select()
+          .from(stacks)
+          .where(eq(stacks.id, locator.id))
+          .limit(1);
+        if (!row) return null;
+        return {
+          kind: "stack",
+          ...pickCommon(row),
+          parent: row.projectId ? { kind: "project", id: row.projectId } : null,
         };
       }
       case "project": {
@@ -225,20 +238,7 @@ export class PermissionsService {
           .where(eq(projects.id, locator.id))
           .limit(1);
         if (!row) return null;
-        return {
-          kind: "project",
-          ...pickCommon(row),
-          parent: row.notebookId ? { kind: "notebook", id: row.notebookId } : null,
-        };
-      }
-      case "notebook": {
-        const [row] = await this.db
-          .select()
-          .from(notebooks)
-          .where(eq(notebooks.id, locator.id))
-          .limit(1);
-        if (!row) return null;
-        return { kind: "notebook", ...pickCommon(row), parent: null };
+        return { kind: "project", ...pickCommon(row), parent: null };
       }
       case "deck": {
         const [row] = await this.db
@@ -250,7 +250,7 @@ export class PermissionsService {
         return {
           kind: "deck",
           ...pickCommon(row),
-          parent: row.notebookId ? { kind: "notebook", id: row.notebookId } : null,
+          parent: row.projectId ? { kind: "project", id: row.projectId } : null,
         };
       }
     }
@@ -273,8 +273,8 @@ function pickCommon(row: {
   };
 }
 
-function itemParent(projectId: string | null, notebookId: string | null): ResourceLocator | null {
+function itemParent(stackId: string | null, projectId: string | null): ResourceLocator | null {
+  if (stackId) return { kind: "stack", id: stackId };
   if (projectId) return { kind: "project", id: projectId };
-  if (notebookId) return { kind: "notebook", id: notebookId };
   return null;
 }

@@ -1,5 +1,5 @@
 /**
- * The first presentation format (version 1), kept to read and upgrade decks
+ * The first deck format (version 1), kept to read and upgrade decks
  * saved before slides became free-form (see upgrade.ts). In it, an ordered
  * list of slides. Each slide has a layout
  * and holds ordinary note blocks (BlockNote JSON, the same schema notes use),

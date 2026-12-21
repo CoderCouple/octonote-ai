@@ -4,7 +4,7 @@ import { Database, DRIZZLE } from "../database.module";
 import { changeEvents } from "../schemas/audit";
 import { canvases } from "../schemas/canvases";
 import { pages } from "../schemas/pages";
-import { projects } from "../schemas/projects";
+import { stacks } from "../schemas/stacks";
 import { BaseRepository } from "./base.repository";
 
 @Injectable()
@@ -29,9 +29,9 @@ export class ChangeEventsRepository extends BaseRepository<typeof changeEvents> 
   }
 
   /**
-   * The last time `userId` changed each note, canvas, project or notebook in
-   * the workspace, with where the item lives (its project, its notebook — or
-   * its project's notebook) so callers can roll edits up to the container.
+   * The last time `userId` changed each note, canvas, stack or project in
+   * the workspace, with where the item lives (its stack, its project — or
+   * its stack's project) so callers can roll edits up to the container.
    */
   async lastEditsByUser(workspaceId: string, userId: string) {
     const rows = await this.db
@@ -39,10 +39,10 @@ export class ChangeEventsRepository extends BaseRepository<typeof changeEvents> 
         entityType: changeEvents.entityType,
         entityId: changeEvents.entityId,
         at: sql<string>`max(${changeEvents.createdAt})`,
-        projectId: projects.id,
-        notebookId: sql<
+        stackId: stacks.id,
+        projectId: sql<
           string | null
-        >`coalesce(${pages.notebookId}, ${canvases.notebookId}, ${projects.notebookId})`,
+        >`coalesce(${pages.projectId}, ${canvases.projectId}, ${stacks.projectId})`,
       })
       .from(changeEvents)
       .leftJoin(
@@ -62,23 +62,23 @@ export class ChangeEventsRepository extends BaseRepository<typeof changeEvents> 
         ),
       )
       .leftJoin(
-        projects,
-        sql`${projects.id} = coalesce(${pages.projectId}, ${canvases.projectId}, case when ${changeEvents.entityType} = 'project' then ${changeEvents.entityId} end)`,
+        stacks,
+        sql`${stacks.id} = coalesce(${pages.stackId}, ${canvases.stackId}, case when ${changeEvents.entityType} = 'stack' then ${changeEvents.entityId} end)`,
       )
       .where(
         and(
           eq(changeEvents.workspaceId, workspaceId),
           eq(changeEvents.userId, userId),
-          inArray(changeEvents.entityType, ["page", "canvas", "project", "notebook"]),
+          inArray(changeEvents.entityType, ["page", "canvas", "stack", "project"]),
         ),
       )
       .groupBy(
         changeEvents.entityType,
         changeEvents.entityId,
-        projects.id,
-        pages.notebookId,
-        canvases.notebookId,
-        projects.notebookId,
+        stacks.id,
+        pages.projectId,
+        canvases.projectId,
+        stacks.projectId,
       );
     return rows.map((r) => ({ ...r, at: new Date(r.at) }));
   }

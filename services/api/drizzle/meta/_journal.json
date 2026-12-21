@@ -295,6 +295,20 @@
       "when": 1796253747489,
       "tag": "0041_workspace_badge",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796506611416,
+      "tag": "0042_studio_in_notebooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796593011416,
+      "tag": "0043_stacks_and_projects",
+      "breakpoints": true
     }
   ]
 }

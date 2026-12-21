@@ -57,7 +57,7 @@ type Site = "claude" | "octonote" | "gemini" | "chatgpt";
 
 const SITES: Record<Site, { tab: string; host: string; path: string }> = {
   claude: { tab: "Caching plan for the API", host: "claude.ai", path: "/chat/4f1c-caching-plan" },
-  octonote: { tab: "Caching plan · Octonote", host: "octonote.ai", path: "/p/caching-plan" },
+  octonote: { tab: "Caching plan · Octonote", host: "octonote.ai", path: "/stack/caching-plan" },
   gemini: { tab: "Caching the product API", host: "gemini.google.com", path: "/app/8c2e1f04b7" },
   chatgpt: { tab: "API docs draft", host: "chatgpt.com", path: "/c/6823-api-docs" },
 };
@@ -226,7 +226,7 @@ function Claude({ step }: { step: number }) {
               {done ? (
                 <div className="animate-in fade-in slide-in-from-bottom-1 space-y-3 font-serif text-[14px] leading-relaxed duration-500">
                   <p>
-                    Done. I saved <strong>Caching plan</strong> to your Research notebook: the steps, the hit-rate formula, and a
+                    Done. I saved <strong>Caching plan</strong> to your Research project: the steps, the hit-rate formula, and a
                     canvas of how a request flows through the cache.
                   </p>
                   <div className="relative flex w-full max-w-sm items-center gap-3 rounded-xl border border-black/10 bg-white px-3 py-2.5 font-sans dark:border-white/10 dark:bg-[#30302e]">
@@ -282,7 +282,7 @@ function Claude({ step }: { step: number }) {
 /* ───────────── Octonote: the note Claude wrote ───────────── */
 
 function OctonoteNote() {
-  const nav = ["Home", "Notes", "Canvases", "Projects", "Notebooks"];
+  const nav = ["Home", "Notes", "Canvases", "Stacks", "Projects"];
   return (
     <div className="bg-background animate-in fade-in flex min-h-[520px] text-[13px] duration-500 md:min-h-0">
       <div className="bg-sidebar hidden w-52 shrink-0 flex-col gap-0.5 border-r p-3 md:flex">
@@ -293,12 +293,12 @@ function OctonoteNote() {
         {nav.map((n) => (
           <span
             key={n}
-            className={cn("rounded-md px-2 py-1.5", n === "Projects" ? "bg-accent text-foreground font-medium" : "text-muted-foreground")}
+            className={cn("rounded-md px-2 py-1.5", n === "Stacks" ? "bg-accent text-foreground font-medium" : "text-muted-foreground")}
           >
             {n}
           </span>
         ))}
-        <p className="text-muted-foreground mt-4 px-2 text-[11px] font-medium tracking-wide uppercase">Notebooks</p>
+        <p className="text-muted-foreground mt-4 px-2 text-[11px] font-medium tracking-wide uppercase">Projects</p>
         <span className="text-foreground px-2 py-1.5">Research</span>
         <span className="text-muted-foreground px-2 py-1.5">Team wiki</span>
       </div>
@@ -512,7 +512,7 @@ function Picker() {
   const rows = [
     { icon: FileText, title: "Rate limits", meta: "Note · Research · 2d" },
     { icon: Shapes, title: "Rate limiter design", meta: "Canvas · Research · 1w" },
-    { icon: FolderKanban, title: "API gateway rollout", meta: "Project · 3w" },
+    { icon: FolderKanban, title: "API gateway rollout", meta: "Stack · 3w" },
   ];
   return (
     <div className="bg-popover animate-in fade-in slide-in-from-bottom-1 absolute right-2 bottom-full left-2 z-10 mb-2 overflow-hidden rounded-xl border shadow-xl duration-300">

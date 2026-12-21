@@ -65,8 +65,8 @@ export function ResourceList({
 
   function confirmDelete(item: ListItem) {
     const copy =
-      item.kind === "notebook"
-        ? "Only the notebook is deleted. Everything inside moves back to the top level."
+      item.kind === "project"
+        ? "Only the project is deleted. Everything inside moves back to the top level."
         : `The ${LABEL[item.kind].one} will be deleted for everyone it's shared with.`;
     Alert.alert(`Delete “${item.title}”?`, copy, [
       { text: "Cancel", style: "cancel" },
@@ -217,7 +217,7 @@ export function ResourceList({
                       style={[styles.detailText, { color: c.textSecondary }]}
                     >
                       {[
-                        item.notebookName ? `▤ ${item.notebookName}` : null,
+                        item.projectName ? `▤ ${item.projectName}` : null,
                         item.owner,
                         item.sharedCount
                           ? `${item.sharedCount} ${item.sharedCount === 1 ? "person" : "people"}`

@@ -177,7 +177,7 @@ function Dashboard({ e }: { e: AdminEngagement }) {
             <Bars
               rows={[
                 {
-                  label: "Made a note, canvas, project or notebook",
+                  label: "Made a note, canvas, stack or project",
                   value: pct(e.activation.created.returned, e.activation.created.cohort),
                   detail: `${e.activation.created.returned} / ${e.activation.created.cohort}`,
                 },

@@ -1,7 +1,7 @@
 /**
  * What the browser extension (Octonote Clipper) reads when the person allowed
  * it to ("clipper_read" tokens; web sessions and full CLI tokens too): a list
- * of their notes, canvases and projects to pick from, and one picked item as
+ * of their notes, canvases and stacks to pick from, and one picked item as
  * Markdown (a canvas as a Mermaid flowchart) or its canvas picture, to insert
  * into a chat. Every read goes through the normal services, so it sees exactly
  * what the person can see in the app; anything else is a 404.
@@ -15,19 +15,19 @@ import { CanvasesService } from "./canvases.service";
 import { canvasToMermaid } from "./lib/canvas-mermaid";
 import { resourceUrl } from "./lib/resource-url";
 import { kindOf, McpToolsService, type ItemRef } from "./mcp-tools.service";
-import { NotebooksService } from "./notebooks.service";
-import { NoteMarkdownService } from "./note-markdown.service";
 import { ProjectsService } from "./projects.service";
+import { NoteMarkdownService } from "./note-markdown.service";
+import { StacksService } from "./stacks.service";
 
-export type ExtensionItemKind = "note" | "canvas" | "project";
+export type ExtensionItemKind = "note" | "canvas" | "stack";
 
 export interface ExtensionItemSummary {
   id: string;
   kind: ExtensionItemKind;
   title: string;
   updatedAt: string | null;
-  /** The notebook's name, or null when the item isn't in one. */
-  notebook: string | null;
+  /** The project's name, or null when the item isn't in one. */
+  project: string | null;
 }
 
 export interface ExtensionItem {
@@ -121,13 +121,13 @@ export class ExtensionItemsService {
 
   constructor(
     private readonly tools: McpToolsService,
-    private readonly notebooks: NotebooksService,
+    private readonly projects: ProjectsService,
     private readonly noteMarkdown: NoteMarkdownService,
     private readonly canvases: CanvasesService,
-    private readonly projects: ProjectsService,
+    private readonly stacks: StacksService,
   ) {}
 
-  /** The person's notes, canvases and projects in a workspace: newest first, or best matches for `q`. */
+  /** The person's notes, canvases and stacks in a workspace: newest first, or best matches for `q`. */
   async list(
     userId: string,
     input: { workspaceId: string; q?: string; limit?: number },
@@ -138,21 +138,21 @@ export class ExtensionItemsService {
     const q = input.q?.trim() ?? "";
     const found = q ? await this.tools.search(userId, q, 10_000, ws) : await this.tools.list(userId, { workspaceId: ws });
     const items = found
-      .filter((i): i is ItemRef & { kind: ExtensionItemKind } => i.kind !== "notebook")
+      .filter((i): i is ItemRef & { kind: ExtensionItemKind } => i.kind !== "project")
       .slice(0, limit);
-    const names = items.some((i) => i.notebookId)
-      ? new Map((await this.notebooks.listForWorkspace(ws, userId)).map((n) => [n.id, n.name] as const))
+    const names = items.some((i) => i.projectId)
+      ? new Map((await this.projects.listForWorkspace(ws, userId)).map((n) => [n.id, n.name] as const))
       : new Map<string, string>();
     return items.map((i) => ({
       id: i.id,
       kind: i.kind,
       title: i.title,
       updatedAt: i.updatedAt ?? null,
-      notebook: (i.notebookId && names.get(i.notebookId)) || null,
+      project: (i.projectId && names.get(i.projectId)) || null,
     }));
   }
 
-  /** One item as Markdown: a note's text, a canvas as Mermaid, a project's note then its canvas. */
+  /** One item as Markdown: a note's text, a canvas as Mermaid, a stack's note then its canvas. */
   async get(userId: string, id: string): Promise<ExtensionItem> {
     this.fetchLimit.hit(userId);
     const kind = this.kind(id);
@@ -169,8 +169,8 @@ export class ExtensionItemsService {
       markdown = mermaidFence(canvasToMermaid(canvas.document));
       thumbnailUrl = canvas.thumbnailUrl;
     } else {
-      const p = await this.projects.getOne(id, userId);
-      title = p.project.name;
+      const p = await this.stacks.getOne(id, userId);
+      title = p.stack.name;
       const note = p.noteId ? (await this.noteMarkdown.read(p.noteId, userId)).markdown.trim() : "";
       const canvas = p.canvasId ? (await this.canvases.getOne(p.canvasId, userId)).canvas : null;
       const diagram = canvas ? mermaidFence(canvasToMermaid(canvas.document)) : "";
@@ -191,7 +191,7 @@ export class ExtensionItemsService {
     };
   }
 
-  /** The canvas picture (PNG) of a canvas or a project, fetched only from our own thumbnail bucket. */
+  /** The canvas picture (PNG) of a canvas or a stack, fetched only from our own thumbnail bucket. */
   async image(userId: string, id: string): Promise<Buffer> {
     this.fetchLimit.hit(userId);
     const kind = this.kind(id);
@@ -200,7 +200,7 @@ export class ExtensionItemsService {
     if (kind === "canvas") {
       stored = (await this.canvases.getOne(id, userId)).canvas.thumbnailUrl;
     } else {
-      const p = await this.projects.getOne(id, userId);
+      const p = await this.stacks.getOne(id, userId);
       stored = p.canvasId ? (await this.canvases.getOne(p.canvasId, userId)).canvas.thumbnailUrl : null;
     }
     const url = stored ? thumbnailFetchUrl(stored, process.env.SUPABASE_URL) : null;
@@ -208,14 +208,14 @@ export class ExtensionItemsService {
     return this.download(url);
   }
 
-  private kind(id: string): "page" | "canvas" | "project" {
+  private kind(id: string): "page" | "canvas" | "stack" {
     let kind: string;
     try {
       kind = kindOf(id);
     } catch {
       throw NotFound(NO_ITEM);
     }
-    if (kind !== "page" && kind !== "canvas" && kind !== "project") throw NotFound(NO_ITEM);
+    if (kind !== "page" && kind !== "canvas" && kind !== "stack") throw NotFound(NO_ITEM);
     return kind;
   }
 

@@ -3,7 +3,7 @@ title: "Claude and ChatGPT"
 description: "Use Octonote from Claude.ai, ChatGPT and Gemini CLI: no install, just sign in."
 ---
 
-Octonote has a remote MCP server, so chat assistants can read and write your notes, canvases, projects and notebooks directly, with no CLI to install. You sign in with your Octonote account and choose **Allow**; the assistant then works with the same items you see in the app.
+Octonote has a remote MCP server, so chat assistants can read and write your notes, canvases, stacks, decks and projects directly, with no CLI to install. You sign in with your Octonote account and choose **Allow**; the assistant then works with the same items you see in the app.
 
 ```txt Connector URL
 https://api.octonote.ai/mcp
@@ -43,23 +43,23 @@ https://api.octonote.ai/mcp
 
 | Tool | What it does |
 | --- | --- |
-| `search`, `fetch`, `list_items` | Find items by title, read a note's markdown or a notebook's contents, list what you have |
+| `search`, `fetch`, `list_items` | Find items by title, read a note's markdown or a project's contents, list what you have |
 | `create_note`, `update_note` | Write a note from markdown, or replace or append to one |
 | `create_canvas`, `redraw_canvas` | Draw a canvas from a mermaid flowchart or class diagram |
-| `create_project`, `create_notebook` | Make a project (note and canvas side by side) or a notebook |
-| `create_deck` | Make a presentation from a note, project or notebook (optionally designed by AI), or from slide markdown |
-| `rename`, `move` | Rename anything; move items in and out of notebooks |
+| `create_stack`, `create_project` | Make a stack (note and canvas side by side) or a project (folder) |
+| `create_deck` | Make a deck from a note, stack or project (optionally designed by AI), or from slide markdown |
+| `rename`, `move` | Rename anything; move items in and out of projects |
 | `publish`, `share`, `set_link_access`, `delete` | Only when you ask. Assistants show these as actions that change things and usually ask you first |
 
 Notes support the same markdown as everywhere else: math, ` ```mermaid ` diagrams, code and tables. See [Writing content](/agents/writing-content).
 
 ## Try asking
 
-- "Summarise this thread as a note in my **Research** notebook."
+- "Summarise this thread as a note in my **Research** project."
 - "Draw our signup flow as a canvas."
-- "Make a project explaining this repo: a write-up and a class diagram where each class links to its code."
+- "Make a stack explaining this repo: a write-up and a class diagram where each class links to its code."
 - "Publish the launch note and give me the link."
-- "Turn my **Attention** note into a presentation."
+- "Turn my **Attention** note into a deck."
 
 ## Your access, your control
 

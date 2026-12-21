@@ -2,7 +2,7 @@ import { env } from "@/env/client";
 import { bearerToken, clientApi } from "@/lib/api/client-fetch";
 
 export type MentionKind =
-  "note" | "canvas" | "project" | "notebook" | "figure" | "block";
+  "note" | "canvas" | "stack" | "project" | "figure" | "block";
 
 export interface Mention {
   kind: MentionKind;
@@ -12,7 +12,7 @@ export interface Mention {
 }
 
 export interface Here {
-  kind: "note" | "canvas" | "project" | "notebook";
+  kind: "note" | "canvas" | "stack" | "project";
   id: string;
   title?: string;
 }

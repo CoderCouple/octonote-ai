@@ -21,9 +21,9 @@ import type { Database } from "../../src/db/database.module";
 import { CanvasesRepository } from "../../src/db/repository/canvases.repository";
 import { DecksRepository } from "../../src/db/repository/decks.repository";
 import { DecksService } from "../../src/service/decks.service";
-import { NotebooksRepository } from "../../src/db/repository/notebooks.repository";
-import { PagesRepository } from "../../src/db/repository/pages.repository";
 import { ProjectsRepository } from "../../src/db/repository/projects.repository";
+import { PagesRepository } from "../../src/db/repository/pages.repository";
+import { StacksRepository } from "../../src/db/repository/stacks.repository";
 import { SharingRepository } from "../../src/db/repository/sharing.repository";
 import { UserPreferencesRepository } from "../../src/db/repository/user-preferences.repository";
 import { WorkspaceMembersRepository } from "../../src/db/repository/workspace-members.repository";
@@ -52,7 +52,8 @@ import { ChangeEventsReaderService } from "../../src/service/change-events-reade
 import { ChangeEventsRepository } from "../../src/db/repository/change-events.repository";
 import { AnalyticsService } from "../../src/service/analytics.service";
 import { ViewsRepository } from "../../src/db/repository/views.repository";
-import { NotebookPlacement } from "../../src/service/lib/notebook-placement";
+import { ProjectPlacement } from "../../src/service/lib/project-placement";
+import { StudioRepository } from "../../src/db/repository/studio.repository";
 import { MeService } from "../../src/service/me.service";
 import { VotesService } from "../../src/service/votes.service";
 import { FeedbackService } from "../../src/service/feedback.service";
@@ -60,9 +61,9 @@ import { ComposeAiService } from "../../src/service/compose-ai.service";
 import { FiguresService } from "../../src/service/figures.service";
 import { AccountService } from "../../src/service/account.service";
 import { PreferencesService } from "../../src/service/preferences.service";
-import { NotebooksService } from "../../src/service/notebooks.service";
-import { PagesService } from "../../src/service/pages.service";
 import { ProjectsService } from "../../src/service/projects.service";
+import { PagesService } from "../../src/service/pages.service";
+import { StacksService } from "../../src/service/stacks.service";
 import { PublicService } from "../../src/service/public.service";
 import { SharesService } from "../../src/service/shares.service";
 import { SharingSettingsService } from "../../src/service/sharing-settings.service";
@@ -265,8 +266,8 @@ export async function createHarness() {
 
   const pagesRepo = new PagesRepository(db);
   const canvasesRepo = new CanvasesRepository(db);
+  const stacksRepo = new StacksRepository(db);
   const projectsRepo = new ProjectsRepository(db);
-  const notebooksRepo = new NotebooksRepository(db);
   const decksRepo = new DecksRepository(db);
   const sharingRepo = new SharingRepository(db);
   const workspacesRepo = new WorkspacesRepository(db);
@@ -282,7 +283,7 @@ export async function createHarness() {
   });
   const changeEvents = new ChangeEventsService(db, productAnalytics);
   const permissions = new PermissionsService(db);
-  const placement = new NotebookPlacement(permissions);
+  const placement = new ProjectPlacement(permissions);
   // Limits on, as in production once Stripe is configured.
   const planLimits = new PlanLimitsService(db, true);
   const workspaces = new WorkspacesService(db, workspacesRepo, membersRepo, changeEvents, planLimits);
@@ -306,8 +307,8 @@ export async function createHarness() {
       planLimits,
       figures,
     ),
-    projects: new ProjectsService(
-      projectsRepo,
+    stacks: new StacksService(
+      stacksRepo,
       pagesRepo,
       canvasesRepo,
       permissions,
@@ -316,18 +317,19 @@ export async function createHarness() {
       changeEvents,
       planLimits,
     ),
-    notebooks: new NotebooksService(
-      notebooksRepo,
+    projects: new ProjectsService(
+      projectsRepo,
       pagesRepo,
       canvasesRepo,
-      projectsRepo,
+      stacksRepo,
       permissions,
       workspaces,
       changeEvents,
       planLimits,
       decksRepo,
+      new StudioRepository(db),
     ),
-    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, projectsRepo, notebooksRepo, new ComposeAiService()),
+    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, stacksRepo, projectsRepo, new ComposeAiService()),
     shares: new SharesService(
       sharingRepo,
       permissions,
@@ -340,8 +342,8 @@ export async function createHarness() {
       sharingRepo,
       pagesRepo,
       canvasesRepo,
+      stacksRepo,
       projectsRepo,
-      notebooksRepo,
       new UsersRepository(db),
       decksRepo,
       planLimits,

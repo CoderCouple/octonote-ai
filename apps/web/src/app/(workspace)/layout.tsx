@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
+import { CreateButton } from "@/components/create-dialog";
 import { WorkspaceBreadcrumbs } from "@/components/workspace-breadcrumbs";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -66,12 +67,13 @@ export default async function WorkspaceLayout({
         user={me.user}
       />
       <SidebarInset>
-        {/* Slim top bar: sidebar toggle + where you are. Theme lives in the profile menu. */}
+        {/* Slim top bar: sidebar toggle, where you are, Ask AI and Create. Theme lives in the profile menu. */}
         <header className="bg-background flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger className="text-muted-foreground hover:text-foreground-strong size-8" />
           <Separator orientation="vertical" className="mr-1 !h-4" />
           <WorkspaceBreadcrumbs workspaceName={active.workspace.name} />
           <ChatToggle />
+          <CreateButton workspaceId={active.workspace.id} />
         </header>
         <div className="flex-1 overflow-auto">{children}</div>
         <UpgradeNudge workspaceId={active.workspace.id} />

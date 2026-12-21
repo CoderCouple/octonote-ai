@@ -13,7 +13,7 @@ const sqlSlideCount = sql<number>`(case when jsonb_typeof(${decks.document} -> '
 export interface DeckSummaryRow {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   /** How many slides it has (hidden ones included). */
   slideCount: number;
   createdAt: Date;
@@ -36,8 +36,8 @@ export class DecksRepository extends BaseRepository<typeof decks> {
     return this.listSummaries(eq(decks.workspaceId, workspaceId));
   }
 
-  listByNotebook(notebookId: string): Promise<DeckSummaryRow[]> {
-    return this.listSummaries(eq(decks.notebookId, notebookId));
+  listByProject(projectId: string): Promise<DeckSummaryRow[]> {
+    return this.listSummaries(eq(decks.projectId, projectId));
   }
 
   async findActiveById(id: string) {
@@ -59,7 +59,7 @@ export class DecksRepository extends BaseRepository<typeof decks> {
       .select({
         id: decks.id,
         title: decks.title,
-        notebookId: decks.notebookId,
+        projectId: decks.projectId,
         // Counted in the database: lists never load whole decks.
         slideCount: sqlSlideCount,
         createdAt: decks.createdAt,
@@ -78,7 +78,7 @@ export class DecksRepository extends BaseRepository<typeof decks> {
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
-      notebookId: r.notebookId,
+      projectId: r.projectId,
       slideCount: Number(r.slideCount) || 0,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

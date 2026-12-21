@@ -1,30 +1,35 @@
 /**
- * Projects: eraser-style files that own exactly one note and one canvas.
- * The pair is created with the project, renamed with it (unless the user
- * retitled a child), and soft-deleted when the project is archived.
+ * Projects: folder-like collections. Deleting one never deletes its
+ * contents — ON DELETE SET NULL moves them back to the top level.
  */
 import { Injectable } from "@nestjs/common";
 import type { ProjectCreate, ProjectUpdate } from "../api/v1/request/project.request";
 import { ChangeEventsService } from "../common/change-events.service";
 import { NotFound } from "../common/error/error-factory";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
-import { CanvasesRepository } from "../db/repository/canvases.repository";
-import { PagesRepository } from "../db/repository/pages.repository";
+import { CanvasesRepository, type CanvasSummaryRow } from "../db/repository/canvases.repository";
+import { DecksRepository, type DeckSummaryRow } from "../db/repository/decks.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
+import { PagesRepository, type PageSummaryRow } from "../db/repository/pages.repository";
+import { StacksRepository } from "../db/repository/stacks.repository";
+import { StudioRepository } from "../db/repository/studio.repository";
 import { toProject, type Project } from "../model/project.model";
-import { emptyOctodrawDocument } from "@octonote/content/server";
-import { NotebookPlacement } from "./lib/notebook-placement";
-import { expectedChildTitle, isAutoTitle } from "./lib/project-child-naming";
+import { toStack, type Stack } from "../model/stack.model";
+import { toStudioSummary } from "../model/studio.model";
+import type { ProjectStudioItem } from "@octonote/shared";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
 
 const MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 
-export interface ProjectWithPair {
+export interface ProjectContents {
   project: Project;
-  noteId: string | null;
-  canvasId: string | null;
   access: ResolvedAccess;
+  notes: PageSummaryRow[];
+  canvases: CanvasSummaryRow[];
+  stacks: Stack[];
+  decks: DeckSummaryRow[];
+  studio: ProjectStudioItem[];
 }
 
 @Injectable()
@@ -33,20 +38,22 @@ export class ProjectsService {
     private readonly projectsRepo: ProjectsRepository,
     private readonly pagesRepo: PagesRepository,
     private readonly canvasesRepo: CanvasesRepository,
+    private readonly stacksRepo: StacksRepository,
     private readonly permissions: PermissionsService,
-    private readonly placement: NotebookPlacement,
     private readonly workspacesService: WorkspacesService,
     private readonly changeEvents: ChangeEventsService,
     private readonly planLimits: PlanLimitsService,
+    private readonly decksRepo: DecksRepository,
+    private readonly studioRepo: StudioRepository,
   ) {}
 
   async listForWorkspace(workspaceId: string, actorUserId: string): Promise<Project[]> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
-    const rows = await this.projectsRepo.listByWorkspace(workspaceId);
+    const rows = await this.projectsRepo.listByWorkspace(workspaceId, actorUserId);
     return rows.map(toProject);
   }
 
-  async getOne(projectId: string, actorUserId: string | null): Promise<ProjectWithPair> {
+  async getContents(projectId: string, actorUserId: string | null): Promise<ProjectContents> {
     const access = await this.permissions.require(
       actorUserId,
       { kind: "project", id: projectId },
@@ -54,50 +61,43 @@ export class ProjectsService {
     );
     const row = await this.projectsRepo.findById(projectId);
     if (!row) throw NotFound("Project not found.");
-    const [page, canvas] = await Promise.all([
-      this.pagesRepo.findActiveByProject(projectId),
-      this.canvasesRepo.findActiveByProject(projectId),
+    const [notes, canvases, stacks, decks, studio] = await Promise.all([
+      this.pagesRepo.listByProject(projectId),
+      this.canvasesRepo.listByProject(projectId),
+      this.stacksRepo.listByProject(projectId),
+      this.decksRepo.listByProject(projectId),
+      // Studio items are private to their maker until published, whatever the project's sharing.
+      this.studioRepo.listByProject(projectId, actorUserId),
     ]);
     return {
       project: toProject(row),
-      noteId: page?.id ?? null,
-      canvasId: canvas?.id ?? null,
       access,
+      notes,
+      canvases,
+      stacks: stacks.map(toStack),
+      decks,
+      studio: studio.map((r) => ({ ...toStudioSummary(r), mine: r.userId === actorUserId })),
     };
   }
 
-  async create(
-    workspaceId: string,
-    input: ProjectCreate,
-    actorUserId: string,
-  ): Promise<{ project: Project; noteId: string; canvasId: string }> {
+  async create(workspaceId: string, input: ProjectCreate, actorUserId: string): Promise<Project> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "project");
-    if (input.notebookId) {
-      await this.placement.assertCanPlaceIn(input.notebookId, workspaceId, actorUserId);
-    }
-    const { project, page, canvas } = await this.projectsRepo.insertWithPair({
-      project: {
-        workspaceId,
-        notebookId: input.notebookId ?? null,
-        createdByUserId: actorUserId,
-        name: input.name,
-        description: input.description ?? null,
-        icon: input.icon ?? null,
-      },
-      noteTitle: expectedChildTitle(input.name, "Note"),
-      canvasTitle: expectedChildTitle(input.name, "Canvas"),
-      canvasDocument: emptyOctodrawDocument(),
+    const row = await this.projectsRepo.insert({
+      workspaceId,
+      createdByUserId: actorUserId,
+      name: input.name,
+      icon: input.icon ?? null,
     });
     await this.changeEvents.record({
       workspaceId,
       userId: actorUserId,
       entityType: "project",
-      entityId: project.id,
+      entityId: row.id,
       action: "project.create",
-      after: { project, noteId: page.id, canvasId: canvas.id },
+      after: row,
     });
-    return { project: toProject(project), noteId: page.id, canvasId: canvas.id };
+    return toProject(row);
   }
 
   async update(projectId: string, patch: ProjectUpdate, actorUserId: string): Promise<Project> {
@@ -106,115 +106,38 @@ export class ProjectsService {
       { kind: "project", id: projectId },
       "edit",
     );
-    const existing = await this.projectsRepo.findById(projectId);
-    if (!existing) throw NotFound("Project not found.");
-
     const updated = await this.projectsRepo.updateById(projectId, {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.description !== undefined ? { description: patch.description } : {}),
       ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
-      ...(patch.settings !== undefined ? { settings: patch.settings as never } : {}),
       updatedAt: new Date(),
     });
     if (!updated) throw NotFound("Project not found.");
-
-    if (patch.name !== undefined && patch.name !== existing.name) {
-      await this.cascadeRename(projectId, existing.name, patch.name);
-    }
-
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
       entityType: "project",
       entityId: projectId,
       action: "project.update",
-      before: existing,
-      after: updated,
       patch,
     });
     return toProject(updated);
   }
 
-  async moveToNotebook(
-    projectId: string,
-    notebookId: string | null,
-    actorUserId: string,
-  ): Promise<Project> {
+  async delete(projectId: string, actorUserId: string): Promise<void> {
     const access = await this.permissions.require(
       actorUserId,
       { kind: "project", id: projectId },
       "manage",
     );
-    const existing = await this.projectsRepo.findById(projectId);
-    if (!existing) throw NotFound("Project not found.");
-    if (notebookId) {
-      await this.placement.assertCanPlaceIn(notebookId, access.workspaceId, actorUserId);
-    }
-    const updated = await this.projectsRepo.updateById(projectId, {
-      notebookId,
-      updatedAt: new Date(),
-    });
-    if (!updated) throw NotFound("Project not found.");
+    const deleted = await this.projectsRepo.hardDeleteById(projectId);
+    if (!deleted) throw NotFound("Project not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
       entityType: "project",
       entityId: projectId,
-      action: "project.move",
-      before: { notebookId: existing.notebookId },
-      after: { notebookId },
+      action: "project.delete",
+      before: deleted,
     });
-    return toProject(updated);
-  }
-
-  /** Children whose title still matches the old auto-title follow the rename; hand-edited ones stay. */
-  private async cascadeRename(projectId: string, oldName: string, newName: string) {
-    const [page, canvas] = await Promise.all([
-      this.pagesRepo.findActiveByProject(projectId),
-      this.canvasesRepo.findActiveByProject(projectId),
-    ]);
-    const now = new Date();
-    if (page && isAutoTitle(page.title, oldName, "Note")) {
-      await this.pagesRepo.updateById(page.id, {
-        title: expectedChildTitle(newName, "Note"),
-        updatedAt: now,
-      });
-    }
-    if (canvas && isAutoTitle(canvas.title, oldName, "Canvas")) {
-      await this.canvasesRepo.updateById(canvas.id, {
-        title: expectedChildTitle(newName, "Canvas"),
-        updatedAt: now,
-      });
-    }
-  }
-
-  /** Soft archive; the project's note + canvas are soft-deleted with it. */
-  async archive(projectId: string, actorUserId: string): Promise<Project> {
-    const access = await this.permissions.require(
-      actorUserId,
-      { kind: "project", id: projectId },
-      "manage",
-    );
-    const existing = await this.projectsRepo.findById(projectId);
-    if (!existing) throw NotFound("Project not found.");
-    const [page, canvas] = await Promise.all([
-      this.pagesRepo.findActiveByProject(projectId),
-      this.canvasesRepo.findActiveByProject(projectId),
-    ]);
-    if (page) await this.pagesRepo.softDeleteById(page.id);
-    if (canvas) await this.canvasesRepo.softDeleteById(canvas.id);
-    const updated = await this.projectsRepo.archiveById(projectId);
-    if (!updated) throw NotFound("Project not found.");
-
-    await this.changeEvents.record({
-      workspaceId: access.workspaceId,
-      userId: actorUserId,
-      entityType: "project",
-      entityId: projectId,
-      action: "project.archive",
-      before: existing,
-      after: { archivedAt: updated.archivedAt, noteId: page?.id, canvasId: canvas?.id },
-    });
-    return toProject(updated);
   }
 }

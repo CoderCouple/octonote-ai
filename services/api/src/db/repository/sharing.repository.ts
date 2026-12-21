@@ -1,6 +1,6 @@
 /**
- * Cross-table access to the shareable resources (pages, canvases, projects,
- * notebooks, decks) by kind, plus the resource_shares table. Keeps the sharing
+ * Cross-table access to the shareable resources (pages, canvases, stacks,
+ * projects, decks) by kind, plus the resource_shares table. Keeps the sharing
  * services free of per-kind switch statements.
  */
 import { Inject, Injectable } from "@nestjs/common";
@@ -8,9 +8,9 @@ import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { Database, DRIZZLE } from "../database.module";
 import { canvases } from "../schemas/canvases";
 import { decks } from "../schemas/decks";
-import { notebooks } from "../schemas/notebooks";
-import { pages } from "../schemas/pages";
 import { projects } from "../schemas/projects";
+import { pages } from "../schemas/pages";
+import { stacks } from "../schemas/stacks";
 import { resourceShares } from "../schemas/sharing";
 import { users } from "../schemas/users";
 import type { LinkAccess, ResourceKind, ShareRole } from "../../model/sharing.model";
@@ -60,23 +60,23 @@ export class SharingRepository extends BaseRepository<typeof resourceShares> {
           .limit(1);
         return r ? { kind, ...common(r), title: r.title, parent: itemParent(r) } : null;
       }
-      case "project": {
+      case "stack": {
         const [r] = await this.db
           .select()
-          .from(projects)
-          .where(and(eq(projects.id, id), isNull(projects.archivedAt)))
+          .from(stacks)
+          .where(and(eq(stacks.id, id), isNull(stacks.archivedAt)))
           .limit(1);
         return r
           ? {
               kind,
               ...common(r),
               title: r.name,
-              parent: r.notebookId ? { kind: "notebook", id: r.notebookId } : null,
+              parent: r.projectId ? { kind: "project", id: r.projectId } : null,
             }
           : null;
       }
-      case "notebook": {
-        const [r] = await this.db.select().from(notebooks).where(eq(notebooks.id, id)).limit(1);
+      case "project": {
+        const [r] = await this.db.select().from(projects).where(eq(projects.id, id)).limit(1);
         return r ? { kind, ...common(r), title: r.name, parent: null } : null;
       }
       case "deck": {
@@ -86,7 +86,7 @@ export class SharingRepository extends BaseRepository<typeof resourceShares> {
           .where(and(eq(decks.id, id), isNull(decks.deletedAt)))
           .limit(1);
         return r
-          ? { kind, ...common(r), title: r.title, parent: r.notebookId ? { kind: "notebook", id: r.notebookId } : null }
+          ? { kind, ...common(r), title: r.title, parent: r.projectId ? { kind: "project", id: r.projectId } : null }
           : null;
       }
     }
@@ -97,8 +97,8 @@ export class SharingRepository extends BaseRepository<typeof resourceShares> {
     for (const [kind, table] of [
       ["page", pages],
       ["canvas", canvases],
+      ["stack", stacks],
       ["project", projects],
-      ["notebook", notebooks],
       ["deck", decks],
     ] as const) {
       const [r] = await this.db
@@ -120,11 +120,11 @@ export class SharingRepository extends BaseRepository<typeof resourceShares> {
       case "canvas":
         await this.db.update(canvases).set(set).where(eq(canvases.id, id));
         return;
+      case "stack":
+        await this.db.update(stacks).set(set).where(eq(stacks.id, id));
+        return;
       case "project":
         await this.db.update(projects).set(set).where(eq(projects.id, id));
-        return;
-      case "notebook":
-        await this.db.update(notebooks).set(set).where(eq(notebooks.id, id));
         return;
       case "deck":
         await this.db.update(decks).set(set).where(eq(decks.id, id));
@@ -213,8 +213,8 @@ function common(r: {
   };
 }
 
-function itemParent(r: { projectId: string | null; notebookId: string | null }) {
+function itemParent(r: { stackId: string | null; projectId: string | null }) {
+  if (r.stackId) return { kind: "stack" as const, id: r.stackId };
   if (r.projectId) return { kind: "project" as const, id: r.projectId };
-  if (r.notebookId) return { kind: "notebook" as const, id: r.notebookId };
   return null;
 }

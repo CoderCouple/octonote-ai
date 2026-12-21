@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canvasOutline, figureLines, renderCanvas, renderNotebook, renderProject } from "./terminal-items.js";
+import { canvasOutline, figureLines, renderCanvas, renderProject, renderStack } from "./terminal-items.js";
 
 const FIGURE = `title Checkout
 direction down
@@ -74,9 +74,9 @@ describe("canvas outline", () => {
   });
 });
 
-describe("project and notebook", () => {
+describe("stack and project", () => {
   it("sets the note and canvas side by side in one box, with a divider", () => {
-    const out = renderProject("Plan", "# Plan\n\nBody " + "word ".repeat(60), DOC, false, 100).split("\n");
+    const out = renderStack("Plan", "# Plan\n\nBody " + "word ".repeat(60), DOC, false, 100).split("\n");
     expect(out[0]).toMatch(/^╭─ Plan ─+┬─+╮$/);
     expect(out[1]).toMatch(/^│ Note +│ Canvas +│$/);
     expect(out[2]).toMatch(/^├─+┼─+┤$/);
@@ -90,34 +90,34 @@ describe("project and notebook", () => {
   });
 
   it("stacks the panes in a narrow window", () => {
-    const out = renderProject("Plan", "Body", DOC, false, 60).split("\n");
+    const out = renderStack("Plan", "Body", DOC, false, 60).split("\n");
     expect(out[0]).toMatch(/^╭─ Plan ─+╮$/);
     expect(out.some((l) => /^├─+┤$/.test(l))).toBe(true);
     for (const l of out) expect(l.length).toBe(60);
   });
 
-  it("says so when a project's note is empty", () => {
-    expect(renderProject("Plan", "", DOC, false)).toContain("The note is empty.");
+  it("says so when a stack's note is empty", () => {
+    expect(renderStack("Plan", "", DOC, false)).toContain("The note is empty.");
   });
 
-  it("groups a notebook by kind, newest first, with links", () => {
-    const out = renderNotebook(
+  it("groups a project (folder) by kind, newest first, with links", () => {
+    const out = renderProject(
       "Book",
       [
         { kind: "note", title: "Old | one", url: "https://x.ai/n/1", updatedAt: "2026-01-01T00:00:00Z", published: false },
         { kind: "note", title: "New", url: "https://x.ai/n/2", updatedAt: "2026-02-01T00:00:00Z", published: true },
-        { kind: "project", title: "P", url: "https://x.ai/p/3", published: false },
+        { kind: "stack", title: "P", url: "https://x.ai/stack/3", published: false },
       ],
       false,
     );
     expect(out).toContain("Notes (2)");
-    expect(out).toContain("Projects (1)");
+    expect(out).toContain("Stacks (1)");
     expect(out).not.toContain("Canvases");
     expect(out.indexOf("New")).toBeLessThan(out.indexOf("Old | one"));
     expect(out).toContain("https://x.ai/n/2");
   });
 
-  it("says so when a notebook is empty", () => {
-    expect(renderNotebook("Book", [], false)).toContain("This notebook is empty.");
+  it("says so when a project is empty", () => {
+    expect(renderProject("Book", [], false)).toContain("This project is empty.");
   });
 });

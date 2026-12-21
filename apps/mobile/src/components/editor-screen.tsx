@@ -9,14 +9,14 @@ import { HeaderIconButton } from "./header-buttons";
 import { usePalette } from "@/lib/theme";
 
 /**
- * Note / canvas / project: native header (back swipe, title, system share
+ * Note / canvas / stack: native header (back swipe, title, system share
  * sheet) around the web editor. Who-can-access settings live in the
  * editor's own Share dialog.
  */
 export function EditorScreen({
   kind,
 }: {
-  kind: "page" | "canvas" | "project";
+  kind: "page" | "canvas" | "stack";
 }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const path = ROUTE[kind](id);

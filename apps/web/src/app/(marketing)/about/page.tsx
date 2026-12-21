@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 const BELIEFS = [
   {
     title: "Words and pictures are equals",
-    body: "Most tools are a document with a whiteboard bolted on, or the other way round. In Octonote a note and a canvas sit side by side, and a project keeps the two together.",
+    body: "Most tools are a document with a whiteboard bolted on, or the other way round. In Octonote a note and a canvas sit side by side, and a stack keeps the two together.",
   },
   {
     title: "Agents are users too",

@@ -12,7 +12,7 @@ description: "The exact text octonote setup adds to CLAUDE.md or AGENTS.md, and 
 ````markdown
 ## Octonote (notes & canvases)
 
-The user keeps notes, diagrams (canvases), projects, notebooks and presentations in Octonote. Use the `octonote` CLI to read and write them — never ask the user to copy-paste.
+The user keeps notes, diagrams (canvases), stacks (a note + a canvas side by side), projects (folders) and decks (slides) in Octonote. Use the `octonote` CLI to read and write them — never ask the user to copy-paste.
 
 - Run `octonote guide` once per session before using it; `octonote <command> --help` for details.
 - Write notes as markdown files (mermaid, `$math$`, code and tables work); draw diagrams in octodraw diagram code (`--from-diagram`, syntax: `octonote canvas syntax`) for polished canvases with icons, groups and colours; fall back to mermaid (`--from-mermaid`) only when diagram code can't express it.
@@ -28,8 +28,11 @@ Agents run `octonote guide` once per session. With `--skill`, Claude Code also g
 # Octonote CLI — guide for agents
 
 Octonote holds the user's **notes** (markdown documents), **canvases** (diagrams),
-**projects** (one note + one canvas, side by side), **notebooks** (folders) and
-**presentations** (slides that hold any note block).
+**stacks** (one note + one canvas, side by side), **projects** (folders that hold
+notes, canvases, stacks and decks) and **decks** (slides that hold any note
+block). A project is a folder; a stack is one note and one canvas side by side.
+(Stacks used to be called splits / projects, projects notebooks and decks
+presentations; old ids keep working.)
 The `octonote` CLI is how you read and write them on the user's behalf.
 
 ## Rules
@@ -38,16 +41,18 @@ The `octonote` CLI is how you read and write them on the user's behalf.
 - Never prompts. Content comes from --file <path>, --stdin, or "-" as the path.
 - Every result has `id`, `url` (app link) and, once published, `publicUrl`.
   Give the user the link at the end.
-- Ids carry their kind: pag_ note, cnv_ canvas, prj_ project, ntb_ notebook,
-  dck_ presentation.
-  Notebooks can also be named by exact name (--notebook "Architecture").
+- Ids carry their kind: pag_ note, cnv_ canvas, stk_ or prj_ stack (prj_ is
+  the older form), ntb_ project, dck_ deck. JSON `kind` says "note",
+  "canvas", "stack", "project" or "deck"; an item's folder is in
+  `projectId` (a project id, ntb_…).
+  Projects can also be named by exact name (--project "Architecture").
 - Publish, share, invite or delete only when the user asked for it.
   `delete` requires --yes.
 - Not signed in (code NOT_LOGGED_IN)? Ask the user to run `octonote login`
   (or set OCTONOTE_TOKEN). Don't try to sign in yourself.
 
 ## Write a note
-  octonote note create "Title" --file doc.md [--notebook "Name"] [--publish]
+  octonote note create "Title" --file doc.md [--project "Name"] [--publish]
   cat doc.md | octonote note create "Title" --stdin
 Markdown → rich note: headings, lists, checklists, tables, code, quotes,
 images (by URL), `$inline math$`, `$$display math$$`, and ```mermaid blocks
@@ -110,23 +115,24 @@ It's `{ "version": 1, "items": [...] }`; items are shape (rectangle|ellipse|diam
 text), sticky, text, line (start/end {x,y,item?}, startArrow, endArrow, dashed, text),
 frame, code, image, icon, pen and figure, each with x, y, w, h.
 
-## Project = note + canvas
-  octonote project create "Auth flow" --note auth.md --canvas-diagram auth.diagram \
-    [--view split|notes|canvas] [--notebook "Name"] [--publish]
-  octonote project show <id>     # JSON: ids of its note and canvas (edit them as above)
+## Stack = note + canvas side by side
+  octonote stack create "Auth flow" --note auth.md --canvas-diagram auth.diagram \
+    [--view split|notes|canvas] [--project "Name"] [--publish]
+  octonote stack show <id>       # JSON: ids of its note and canvas (edit them as above)
+(--view split means readers first see both side by side.)
 
-## Presentations (slides)
+## Decks (slides)
 Make slides from something that exists (the original stays as it is):
-  octonote deck from <pag_|prj_|ntb_ id> [--split heading|divider] [--keep-text] [--group-blocks] [--publish]
+  octonote deck from <pag_|stk_|ntb_ id> [--split heading|divider] [--keep-text] [--group-blocks] [--publish]
   octonote deck from <id> --ai            # AI plans the slides (uses the AI allowance; only when asked)
 A note splits at its H1/H2 headings (or at --- dividers): text on the left, the
 section's block on the right; paragraphs move to the presenter notes unless
---keep-text. A project adds a slide per canvas frame or figure; a notebook a
-section per item.
+--keep-text. A stack adds a slide per canvas frame or figure; a project a
+section per item. (--split means where slides break.)
 Or write them as slide markdown — a line of --- between slides, a line of ???
 before that slide's presenter notes, any note block (quiz, widget, mermaid,
 maths…) on a slide:
-  octonote deck create "Talk" --file talk.md [--notebook "Name"] [--publish]
+  octonote deck create "Talk" --file talk.md [--project "Name"] [--publish]
 Layouts follow the content: a lone heading is a title or section slide, text
 with a block is text-and-block, a block alone fills the slide.
   octonote deck show <id>                 # outline: each slide's title, objects, clicks, notes
@@ -135,12 +141,12 @@ with a block is text-and-block, a block alone fills the slide.
                                           #   960×540) and animations (in|emphasis|out; click|with|after)
 Presenting is done in the app (Present, presenter view); give the user the link.
 
-## Organise
-  octonote list [--kind note|canvas|project|notebook] [--notebook "Name"]
+## Organise in projects (folders)
+  octonote project list | create "Name" | show "Name"   # show lists what's inside
+  octonote list [--kind note|canvas|stack|project|deck] [--project "Name"]
   octonote search <words>                 # by title
-  octonote notebook list | create "Name" | show "Name"   # show lists what's inside
-  octonote rename <id> "New name"         # any note, canvas, project, notebook or presentation
-  octonote move <id> --notebook "Name"    # or --out
+  octonote rename <id> "New name"         # any note, canvas, stack, project or deck
+  octonote move <id> --project "Name"     # or --out
   octonote delete <id> --yes
 
 ## Publish and share
@@ -152,7 +158,7 @@ Presenting is done in the app (Present, presenter view); give the user the link.
   octonote access <id>         # who can open it, the link setting, published or not
   octonote unshare <id> --email person@example.com
   octonote shared              # what others shared with the user
-Publishing a notebook publishes everything inside it.
+Publishing a project publishes everything inside it.
 
 ## Collections (clips → a cited note)
 A collection (clc_…) holds clips (clp_…): passages from AI chats, the web or
@@ -163,16 +169,17 @@ every sentence cited to its clip.
   octonote clip edit <clip> --text "…"  |  octonote clip rm <clip>
   octonote collection order <collection> <clip> <clip>…
   octonote collection compose <collection> --mode summary|report|comparison|study_notes|outline|faq|article|brief|flashcards|custom \
-    [--instructions "…"] [--title "…"] [--save [--notebook "Name"]]
+    [--instructions "…"] [--title "…"] [--save [--project "Name"]]
 compose prints the draft (and any sentence the clips don't fully support);
 --save makes it a note and returns its link.
 
 ## Make things with AI
 These use the user's AI allowance: run them when the user asks for
 AI-made content. Writing a note yourself (note create) costs nothing.
-  octonote generate "explain backpropagation, with a quiz" [--notebook "Name"]   # → a new note
-  octonote studio create --kind mindmap|flashcards|quiz|mcq|matching|infographic|text \
-    (--text "…" | --file f.txt | --url <url> | --from <note id> | --pdf f.pdf) --wait
+  octonote generate "explain backpropagation, with a quiz" [--project "Name"]   # → a new note
+  octonote studio create --kind mindmap|flashcards|quiz|mcq|matching|infographic|widget|text \
+    (--text "…" | --file f.txt | --url <url> | --from <note id> | --pdf f.pdf) [--project "Name"] --wait
+  # interactive components (Interactivity); "octonote interactive" works too
   octonote studio list | show <id> | retry <id> --wait | add-to-note <id> [--note <id>]
   octonote studio publish <id>        # → publicUrl
   octonote video create "how attention works" [--portrait] [--note <id>] [--wait]
@@ -181,7 +188,7 @@ A video takes several minutes. With --note it goes into the note at once and
 shows its progress there; or add it yourself as ```video {"videoId":"vid_…"} ```.
 
 ## Pictures and files
-  octonote canvas image <canvas|project> -o diagram.png
+  octonote canvas image <canvas|stack> -o diagram.png
   octonote figure list [--canvas <id>] | show <fig> | download <fig> -o fig.png
   octonote note export <id> -o note.md    # same as note pull
 

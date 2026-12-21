@@ -25,7 +25,7 @@ octonote canvas create [title] [options]
 | <code>-d, --from-diagram &lt;path&gt;</code> | octodraw diagram code file ("-" for stdin): icons, groups, colours (see `canvas syntax`) |
 | <code>-m, --from-mermaid &lt;path&gt;</code> | fallback: mermaid flowchart or class diagram file ("-" for stdin), drawn as plain shapes |
 | <code>-f, --file &lt;path&gt;</code> | canvas JSON (from `canvas pull`) |
-| <code>-n, --notebook &lt;notebook&gt;</code> | put it in a notebook (id or exact name) |
+| <code>-p, --project &lt;project&gt;</code> | put it in a project (id or exact name) |
 | <code>--publish</code> | publish it to the web and print the public URL |
 
 ## canvas show
@@ -90,7 +90,7 @@ octonote canvas push <file> [options]
 
 ## canvas image
 
-Save a canvas (or a project's canvas) as a PNG
+Save a canvas (or a stack's canvas) as a PNG
 
 ```bash
 octonote canvas image <canvas> [options]
@@ -98,5 +98,5 @@ octonote canvas image <canvas> [options]
 
 | Argument or option | What it does |
 | --- | --- |
-| <code>&lt;canvas&gt;</code> | canvas or project id (cnv_… / prj_…) (required) |
+| <code>&lt;canvas&gt;</code> | canvas or stack id (cnv_… / stk_…) (required) |
 | <code>-o, --out &lt;path&gt;</code> | file to write (default: &lt;id&gt;.png) |

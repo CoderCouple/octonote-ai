@@ -2,11 +2,11 @@
  * One icon per kind — the same Lucide icons the web app uses in its sidebar,
  * tables and Home cards, so both apps read the same.
  */
-import type { ResourceKind } from "@octonote/shared";
+import type { ResourceKind } from "@/features/resources";
 import {
-  BookOpen,
+  Columns2,
   FileText,
-  FolderKanban,
+  Folder,
   LayoutGrid,
   type LucideIcon,
 } from "lucide-react-native";
@@ -14,6 +14,6 @@ import {
 export const KIND_ICON: Record<ResourceKind, LucideIcon> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
 };

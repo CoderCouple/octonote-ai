@@ -1,5 +1,9 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": true },
+  "compilerOptions": {
+    "noEmit": true,
+    // moduleResolution "Node" ignores package exports; the drift test reads octodraw's prompt source (paths resolve from the base baseUrl, the repo root).
+    "paths": { "@octonote/octodraw/prompt": ["packages/octodraw/src/ai/prompt.ts"] }
+  },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

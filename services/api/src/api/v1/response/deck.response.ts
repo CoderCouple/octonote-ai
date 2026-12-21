@@ -6,7 +6,7 @@ import { sharingToDto, type SharingDto } from "./sharing.response";
 export interface DeckDto extends SharingDto {
   id: string;
   workspaceId: string;
-  notebookId: string | null;
+  projectId: string | null;
   title: string;
   document: unknown;
   source: DeckSourceRef | null;
@@ -18,7 +18,7 @@ export interface DeckDto extends SharingDto {
 export interface DeckSummaryDto {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   slideCount: number;
   createdAt: string;
   updatedAt: string;
@@ -32,7 +32,7 @@ export function deckToDto(deck: Deck, myRole?: Role): DeckDto {
   return {
     id: deck.id,
     workspaceId: deck.workspaceId,
-    notebookId: deck.notebookId,
+    projectId: deck.projectId,
     title: deck.title,
     document: deck.document,
     source: deck.source,

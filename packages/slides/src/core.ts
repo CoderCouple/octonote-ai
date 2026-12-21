@@ -111,9 +111,9 @@ export {
 export type { AlignEdge, LayerMove, SlideTemplate } from "./ops.js";
 export { applyLayout, changeAspect, fitInside, outsideElements } from "./layout.js";
 
-// Notes, projects, notebooks and slide markdown → decks.
-export { deckFromNote, deckFromNotebook, deckFromProject, deckFromSlides, DEFAULT_CONVERT, splitSlideMarkdown } from "./convert.js";
-export type { CanvasSlideRef, CanvasSource, ConvertOptions, NotebookEntry, NotebookSource, NoteSource, ProjectSource, SlideMarkdown } from "./convert.js";
+// Notes, stacks, projects and slide markdown → decks.
+export { deckFromNote, deckFromProject, deckFromStack, deckFromSlides, DEFAULT_CONVERT, splitSlideMarkdown } from "./convert.js";
+export type { CanvasSlideRef, CanvasSource, ConvertOptions, ProjectEntry, ProjectSource, NoteSource, StackSource, SlideMarkdown } from "./convert.js";
 export { canvasSlideRefs } from "./canvas-slides.js";
 
 // "Let AI design it": the brief a model reads, the plan it answers with, and the deck built from it.

@@ -11,10 +11,10 @@ export default async function CanvasPage({ params }: { params: Promise<{ id: str
   if (!res.ok) return <NoAccess />;
   const canvas = res.data;
   const user = await commentAuthor(res.signedIn);
-  const back = canvas.projectId
-    ? `/p/${canvas.projectId}`
-    : canvas.notebookId
-      ? `/nb/${canvas.notebookId}`
+  const back = canvas.stackId
+    ? `/stack/${canvas.stackId}`
+    : canvas.projectId
+      ? `/project/${canvas.projectId}`
       : "/workspace/canvases";
   return (
     <>

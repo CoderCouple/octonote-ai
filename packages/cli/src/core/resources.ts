@@ -8,7 +8,7 @@ export interface Item {
   title: string;
   url: string;
   publicUrl?: string | null;
-  notebookId?: string | null;
+  projectId?: string | null;
   updatedAt?: string;
 }
 
@@ -19,7 +19,7 @@ export function item(
     id: string;
     title?: string;
     name?: string;
-    notebookId?: string | null;
+    projectId?: string | null;
     updatedAt?: string;
   },
 ): Item {
@@ -28,7 +28,7 @@ export function item(
     id: row.id,
     title: row.title ?? row.name ?? "",
     url: appUrl(ctx.config.webUrl, kind, row.id),
-    ...(row.notebookId !== undefined ? { notebookId: row.notebookId } : {}),
+    ...(row.projectId !== undefined ? { projectId: row.projectId } : {}),
     ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
   };
 }

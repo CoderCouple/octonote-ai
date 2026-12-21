@@ -16,7 +16,7 @@ import {
 const CodeSchema = z.object({
   workspaceId: z.string().min(1).max(80),
   challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  /** The extension asks to read notes, canvases and projects too ("clipper_read"). */
+  /** The extension asks to read notes, canvases and stacks too ("clipper_read"). */
   read: z.boolean().optional(),
 });
 const TokenSchema = z.object({

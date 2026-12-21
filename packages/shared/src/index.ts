@@ -19,8 +19,11 @@ function prefixedId<P extends IdPrefix>(prefix: P) {
 export const UserIdSchema = prefixedId(ID_PREFIXES.user);
 export const WorkspaceIdSchema = prefixedId(ID_PREFIXES.workspace);
 export const WorkspaceMemberIdSchema = prefixedId(ID_PREFIXES.workspaceMember);
-export const NotebookIdSchema = prefixedId(ID_PREFIXES.notebook);
 export const ProjectIdSchema = prefixedId(ID_PREFIXES.project);
+/** New stacks are `stk_`; stacks made before the rename keep `prj_`. */
+export const StackIdSchema = z.string().regex(new RegExp(`^(${ID_PREFIXES.stack}|${ID_PREFIXES.stackLegacy})_${UUID_BODY}$`), {
+  message: `Expected ${ID_PREFIXES.stack}_<uuid> id`,
+});
 export const ResourceShareIdSchema = prefixedId(ID_PREFIXES.resourceShare);
 export const PageIdSchema = prefixedId(ID_PREFIXES.page);
 export const DeckIdSchema = prefixedId(ID_PREFIXES.deck);
@@ -84,11 +87,11 @@ export const WorkspaceMemberSchema = z.object({
 // Per-resource settings (UI prefs in DB)
 // =============================================================================
 
-export const ProjectViewSchema = z.enum(["notes", "canvas", "split"]);
+export const StackViewSchema = z.enum(["notes", "canvas", "split"]);
 
-export const ProjectSettingsSchema = z
+export const StackSettingsSchema = z
   .object({
-    defaultView: ProjectViewSchema.optional(),
+    defaultView: StackViewSchema.optional(),
   })
   .passthrough();
 
@@ -110,7 +113,7 @@ export const CanvasSettingsSchema = z
 // Sharing + publishing (Google Docs model)
 // =============================================================================
 
-export const ResourceKindSchema = z.enum(["page", "canvas", "project", "notebook", "deck"]);
+export const ResourceKindSchema = z.enum(["page", "canvas", "stack", "project", "deck"]);
 /** Grantable to a person or via "anyone with the link". */
 export const ShareRoleSchema = z.enum(["viewer", "editor"]);
 /** Effective role of the caller; owner = workspace OWNER/ADMIN or creator in the chain. */
@@ -175,27 +178,27 @@ export const ShareSchema = z.object({
   createdAt: z.string(),
 });
 
-/** Moves a standalone note/canvas or a project in or out of a notebook. */
-export const MoveToNotebookSchema = z.object({
-  notebookId: NotebookIdSchema.nullable(),
+/** Moves a standalone note/canvas or a stack in or out of a project. */
+export const MoveToProjectSchema = z.object({
+  projectId: ProjectIdSchema.nullable(),
 });
 
 // =============================================================================
-// Notebooks — folder-like; an item is in at most one notebook
+// Projects — folder-like; an item is in at most one project
 // =============================================================================
 
-export const NotebookCreateSchema = z.object({
+export const ProjectCreateSchema = z.object({
   name: z.string().min(1).max(120),
   icon: z.string().max(50).optional(),
 });
 
-export const NotebookUpdateSchema = z.object({
+export const ProjectUpdateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   icon: z.string().max(50).nullable().optional(),
 });
 
-export const NotebookSchema = z.object({
-  id: NotebookIdSchema,
+export const ProjectSchema = z.object({
+  id: ProjectIdSchema,
   workspaceId: WorkspaceIdSchema,
   createdByUserId: UserIdSchema,
   name: z.string(),
@@ -206,36 +209,36 @@ export const NotebookSchema = z.object({
   /** Live per-person grants; list endpoints only. */
   sharedCount: z.number().optional(),
   /** Live items inside, by kind (list endpoint only). */
-  counts: z.object({ notes: z.number(), canvases: z.number(), projects: z.number(), decks: z.number().optional() }).optional(),
+  counts: z.object({ notes: z.number(), canvases: z.number(), stacks: z.number(), decks: z.number().optional(), studio: z.number().optional() }).optional(),
 });
 
 // =============================================================================
-// Projects — eraser-style files: exactly one note + one canvas, owned by the project
+// Stacks — eraser-style files: exactly one note + one canvas, owned by the stack
 // =============================================================================
 
-export const ProjectCreateSchema = z.object({
+export const StackCreateSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
   icon: z.string().max(50).optional(),
-  notebookId: NotebookIdSchema.optional(),
+  projectId: ProjectIdSchema.optional(),
 });
 
-export const ProjectUpdateSchema = z.object({
+export const StackUpdateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(2000).nullable().optional(),
   icon: z.string().max(50).nullable().optional(),
-  settings: ProjectSettingsSchema.optional(),
+  settings: StackSettingsSchema.optional(),
 });
 
-export const ProjectSchema = z.object({
-  id: ProjectIdSchema,
+export const StackSchema = z.object({
+  id: StackIdSchema,
   workspaceId: WorkspaceIdSchema,
-  notebookId: NotebookIdSchema.nullable(),
+  projectId: ProjectIdSchema.nullable(),
   createdByUserId: UserIdSchema,
   name: z.string(),
   description: z.string().nullable(),
   icon: z.string().nullable(),
-  settings: ProjectSettingsSchema,
+  settings: StackSettingsSchema,
   ...SharingFields,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -243,7 +246,7 @@ export const ProjectSchema = z.object({
   /** Set by list endpoints only; undefined on single-resource fetches. */
   hasNote: z.boolean().optional(),
   hasCanvas: z.boolean().optional(),
-  /** The project canvas's thumbnail (list endpoints only). */
+  /** The stack canvas's thumbnail (list endpoints only). */
   thumbnailUrl: z.string().nullable().optional(),
   /** Set by list endpoints only. */
   creator: z.object({ id: z.string(), name: z.string(), email: z.string() }).nullable().optional(),
@@ -255,13 +258,13 @@ export const ProjectSchema = z.object({
 // Notes (pages)
 // =============================================================================
 
-/** Standalone note. A project's note is created with its project. */
+/** Standalone note. A stack's note is created with its stack. */
 /** Markdown accepted by the API (CLI / agents); about 2 MB of text. */
 export const NoteMarkdownSchema = z.string().max(2_000_000);
 
 export const PageCreateSchema = z.object({
   title: z.string().min(1).max(120).default("Untitled"),
-  notebookId: NotebookIdSchema.optional(),
+  projectId: ProjectIdSchema.optional(),
   /** Optional starting content, converted to note blocks by the API. */
   markdown: NoteMarkdownSchema.optional(),
 });
@@ -283,8 +286,8 @@ export const PageUpdateSchema = z.object({
 export const PageSchema = z.object({
   id: PageIdSchema,
   workspaceId: WorkspaceIdSchema,
+  stackId: StackIdSchema.nullable(),
   projectId: ProjectIdSchema.nullable(),
-  notebookId: NotebookIdSchema.nullable(),
   title: z.string(),
   document: z.unknown(),
   contentMd: z.string(),
@@ -299,7 +302,7 @@ export const PageSchema = z.object({
 // Canvases
 // =============================================================================
 
-/** Standalone canvas. A project's canvas is created with its project. */
+/** Standalone canvas. A stack's canvas is created with its stack. */
 /** A mermaid flowchart the API lays out as a canvas (CLI / agents). */
 export const CanvasMermaidSourceSchema = z.string().min(1).max(200_000);
 
@@ -308,7 +311,7 @@ export const CanvasDiagramSourceSchema = z.string().min(1).max(20_000);
 
 export const CanvasCreateSchema = z.object({
   title: z.string().min(1).max(120).default("Untitled canvas"),
-  notebookId: NotebookIdSchema.optional(),
+  projectId: ProjectIdSchema.optional(),
   /** Optional starting diagram in octodraw diagram code (preferred). */
   diagram: CanvasDiagramSourceSchema.optional(),
   /** Optional starting diagram: a mermaid flowchart, drawn as real shapes (fallback). */
@@ -340,8 +343,8 @@ export const CanvasUpdateSchema = z.object({
 export const CanvasSchema = z.object({
   id: CanvasIdSchema,
   workspaceId: WorkspaceIdSchema,
+  stackId: StackIdSchema.nullable(),
   projectId: ProjectIdSchema.nullable(),
-  notebookId: NotebookIdSchema.nullable(),
   title: z.string(),
   document: z.unknown(),
   /** PNG snapshot used by the notes `canvasReference` block; null until first save. */
@@ -436,20 +439,20 @@ export type PublishState = z.infer<typeof PublishStateSchema>;
 export type ShareCreate = z.infer<typeof ShareCreateSchema>;
 export type ShareUpdate = z.infer<typeof ShareUpdateSchema>;
 export type Share = z.infer<typeof ShareSchema>;
-export type MoveToNotebook = z.infer<typeof MoveToNotebookSchema>;
-
-export type Notebook = z.infer<typeof NotebookSchema>;
-export type NotebookCreate = z.infer<typeof NotebookCreateSchema>;
-export type NotebookUpdate = z.infer<typeof NotebookUpdateSchema>;
-
-export type ProjectView = z.infer<typeof ProjectViewSchema>;
-export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
-export type PageSettings = z.infer<typeof PageSettingsSchema>;
-export type CanvasSettings = z.infer<typeof CanvasSettingsSchema>;
+export type MoveToProject = z.infer<typeof MoveToProjectSchema>;
 
 export type Project = z.infer<typeof ProjectSchema>;
 export type ProjectCreate = z.infer<typeof ProjectCreateSchema>;
 export type ProjectUpdate = z.infer<typeof ProjectUpdateSchema>;
+
+export type StackView = z.infer<typeof StackViewSchema>;
+export type StackSettings = z.infer<typeof StackSettingsSchema>;
+export type PageSettings = z.infer<typeof PageSettingsSchema>;
+export type CanvasSettings = z.infer<typeof CanvasSettingsSchema>;
+
+export type Stack = z.infer<typeof StackSchema>;
+export type StackCreate = z.infer<typeof StackCreateSchema>;
+export type StackUpdate = z.infer<typeof StackUpdateSchema>;
 
 export type Page = z.infer<typeof PageSchema>;
 export type PageCreate = z.infer<typeof PageCreateSchema>;

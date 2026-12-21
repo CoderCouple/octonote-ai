@@ -7,7 +7,7 @@
  *
  * Every figure has its own link (/f/<id>) and image (/f/<id>.png). You can see
  * one if you can read its canvas or a note that shows it (by sharing, or because
- * either is published, directly or through its project or notebook), or if the
+ * either is published, directly or through its stack or project), or if the
  * figure was published by itself. Seeing a figure doesn't reveal its canvas.
  */
 import { PlanLimitsService } from "../common/plan-limits.service";
@@ -390,13 +390,13 @@ export class FiguresService {
 
   private async canvasAppHref(canvasId: string): Promise<string> {
     const canvas = await this.sharing.findResource("canvas", canvasId);
-    return canvas?.parent?.kind === "project" ? `/p/${canvas.parent.id}?view=canvas` : `/c/${canvasId}`;
+    return canvas?.parent?.kind === "stack" ? `/stack/${canvas.parent.id}?view=canvas` : `/c/${canvasId}`;
   }
 
   private async canvasPublicHref(canvasId: string): Promise<string | null> {
     const root = await this.publishedRoot({ kind: "canvas", id: canvasId });
     if (!root?.publicSlug) return null;
-    if (root.kind === "canvas" || root.kind === "project") return `/pub/${root.publicSlug}`;
+    if (root.kind === "canvas" || root.kind === "stack") return `/pub/${root.publicSlug}`;
     return `/pub/${root.publicSlug}/canvas/${canvasId}`;
   }
 

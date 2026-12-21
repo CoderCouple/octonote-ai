@@ -154,7 +154,7 @@ describe("metrics", () => {
     expect(m.codes.byAudience).toEqual([{ audience: "founder", redemptions: 1 }]);
     expect(m.codes.top[0]).toMatchObject({ code: "HALF", uses: 1, usesInRange: 1, description: "50% off forever" });
 
-    expect(m.usage.totals).toEqual({ note: 2, canvas: 1, project: 0, notebook: 0 });
+    expect(m.usage.totals).toEqual({ note: 2, canvas: 1, stack: 0, project: 0 });
     expect(m.usage.created.note).toBe(2);
     expect(m.usage.cliUsers).toBe(1);
   });

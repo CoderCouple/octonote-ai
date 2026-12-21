@@ -53,8 +53,8 @@ export interface OctoCanvasProps {
   canvasId: string;
   initialDocument: unknown;
   initialThumbnailUrl?: string | null;
-  /** A project's canvas: its picture is the first figure. */
-  inProject?: boolean;
+  /** A stack's canvas: its picture is the first figure. */
+  inStack?: boolean;
   /** Viewers: no editing, no saving. */
   readOnly?: boolean;
   /** When true, freehand pen strokes snap to clean shapes. */
@@ -70,7 +70,7 @@ export function OctoCanvas({
   canvasId,
   initialDocument,
   initialThumbnailUrl = null,
-  inProject = false,
+  inStack = false,
   readOnly = false,
   autoShape = false,
   onSaveStateChange,
@@ -129,7 +129,7 @@ export function OctoCanvas({
             docRef.current,
             canvasId,
             thumbnailUrl.current,
-            { inProject },
+            { inStack },
           );
           if (url) thumbnailUrl.current = url;
         } catch (err) {
@@ -138,7 +138,7 @@ export function OctoCanvas({
         }
       }, delay);
     },
-    [canvasId, inProject],
+    [canvasId, inStack],
   );
 
   const scheduleFigureSync = useCallback(() => {
@@ -235,7 +235,7 @@ export function OctoCanvas({
     };
   }, [canvasId, readOnly]);
 
-  // Drag a figure across into the note next to it (project split view).
+  // Drag a figure across into the note next to it (a stack).
   useEffect(() => {
     const root = rootRef.current;
     if (!root || readOnly) return;

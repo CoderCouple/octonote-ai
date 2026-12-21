@@ -92,7 +92,7 @@ export function DeckPlayer({
           </SlideStage>
         </section>
       ) : (
-        <p className="text-muted-foreground flex-1 py-24 text-center text-sm">This presentation has no slides yet.</p>
+        <p className="text-muted-foreground flex-1 py-24 text-center text-sm">This deck has no slides yet.</p>
       )}
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-2">
         <button type="button" onClick={prev} aria-label="Back" className={button}>

@@ -7,7 +7,7 @@
 export const ADMIN_METRIC_RANGES = [7, 30, 90] as const;
 export type AdminMetricRange = (typeof ADMIN_METRIC_RANGES)[number];
 
-export type ItemKind = "note" | "canvas" | "project" | "notebook";
+export type ItemKind = "note" | "canvas" | "stack" | "project";
 
 export interface AdminMetrics {
   days: number;
@@ -75,7 +75,7 @@ export interface AdminMetrics {
     }[];
   };
   usage: {
-    /** Standalone items (a project's own note and canvas count as the project). */
+    /** Standalone items (a stack's own note and canvas count as the stack). */
     totals: Record<ItemKind, number>;
     created: Record<ItemKind, number>;
     series: ({ day: string } & Record<ItemKind, number>)[];
@@ -236,7 +236,7 @@ export interface AdminWorkspaceDetail {
     stripeUrl: string | null;
   };
   members: { userId: string; email: string; name: string; role: string }[];
-  usage: Record<"page" | "canvas" | "project" | "notebook", number>;
+  usage: Record<"page" | "canvas" | "stack" | "project", number>;
   published: number;
   codes: {
     code: string;
@@ -304,7 +304,7 @@ export const PARTNER_KIND_LABELS: Record<PartnerKind, string> = {
 export interface PartnerStats {
   /** People who joined through the partner's link or code. */
   signups: number;
-  /** Of those, how many have made at least one note, canvas, project or notebook. */
+  /** Of those, how many have made at least one note, canvas, stack or project. */
   activated: number;
   /** Workspaces owned by those people that pay right now. */
   paying: number;
@@ -499,7 +499,7 @@ export interface CrmPersonDetail {
   status: CrmStatus;
   owner: { id: string; name: string } | null;
   plan: AdminPlan;
-  made: { notes: number; canvases: number; projects: number; notebooks: number };
+  made: { notes: number; canvases: number; stacks: number; projects: number };
   /** Days active out of the last 30, and the last active day (YYYY-MM-DD). */
   activeDays: number;
   lastActive: string | null;
@@ -643,7 +643,7 @@ export const EXPLORE_DATASETS: ExploreDataset[] = [
   {
     key: "items",
     label: "Things created",
-    description: "Notes, canvases, projects and notebooks people created.",
+    description: "Notes, canvases, stacks and projects people created.",
     source: "database",
     staffAware: true,
     measures: [{ key: "items", label: "Created" }],

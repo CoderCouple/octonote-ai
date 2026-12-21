@@ -10,9 +10,9 @@ import type { ResourceKind } from "../model/sharing.model";
 const KIND_LABEL: Record<ResourceKind, string> = {
   page: "note",
   canvas: "canvas",
+  stack: "stack",
   project: "project",
-  notebook: "notebook",
-  deck: "presentation",
+  deck: "deck",
 };
 
 export interface FeedbackEmailInput {

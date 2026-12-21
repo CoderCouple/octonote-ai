@@ -113,7 +113,7 @@ export function AuthorizeCli({
     <CliScreen
       icon={<Terminal className="size-5" />}
       title="Connect the Octonote CLI?"
-      body="The CLI — and agents like Claude Code or Codex that use it — will be able to create, edit, publish and share your notes, canvases, projects and notebooks."
+      body="The CLI — and agents like Claude Code or Codex that use it — will be able to create, edit, publish and share your notes, canvases, projects and stacks."
     >
       <dl className="bg-muted/40 w-full rounded-xl border px-4 py-3 text-left text-sm">
         <dt className="text-muted-foreground text-xs">Account</dt>

@@ -13,10 +13,11 @@ import { DecksRepository } from "../db/repository/decks.repository";
 import { CliTokensRepository } from "../db/repository/cli-tokens.repository";
 import { OAuthRepository } from "../db/repository/oauth.repository";
 import { ChangeEventsRepository } from "../db/repository/change-events.repository";
-import { NotebooksRepository } from "../db/repository/notebooks.repository";
-import { PagesRepository } from "../db/repository/pages.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
+import { PagesRepository } from "../db/repository/pages.repository";
+import { StacksRepository } from "../db/repository/stacks.repository";
 import { SharingRepository } from "../db/repository/sharing.repository";
+import { StudioRepository } from "../db/repository/studio.repository";
 import { UserPreferencesRepository } from "../db/repository/user-preferences.repository";
 import { UsersRepository } from "../db/repository/users.repository";
 import { ViewsRepository } from "../db/repository/views.repository";
@@ -25,7 +26,7 @@ import { WorkspacesRepository } from "../db/repository/workspaces.repository";
 import { CliTokensService } from "../service/cli-tokens.service";
 import { SupportAccessService } from "../service/support-access.service";
 import { OAuthService } from "../service/oauth.service";
-import { NotebookPlacement } from "../service/lib/notebook-placement";
+import { ProjectPlacement } from "../service/lib/project-placement";
 import { WorkspacesService } from "../service/workspaces.service";
 
 const providers = [
@@ -34,10 +35,11 @@ const providers = [
   ChangeEventsRepository,
   CliTokensRepository,
   OAuthRepository,
-  NotebooksRepository,
-  PagesRepository,
   ProjectsRepository,
+  PagesRepository,
+  StacksRepository,
   SharingRepository,
+  StudioRepository,
   UserPreferencesRepository,
   UsersRepository,
   ViewsRepository,
@@ -58,7 +60,7 @@ const providers = [
   { provide: POSTHOG_CONFIG, useFactory: postHogConfigFromEnv },
   // Free-plan limits apply only once payments are set up (see PlanLimitsService).
   { provide: BILLING_ENFORCED, useFactory: () => Boolean(process.env.STRIPE_SECRET_KEY) },
-  NotebookPlacement,
+  ProjectPlacement,
   WorkspacesService,
 ];
 

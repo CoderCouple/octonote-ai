@@ -84,7 +84,7 @@ describe("mermaid → octodraw", () => {
   it("makes a box taller when its label wraps", () => {
     const box = (src: string) => byId(mermaidToOctodraw(src).items, "node-A")!;
     const short = box("flowchart TD\n  A[API]");
-    const long = box("flowchart TD\n  A[Services - notes, canvases, projects, notebooks, shares, public, votes, analytics, billing]");
+    const long = box("flowchart TD\n  A[Services - notes, canvases, stacks, projects, shares, public, votes, analytics, billing]");
     expect(long.w).toBe(320);
     expect(long.h).toBeGreaterThanOrEqual(short.h + 2 * 22);
   });

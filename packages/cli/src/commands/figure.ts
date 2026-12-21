@@ -1,12 +1,12 @@
 /**
  * Pictures out of Octonote: a canvas's figures (frames saved as images,
- * fig_…) and a whole canvas or project canvas as a PNG.
+ * fig_…) and a whole canvas or a stack's canvas as a PNG.
  */
 import { writeFile } from "node:fs/promises";
 import type { Command } from "commander";
 import { CliError, usage } from "../core/errors.js";
 import { emit, table } from "../core/output.js";
-import { parseRef } from "../core/refs.js";
+import { KIND_NAME, parseRef } from "../core/refs.js";
 import { action } from "../core/run.js";
 
 interface Figure {
@@ -108,13 +108,13 @@ export function registerFigure(program: Command) {
 export function registerCanvasImage(canvas: Command) {
   canvas
     .command("image")
-    .description("Save a canvas (or a project's canvas) as a PNG")
-    .argument("<canvas>", "canvas or project id (cnv_… / prj_…)")
+    .description("Save a canvas (or a stack's canvas) as a PNG")
+    .argument("<canvas>", "canvas or stack id (cnv_… / stk_…)")
     .option("-o, --out <path>", "file to write (default: <id>.png)")
     .action(
       action(async (ctx, ref: string, opts: { out?: string }) => {
         const { kind, id } = parseRef(ref);
-        if (kind !== "canvas" && kind !== "project") throw usage(`${id} isn't a canvas or project.`);
+        if (kind !== "canvas" && kind !== "stack") throw usage(`${id} isn't a canvas or stack.`);
         let bytes: Buffer;
         try {
           bytes = await ctx.api.bytes(`/extension/items/${id}/image`);
@@ -127,7 +127,7 @@ export function registerCanvasImage(canvas: Command) {
         }
         const path = opts.out ?? `${id}.png`;
         await save(path, bytes);
-        emit({ kind: kind === "canvas" ? "canvas" : "project", id, file: path }, (d) => `Saved ${d.file}`);
+        emit({ kind: KIND_NAME[kind], id, file: path }, (d) => `Saved ${d.file}`);
       }),
     );
 }

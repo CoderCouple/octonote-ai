@@ -1,6 +1,6 @@
 /**
  * Canvases. Standalone canvases live in the workspace (optionally in a
- * notebook); a project's canvas is created with the project and can't be
+ * project); a stack's canvas is created with the stack and can't be
  * deleted or moved on its own.
  */
 import { Injectable } from "@nestjs/common";
@@ -11,7 +11,7 @@ import { PermissionsService, type ResolvedAccess } from "../common/permissions.s
 import { CanvasesRepository, type CanvasSummaryRow } from "../db/repository/canvases.repository";
 import { toCanvas, type Canvas } from "../model/canvas.model";
 import { emptyOctodrawDocument, isOctodrawDocument } from "@octonote/content/server";
-import { NotebookPlacement } from "./lib/notebook-placement";
+import { ProjectPlacement } from "./lib/project-placement";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
 import { FiguresService } from "./figures.service";
@@ -45,7 +45,7 @@ export class CanvasesService {
   constructor(
     private readonly canvasesRepo: CanvasesRepository,
     private readonly permissions: PermissionsService,
-    private readonly placement: NotebookPlacement,
+    private readonly placement: ProjectPlacement,
     private readonly workspacesService: WorkspacesService,
     private readonly changeEvents: ChangeEventsService,
     private readonly planLimits: PlanLimitsService,
@@ -64,7 +64,7 @@ export class CanvasesService {
     return this.canvasesRepo.listStandalone(workspaceId);
   }
 
-  /** For the notes `/canvas` picker: every canvas in the workspace, incl. project canvases. */
+  /** For the notes `/canvas` picker: every canvas in the workspace, incl. stack canvases. */
   async listPickable(workspaceId: string, actorUserId: string): Promise<CanvasSummaryRow[]> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     return this.canvasesRepo.listAllInWorkspace(workspaceId);
@@ -87,12 +87,12 @@ export class CanvasesService {
   async create(workspaceId: string, input: CanvasCreate, actorUserId: string): Promise<Canvas> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "canvas");
-    if (input.notebookId) {
-      await this.placement.assertCanPlaceIn(input.notebookId, workspaceId, actorUserId);
+    if (input.projectId) {
+      await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
     }
     const row = await this.canvasesRepo.insert({
       workspaceId,
-      notebookId: input.notebookId ?? null,
+      projectId: input.projectId ?? null,
       createdByUserId: actorUserId,
       title: input.title,
       document: emptyOctodrawDocument(),
@@ -153,9 +153,9 @@ export class CanvasesService {
     return toCanvas(updated);
   }
 
-  async moveToNotebook(
+  async moveToProject(
     canvasId: string,
-    notebookId: string | null,
+    projectId: string | null,
     actorUserId: string,
   ): Promise<Canvas> {
     const access = await this.permissions.require(
@@ -165,12 +165,12 @@ export class CanvasesService {
     );
     const existing = await this.canvasesRepo.findById(canvasId);
     if (!existing) throw NotFound("Canvas not found.");
-    if (existing.projectId) throw BadRequest("A project's canvas moves with its project.");
-    if (notebookId) {
-      await this.placement.assertCanPlaceIn(notebookId, access.workspaceId, actorUserId);
+    if (existing.stackId) throw BadRequest("A stack's canvas moves with its stack.");
+    if (projectId) {
+      await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
     }
     const updated = await this.canvasesRepo.updateById(canvasId, {
-      notebookId,
+      projectId,
       updatedAt: new Date(),
     });
     if (!updated) throw NotFound("Canvas not found.");
@@ -180,8 +180,8 @@ export class CanvasesService {
       entityType: "canvas",
       entityId: canvasId,
       action: "canvas.move",
-      before: { notebookId: existing.notebookId },
-      after: { notebookId },
+      before: { projectId: existing.projectId },
+      after: { projectId },
     });
     return toCanvas(updated);
   }
@@ -194,7 +194,7 @@ export class CanvasesService {
     );
     const existing = await this.canvasesRepo.findById(canvasId);
     if (!existing) throw NotFound("Canvas not found.");
-    if (existing.projectId) throw BadRequest("Delete the project to remove its canvas.");
+    if (existing.stackId) throw BadRequest("Delete the stack to remove its canvas.");
     const updated = await this.canvasesRepo.softDeleteById(canvasId);
     if (!updated) throw NotFound("Canvas not found.");
     await this.changeEvents.record({

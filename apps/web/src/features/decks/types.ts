@@ -7,7 +7,7 @@ export type { DeckCreate, DeckSource, DeckUpdate };
 export interface Deck {
   id: string;
   workspaceId: string;
-  notebookId: string | null;
+  projectId: string | null;
   title: string;
   /** Stored deck; read it through `toDeckDocument`, which repairs anything odd. */
   document: DeckDocument | unknown;
@@ -21,11 +21,11 @@ export interface Deck {
   updatedAt: string;
 }
 
-/** Row from `GET /workspaces/:id/decks` and a notebook's contents. */
+/** Row from `GET /workspaces/:id/decks` and a project's contents. */
 export interface DeckSummary {
   id: string;
   title: string;
-  notebookId: string | null;
+  projectId: string | null;
   slideCount: number;
   createdAt: string;
   updatedAt: string;

@@ -1,5 +1,5 @@
 /**
- * Top bar for the focus screens (note, canvas, project, notebook): back +
+ * Top bar for the focus screens (note, canvas, stack, project): back +
  * type icon + title on the left (title shrinks with "…"), tools and Share on
  * the right. 48px — the same as the workspace top bar and sidebar header, so
  * their bottom borders line up.
@@ -18,7 +18,7 @@ export function FocusHeader({
   leading?: ReactNode;
   icon: LucideIcon;
   title: ReactNode;
-  /** Optional centred control (the project's layout switch). */
+  /** Optional centred control (the stack's layout switch). */
   center?: ReactNode;
   /** Right-hand tools; put Share last. */
   children?: ReactNode;

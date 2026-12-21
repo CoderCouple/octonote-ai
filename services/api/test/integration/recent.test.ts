@@ -1,7 +1,7 @@
 /**
  * Home's "recent": built from the audit log, so it reflects the signed-in
  * user's own edits — not edits by people they share with — and rolls edits up
- * to the project and notebook that contain the item.
+ * to the stack and project that contain the item.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, statusOf, type Harness } from "./harness";
@@ -50,21 +50,21 @@ describe("recent items", () => {
     expect(await statusOf(h.recent.recentForUser(alice.workspaceId, bob.id))).toBe(403);
   });
 
-  it("counts edits to a project's note for the project, and items in a notebook for the notebook", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const { project, noteId } = await h.projects.create(
+  it("counts edits to a stack's note for the stack, and items in a project for the project", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const { stack, noteId } = await h.stacks.create(
       alice.workspaceId,
-      { name: "Launch", notebookId: nb.id },
+      { name: "Launch", projectId: nb.id },
       alice.id,
     );
-    const other = await h.notebooks.create(alice.workspaceId, { name: "Later" }, alice.id);
+    const other = await h.projects.create(alice.workspaceId, { name: "Later" }, alice.id);
     await tick();
     await h.pages.update(noteId, { title: "Plan" }, alice.id);
 
     const recent = await h.recent.recentForUser(alice.workspaceId, alice.id);
     const at = (k: string) => recent.find((i) => `${i.kind}:${i.id}` === k)!.lastEditedAt;
-    expect(at(`project:${project.id}`)).toEqual(at(`page:${noteId}`));
-    expect(at(`notebook:${nb.id}`)).toEqual(at(`page:${noteId}`));
-    expect(at(`notebook:${nb.id}`) > at(`notebook:${other.id}`)).toBe(true);
+    expect(at(`stack:${stack.id}`)).toEqual(at(`page:${noteId}`));
+    expect(at(`project:${nb.id}`)).toEqual(at(`page:${noteId}`));
+    expect(at(`project:${nb.id}`) > at(`project:${other.id}`)).toBe(true);
   });
 });

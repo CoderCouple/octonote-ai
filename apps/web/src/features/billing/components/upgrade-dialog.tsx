@@ -33,8 +33,8 @@ import { CodeEntry } from "./code-entry";
 const NOUN: Record<LimitedKind, string> = {
   page: "notes",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
 };
 
 function headline(reason: UpgradeReason) {
@@ -44,7 +44,7 @@ function headline(reason: UpgradeReason) {
 }
 
 const PRO_FEATURES = [
-  "Unlimited notes, canvases, projects and notebooks",
+  "Unlimited notes, canvases, projects and stacks",
   "Unlimited workspaces",
   "Everything in Free: sharing, publishing, analytics, math and diagrams",
 ];

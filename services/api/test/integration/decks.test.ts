@@ -74,15 +74,15 @@ describe("editing", () => {
     expect(await statusOf(h.decks.update(deck.id, { document: { version: 2, slides: [] } }, alice.id))).toBe(400);
   });
 
-  it("moves into a notebook and out; deleted decks are gone", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Talks" }, alice.id);
+  it("moves into a project and out; deleted decks are gone", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Talks" }, alice.id);
     const deck = await h.decks.create(alice.workspaceId, { title: "Talk" }, alice.id);
-    await h.decks.moveToNotebook(deck.id, nb.id, alice.id);
-    const contents = await h.notebooks.getContents(nb.id, alice.id);
+    await h.decks.moveToProject(deck.id, nb.id, alice.id);
+    const contents = await h.projects.getContents(nb.id, alice.id);
     expect(contents.decks.map((d) => d.id)).toEqual([deck.id]);
     await h.decks.softDelete(deck.id, alice.id);
     expect(await view(alice.id, deck.id)).toBe(404);
-    expect((await h.notebooks.getContents(nb.id, alice.id)).decks).toEqual([]);
+    expect((await h.projects.getContents(nb.id, alice.id)).decks).toEqual([]);
   });
 });
 
@@ -105,10 +105,10 @@ describe("access", () => {
     expect(await statusOf(h.decks.softDelete(deck.id, bob.id))).toBe(403);
   });
 
-  it("inherits access from its notebook", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Course" }, alice.id);
-    const deck = await h.decks.create(alice.workspaceId, { title: "Week 1", notebookId: nb.id }, alice.id);
-    await h.shares.add({ resourceKind: "notebook", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
+  it("inherits access from its project", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Course" }, alice.id);
+    const deck = await h.decks.create(alice.workspaceId, { title: "Week 1", projectId: nb.id }, alice.id);
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
     expect(await view(bob.id, deck.id)).toBe(200);
   });
 
@@ -134,19 +134,19 @@ describe("publishing", () => {
     expect(await statusOf(h.public.getBySlug(state.publicSlug!))).toBe(404);
   });
 
-  it("a published notebook lists its decks and opens them; decks outside it stay hidden", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Course" }, alice.id);
-    const inside = await h.decks.create(alice.workspaceId, { title: "Week 1", notebookId: nb.id }, alice.id);
+  it("a published project lists its decks and opens them; decks outside it stay hidden", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Course" }, alice.id);
+    const inside = await h.decks.create(alice.workspaceId, { title: "Week 1", projectId: nb.id }, alice.id);
     const outside = await h.decks.create(alice.workspaceId, { title: "Private" }, alice.id);
-    const { publicSlug } = await h.settings.setPublished("notebook", nb.id, true, alice.id);
+    const { publicSlug } = await h.settings.setPublished("project", nb.id, true, alice.id);
     const book = await h.public.getBySlug(publicSlug!);
-    expect(book.resource.kind === "notebook" && book.resource.items).toEqual([
+    expect(book.resource.kind === "project" && book.resource.items).toEqual([
       expect.objectContaining({ kind: "deck", id: inside.id, title: "Week 1", slideCount: 1 }),
     ]);
     expect((await h.public.getChild(publicSlug!, "deck", inside.id)).resource.kind).toBe("deck");
     expect(await statusOf(h.public.getChild(publicSlug!, "deck", outside.id))).toBe(404);
-    // Published via the notebook.
-    expect((await h.settings.getPublishState("deck", inside.id, alice.id)).publishedVia).toMatchObject({ kind: "notebook", id: nb.id });
+    // Published via the project.
+    expect((await h.settings.getPublishState("deck", inside.id, alice.id)).publishedVia).toMatchObject({ kind: "project", id: nb.id });
   });
 });
 
@@ -174,38 +174,38 @@ describe("made on the server (CLI, agents)", () => {
     expect(await statusOf(h.decks.create(alice.workspaceId, { title: "Bad", markdown: bad }, alice.id))).toBe(422);
   });
 
-  it("from a note: in the note's notebook, remembering it", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Course" }, alice.id);
-    const note = await h.pages.create(alice.workspaceId, { title: "Attention", notebookId: nb.id }, alice.id);
+  it("from a note: in the note's project, remembering it", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Course" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Attention", projectId: nb.id }, alice.id);
     const document = await markdownToNoteDocument("Intro line.\n\n## Queries\n\n- q\n\n## Keys\n\nA long paragraph that becomes notes.");
     await h.pages.update(note.id, { document }, alice.id);
-    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "page", id: note.id, split: "heading" }, textToNotes: true, onePerSlide: true }, alice.id);
-    expect(deck).toMatchObject({ title: "Attention", notebookId: nb.id, source: { kind: "page", id: note.id } });
+    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "page", id: note.id, split: "heading" }, textToNotes: true, onePerSlide: true, design: "rules" }, alice.id);
+    expect(deck).toMatchObject({ title: "Attention", projectId: nb.id, source: { kind: "page", id: note.id } });
     expect(titlesOf(deck)).toEqual(["Attention", "Queries", "Keys"]);
   });
 
-  it("from a project: note slides, then its canvas, copied into the deck", async () => {
-    const { project, canvasId } = await h.projects.create(alice.workspaceId, { name: "Transformer" }, alice.id);
+  it("from a stack: note slides, then its canvas, copied into the deck", async () => {
+    const { stack, canvasId } = await h.stacks.create(alice.workspaceId, { name: "Transformer" }, alice.id);
     const pair = { canvasId };
     await h.canvasDiagrams.replace(canvasId, "graph TD\n  A[Input] --> B[Attention]", undefined, alice.id);
-    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "project", id: project.id, split: "heading" }, textToNotes: true, onePerSlide: true }, alice.id);
+    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "stack", id: stack.id, split: "heading" }, textToNotes: true, onePerSlide: true, design: "rules" }, alice.id);
     const doc = docOf(deck);
     expect(doc.slides.at(-1)!.elements[0]).toMatchObject({ kind: "canvas", canvasId: pair.canvasId });
     expect(Object.keys(doc.canvases ?? {})).toEqual([pair.canvasId]);
   });
 
-  it("from a notebook: a section per item, by name", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Course" }, alice.id);
-    await h.pages.create(alice.workspaceId, { title: "Week 2", notebookId: nb.id }, alice.id);
-    await h.pages.create(alice.workspaceId, { title: "Week 10", notebookId: nb.id }, alice.id);
-    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "notebook", id: nb.id, split: "heading" }, textToNotes: true, onePerSlide: true }, alice.id);
-    expect(deck.notebookId).toBe(nb.id);
+  it("from a project: a section per item, by name", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Course" }, alice.id);
+    await h.pages.create(alice.workspaceId, { title: "Week 2", projectId: nb.id }, alice.id);
+    await h.pages.create(alice.workspaceId, { title: "Week 10", projectId: nb.id }, alice.id);
+    const deck = await h.decks.createFromSource(alice.workspaceId, { source: { kind: "project", id: nb.id, split: "heading" }, textToNotes: true, onePerSlide: true, design: "rules" }, alice.id);
+    expect(deck.projectId).toBe(nb.id);
     expect(titlesOf(deck)).toEqual(["Course", "Week 2", "Week 10"]);
   });
 
   it("only from something you can open", async () => {
     const secret = await h.pages.create(alice.workspaceId, { title: "Secret" }, alice.id);
-    const attempt = h.decks.createFromSource(bob.workspaceId, { source: { kind: "page", id: secret.id, split: "heading" }, textToNotes: true, onePerSlide: true }, bob.id);
+    const attempt = h.decks.createFromSource(bob.workspaceId, { source: { kind: "page", id: secret.id, split: "heading" }, textToNotes: true, onePerSlide: true, design: "rules" }, bob.id);
     expect(await statusOf(attempt)).toBe(404);
   });
 });

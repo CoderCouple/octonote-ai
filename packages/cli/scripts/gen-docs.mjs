@@ -30,7 +30,7 @@ octonote workspace use "Team"`,
     title: "Notes",
     blurb: "Markdown in, rich notes out. Pull a note to a file, edit it, push it back.",
     match: (n) => n.startsWith("note "),
-    example: `octonote note create "Plan" --file plan.md --notebook "Work" --publish
+    example: `octonote note create "Plan" --file plan.md --project "Work" --publish
 cat log.md | octonote note create "Build log" --stdin
 octonote note pull pag_… -o plan.md     # edit plan.md…
 octonote note push plan.md
@@ -46,43 +46,43 @@ octonote canvas redraw cnv_… --from-mermaid flow.mmd
 octonote canvas pull cnv_… -o board.json   # raw canvas JSON (octodraw format)`,
   },
   {
-    slug: "projects",
-    title: "Projects",
+    slug: "stacks",
+    title: "Stacks",
     blurb: "A note and a canvas side by side, created in one command.",
-    match: (n) => n.startsWith("project "),
-    example: `octonote project create "Auth flow" --note auth.md --canvas-mermaid auth.mmd --publish
-octonote project show prj_…`,
+    match: (n) => n.startsWith("stack "),
+    example: `octonote stack create "Auth flow" --note auth.md --canvas-mermaid auth.mmd --publish
+octonote stack show stk_…`,
   },
   {
-    slug: "presentations",
-    title: "Presentations",
+    slug: "decks",
+    title: "Decks",
     blurb:
-      "Slides that hold any note block. Write them as slide markdown, or make them from a note, project or notebook.",
+      "Slides that hold any note block. Write them as slide markdown, or make them from a note, stack or project.",
     match: (n) => n.startsWith("deck "),
-    example: `octonote deck from pag_…                      # or prj_… / ntb_…: the original stays as it is
+    example: `octonote deck from pag_…                      # or stk_… / ntb_…: the original stays as it is
 octonote deck create "Talk" --file talk.md     # --- between slides, ??? before a slide's notes
 octonote deck show dck_…                       # an outline of every slide`,
   },
   {
-    slug: "notebooks",
-    title: "Notebooks",
-    blurb: "Folders for notes, canvases and projects. Refer to them by exact name or id.",
-    match: (n) => n.startsWith("notebook "),
-    example: `octonote notebook create "Architecture"
-octonote list --notebook "Architecture"`,
+    slug: "projects",
+    title: "Projects",
+    blurb: "Folders for notes, canvases, stacks and decks. Refer to them by exact name or id.",
+    match: (n) => n.startsWith("project "),
+    example: `octonote project create "Architecture"
+octonote list --project "Architecture"`,
   },
   {
     slug: "organise",
     title: "Find & organise",
     blurb:
-      "Works on any item. The id says what it is: pag_ note, cnv_ canvas, prj_ project, ntb_ notebook, dck_ presentation.",
+      "Works on any item. The id says what it is: pag_ note, cnv_ canvas, stk_ (or older prj_) stack, ntb_ project, dck_ deck.",
     match: (n) => ["list", "search", "open", "rename", "move", "delete", "recent", "activity"].includes(n),
     example: `octonote list --kind canvas
 octonote search onboarding
 octonote recent                        # what you edited lately
 octonote activity --item pag_…         # its change history
 octonote rename cnv_… "Login flow v2"
-octonote move pag_… --notebook "Archive"
+octonote move pag_… --project "Archive"
 octonote delete cnv_… --yes`,
   },
   {
@@ -103,14 +103,14 @@ octonote unshare pag_… --email sam@example.com`,
     match: (n) => n.startsWith("collection ") || n.startsWith("clip "),
     example: `octonote collection create "Solid-state batteries"
 octonote clip add clc_… --text "…" --source-url https://…
-octonote collection compose clc_… --mode report --save --notebook "Research"`,
+octonote collection compose clc_… --mode report --save --project "Research"`,
   },
   {
     slug: "ai",
     title: "Make with AI",
     blurb: "Whole notes, Studio items (mind maps, flashcards, quizzes…) and explainer videos, made by Octonote's AI.",
     match: (n) => n === "generate" || n.startsWith("studio ") || n.startsWith("video "),
-    example: `octonote generate "explain backpropagation, with a quiz" --notebook "ML"
+    example: `octonote generate "explain backpropagation, with a quiz" --project "ML"
 octonote studio create --kind flashcards --url https://… --wait
 octonote video create "how attention works" --note pag_… --wait`,
   },

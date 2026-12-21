@@ -1,14 +1,14 @@
 /**
- * Real published pages from the "Octonote examples" notebook (made by
+ * Real published pages from the "Octonote examples" project (made by
  * scripts/demo-pages). The landing page features some; the sitemap lists all
  * (SEO decision 2026-10-13: only these official examples go in the sitemap,
  * not pages users publish). If one is unpublished or re-created, update its
  * slug here.
  */
-export const EXAMPLES_NOTEBOOK_SLUG = "octonote-examples-3kny0t";
+export const EXAMPLES_PROJECT_SLUG = "octonote-examples-3kny0t";
 
 export interface Example {
-  kind: "Project" | "Note" | "Canvas";
+  kind: "Stack" | "Note" | "Canvas";
   title: string;
   tag: string;
   slug: string;
@@ -18,34 +18,34 @@ export interface Example {
 
 export const EXAMPLES: Example[] = [
   {
-    kind: "Project",
+    kind: "Stack",
     title: "How a URL shortener works",
     tag: "System design",
     slug: "how-a-url-shortener-works-kftx8d",
     featured: true,
   },
   {
-    kind: "Project",
+    kind: "Stack",
     title: "Self-attention in one page",
     tag: "Machine learning",
     slug: "self-attention-in-one-page-ag9yno",
     featured: true,
   },
   {
-    kind: "Project",
+    kind: "Stack",
     title: "Gradient descent, from intuition to update rule",
     tag: "Math",
     slug: "gradient-descent-from-intuition-to-update-rule-2xvfev",
     featured: true,
   },
   {
-    kind: "Project",
+    kind: "Stack",
     title: "Dijkstra's shortest path, visually",
     tag: "Algorithms",
     slug: "dijkstra-s-shortest-path-visually-0uhnao",
   },
   {
-    kind: "Project",
+    kind: "Stack",
     title: "What happens when you run kubectl apply",
     tag: "DevOps",
     slug: "what-happens-when-you-run-kubectl-apply-o3w4pu",

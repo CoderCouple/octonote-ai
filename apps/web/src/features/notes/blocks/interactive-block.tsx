@@ -104,7 +104,7 @@ const widgetStore =
     : webWidgetStore(window.localStorage, "octonote-widget:");
 
 /** TeX in widget formula lines, typeset with KaTeX (trust off: no links, classes or styles from content). */
-function renderMath(tex: string) {
+export function renderMath(tex: string) {
   return (
     <span
       dangerouslySetInnerHTML={{

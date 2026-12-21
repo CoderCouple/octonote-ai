@@ -7,6 +7,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { projects } from "./projects";
 import { users } from "./users";
 import { workspaces } from "./workspaces";
 
@@ -14,7 +15,8 @@ import { workspaces } from "./workspaces";
  * Studio items: one interactive block (infographic, mind map, flashcards,
  * quiz, practice, matching or a summary) the AI made from a source. Private to
  * the person who made it until they publish it (`published_at`), which makes
- * it readable by anyone with the link.
+ * it readable by anyone with the link. It may sit in a project (a folder);
+ * deleting the project moves it back out (ON DELETE SET NULL).
  */
 export const studioItems = pgTable(
   "studio_items",
@@ -28,6 +30,7 @@ export const studioItems = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     title: text("title").notNull(),
     kind: text("kind").notNull(),
     status: text("status").notNull().default("running"),
@@ -52,6 +55,7 @@ export const studioItems = pgTable(
   },
   (t) => [
     index("studio_items_user_idx").on(t.userId, t.workspaceId, t.updatedAt),
+    index("studio_items_project_id_idx").on(t.projectId),
   ],
 );
 

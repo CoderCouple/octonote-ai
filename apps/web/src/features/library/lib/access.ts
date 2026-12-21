@@ -1,18 +1,18 @@
-import { accessOf, type Notebook } from "@octonote/shared";
+import { accessOf, type Project } from "@octonote/shared";
 
 export { accessOf };
 
-/** Notebook name + "published via" for an item's notebookId. */
-export function notebookLookup(notebooks: Notebook[]) {
-  const byId = new Map(notebooks.map((n) => [n.id, n]));
+/** Project name + "published via" for an item's projectId. */
+export function projectLookup(projects: Project[]) {
+  const byId = new Map(projects.map((n) => [n.id, n]));
   return (
-    notebookId: string | null | undefined,
+    projectId: string | null | undefined,
     item: { publishedAt: string | null },
   ) => {
-    const nb = notebookId ? byId.get(notebookId) : undefined;
+    const nb = projectId ? byId.get(projectId) : undefined;
     return {
-      notebook: nb ?? null,
-      notebookName: nb?.name ?? null,
+      project: nb ?? null,
+      projectName: nb?.name ?? null,
       publishedVia: !item.publishedAt && nb?.publishedAt ? nb.name : null,
     };
   };

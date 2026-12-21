@@ -2,7 +2,7 @@
 
 /**
  * Exports made in the app (canvas PNG/SVG, mind maps, animations, the
- * presentation PDF) carry the "Octonote AI" badge unless the workspace that
+ * deck PDF) carry the "Octonote AI" badge unless the workspace that
  * owns the content is on Pro and hid it. Someone outside that workspace (a
  * shared link) can't read its plan, so their exports keep the badge.
  */

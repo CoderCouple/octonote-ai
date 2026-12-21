@@ -9,6 +9,7 @@ import { usage } from "../core/errors.js";
 import { readContent } from "../core/input.js";
 import { emit, info, table } from "../core/output.js";
 import { describeItem, type Item } from "../core/resources.js";
+import { notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 
 interface Summary {
@@ -235,13 +236,14 @@ export function registerCollection(program: Command) {
     .option("-i, --instructions <text>", "what to focus on (required for --mode custom)")
     .option("-t, --title <title>", "the note's title (default: chosen by the AI)")
     .option("--save", "save the draft as a note and print its link")
-    .option("-n, --notebook <notebook>", "with --save: put the note in this notebook (id or exact name)")
+    .addOption(projectOption("with --save: put the note in this project (id or exact name)"))
+    .addOption(notebookAlias())
     .action(
       action(
         async (
           ctx,
           ref: string,
-          opts: { mode: string; instructions?: string; title?: string; save?: boolean; notebook?: string },
+          opts: { mode: string; instructions?: string; title?: string; save?: boolean; project?: string; notebook?: string },
         ) => {
           const id = collectionId(ref);
           const mode = opts.mode.toLowerCase().replace(/-/g, "_");
@@ -273,7 +275,7 @@ export function registerCollection(program: Command) {
               body: draft.body,
               sources: draft.sources,
               mode: draft.mode,
-              ...(opts.notebook ? { notebook: opts.notebook } : {}),
+              ...(projectRef(opts) ? { project: projectRef(opts) } : {}),
             });
             result.note = note;
           }

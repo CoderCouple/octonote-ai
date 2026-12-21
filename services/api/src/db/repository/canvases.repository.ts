@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
 import { Database, DRIZZLE } from "../database.module";
 import { canvases } from "../schemas/canvases";
-import { projects } from "../schemas/projects";
+import { stacks } from "../schemas/stacks";
 import { users } from "../schemas/users";
 import type { LinkAccess } from "../../model/sharing.model";
 import { BaseRepository } from "./base.repository";
@@ -11,9 +11,9 @@ import { liveShareCount } from "./share-count";
 export interface CanvasSummaryRow {
   id: string;
   title: string;
+  stackId: string | null;
+  stackName: string | null;
   projectId: string | null;
-  projectName: string | null;
-  notebookId: string | null;
   thumbnailUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -31,33 +31,33 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
     super(db, canvases);
   }
 
-  /** Standalone canvases (not owned by a project), in or out of notebooks. */
+  /** Standalone canvases (not owned by a stack), in or out of projects. */
   listStandalone(workspaceId: string): Promise<CanvasSummaryRow[]> {
     return this.listSummaries(
-      and(eq(canvases.workspaceId, workspaceId), isNull(canvases.projectId))!,
+      and(eq(canvases.workspaceId, workspaceId), isNull(canvases.stackId))!,
     );
   }
 
-  /** Every canvas incl. project-owned ones — feeds the notes `/canvas` picker. */
+  /** Every canvas incl. stack-owned ones — feeds the notes `/canvas` picker. */
   listAllInWorkspace(workspaceId: string): Promise<CanvasSummaryRow[]> {
     return this.listSummaries(eq(canvases.workspaceId, workspaceId));
   }
 
-  listByNotebook(notebookId: string): Promise<CanvasSummaryRow[]> {
-    return this.listSummaries(eq(canvases.notebookId, notebookId));
+  listByProject(projectId: string): Promise<CanvasSummaryRow[]> {
+    return this.listSummaries(eq(canvases.projectId, projectId));
   }
 
-  async findActiveByProject(projectId: string) {
+  async findActiveByStack(stackId: string) {
     const rows = await this.db
       .select()
       .from(canvases)
-      .where(and(eq(canvases.projectId, projectId), isNull(canvases.deletedAt)))
+      .where(and(eq(canvases.stackId, stackId), isNull(canvases.deletedAt)))
       .limit(1);
     return rows[0] ?? null;
   }
 
-  async hasActiveInProject(projectId: string): Promise<boolean> {
-    return (await this.findActiveByProject(projectId)) !== null;
+  async hasActiveInStack(stackId: string): Promise<boolean> {
+    return (await this.findActiveByStack(stackId)) !== null;
   }
 
   async softDeleteById(id: string) {
@@ -74,9 +74,9 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
       .select({
         id: canvases.id,
         title: canvases.title,
+        stackId: canvases.stackId,
+        stackName: stacks.name,
         projectId: canvases.projectId,
-        projectName: projects.name,
-        notebookId: canvases.notebookId,
         thumbnailUrl: canvases.thumbnailUrl,
         createdAt: canvases.createdAt,
         updatedAt: canvases.updatedAt,
@@ -88,7 +88,7 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
         sharedCount: liveShareCount("canvas", canvases),
       })
       .from(canvases)
-      .leftJoin(projects, eq(canvases.projectId, projects.id))
+      .leftJoin(stacks, eq(canvases.stackId, stacks.id))
       .leftJoin(users, eq(canvases.createdByUserId, users.id))
       .where(and(where, isNull(canvases.deletedAt)))
       .orderBy(desc(canvases.updatedAt));
@@ -96,9 +96,9 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
+      stackId: r.stackId,
+      stackName: r.stackName,
       projectId: r.projectId,
-      projectName: r.projectName,
-      notebookId: r.notebookId,
       thumbnailUrl: r.thumbnailUrl,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

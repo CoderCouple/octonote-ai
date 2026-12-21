@@ -5,8 +5,6 @@ import {
   type CreateStudioItemInput,
   type StudioItem,
   type StudioItemSummary,
-  type StudioKind,
-  type StudioSourceType,
   type StudioStats,
   type StudioStatus,
 } from "@octonote/shared";
@@ -16,14 +14,16 @@ import { AppError } from "../common/error/app-error";
 import { BadRequest, NotFound } from "../common/error/error-factory";
 import { Database, DRIZZLE } from "../db/database.module";
 import { studioItems, type StudioItemRow } from "../db/schemas";
+import { toStudioSummary } from "../model/studio.model";
 import { ComposeAiService } from "./compose-ai.service";
 import { ExtensionItemsService } from "./extension-items.service";
 import { McpToolsService } from "./mcp-tools.service";
+import { ProjectPlacement } from "./lib/project-placement";
 import { readPdf, readWebPage, SourceError } from "./lib/studio-sources";
 
 /**
  * Studio (user decision 2026-11-13): turn a source (pasted text, a web page,
- * a note or project, or a PDF) into one interactive block made by AI, kept as
+ * a note or stack, or a PDF) into one interactive block made by AI, kept as
  * a studio item. Reading the source happens in the request, so a bad link or
  * PDF is refused straight away; the AI runs in the background and the item
  * moves from running to succeeded or failed. Items are private to the person
@@ -48,6 +48,7 @@ export class StudioService {
     private readonly ai: ComposeAiService,
     private readonly items: ExtensionItemsService,
     private readonly planLimits: PlanLimitsService,
+    private readonly placement: ProjectPlacement,
   ) {}
 
   async list(userId: string, workspaceId: string): Promise<{ items: StudioItemSummary[]; stats: StudioStats }> {
@@ -64,12 +65,13 @@ export class StudioService {
       stats[r.status as StudioStatus] += 1;
       if (r.createdAt.getTime() >= weekAgo) stats.thisWeek += 1;
     }
-    return { items: rows.map(summary), stats };
+    return { items: rows.map(toStudioSummary), stats };
   }
 
   /** Reads the source now (so problems are reported at once), saves the item as running, and starts the AI. */
   async create(userId: string, input: CreateStudioItemInput): Promise<StudioItem> {
     const workspaceId = await this.tools.workspaceId(userId, input.workspaceId);
+    if (input.projectId) await this.placement.assertCanPlaceIn(input.projectId, workspaceId, userId);
     const [{ total } = { total: 0 }] = await this.db.select({ total: count() }).from(studioItems).where(eq(studioItems.userId, userId));
     if (Number(total) >= STUDIO_LIMITS.items) throw BadRequest(`You can keep up to ${STUDIO_LIMITS.items} Studio items. Delete some to make more.`);
     await this.expireStale(userId);
@@ -89,6 +91,7 @@ export class StudioService {
       .values({
         workspaceId,
         userId,
+        projectId: input.projectId ?? null,
         kind: input.kind,
         title: (input.title?.trim() || `${label}: ${source.label}`).slice(0, STUDIO_LIMITS.title),
         status: "running",
@@ -121,6 +124,21 @@ export class StudioService {
       .where(eq(studioItems.id, id))
       .returning();
     return item(row!, true);
+  }
+
+  /**
+   * Puts the item in a project (folder), or takes it out with null. Only its
+   * maker can move it, into a project in the item's workspace they can edit.
+   */
+  async moveToProject(userId: string, id: string, projectId: string | null): Promise<StudioItem> {
+    const row = await this.own(userId, id);
+    if (projectId) await this.placement.assertCanPlaceIn(projectId, row.workspaceId, userId);
+    const [updated] = await this.db
+      .update(studioItems)
+      .set({ projectId, updatedAt: new Date() })
+      .where(eq(studioItems.id, id))
+      .returning();
+    return item(updated!, true);
   }
 
   async remove(userId: string, id: string) {
@@ -277,24 +295,12 @@ export class StudioService {
   }
 }
 
-function summary(row: StudioItemRow): StudioItemSummary {
-  return {
-    id: row.id,
-    title: row.title,
-    kind: row.kind as StudioKind,
-    status: row.status as StudioStatus,
-    sourceType: row.sourceType as StudioSourceType,
-    sourceLabel: row.sourceLabel,
-    published: !!row.publishedAt,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
 /** The full item. Someone opening a shared item sees what was made, not the source text. */
 function item(row: StudioItemRow, mine: boolean): StudioItem {
   return {
-    ...summary(row),
+    ...toStudioSummary(row),
+    // Where it's kept is the maker's business, like the workspace.
+    projectId: mine ? row.projectId : null,
     workspaceId: mine ? row.workspaceId : "",
     spec: row.spec ?? null,
     error: row.error,

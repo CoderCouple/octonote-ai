@@ -1,20 +1,20 @@
 import {
   ArrowRight,
-  BookOpen,
+  Folder,
   FileText,
-  FolderKanban,
+  Columns2,
   LayoutGrid,
   Presentation,
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { accessOf, CreateButton, notebookLookup } from "@/features/library";
+import { accessOf, CreateButton, projectLookup } from "@/features/library";
 import { listCanvasesApi } from "@/features/canvas/api/canvases-api";
 import { FeedbackRow } from "@/features/feedback";
 import { HomeSearch, NewBadge, type SearchEntry } from "@/features/home";
-import { listNotebooksApi } from "@/features/notebooks/api/notebooks-api";
-import { listNotesApi } from "@/features/notes/api/notes-api";
 import { listProjectsApi } from "@/features/projects/api/projects-api";
+import { listNotesApi } from "@/features/notes/api/notes-api";
+import { listStacksApi } from "@/features/stacks/api/stacks-api";
 import {
   RESOURCE_PATH,
   type ResourceKind,
@@ -53,16 +53,16 @@ function mineRecent<T extends { id: string }>(
     .slice(0, PER_SECTION);
 }
 
-/** Home: pick up where you left off — the latest notes, projects and notebooks. */
+/** Home: pick up where you left off — the latest notes, stacks and projects. */
 export default async function HomePage() {
   const workspaceId = await activeWorkspaceId();
   if (!workspaceId) return null;
-  const [notes, canvases, projects, notebooks, recent, me, shared] =
+  const [notes, canvases, stacks, projects, recent, me, shared] =
     await Promise.all([
       listNotesApi(workspaceId),
       listCanvasesApi(workspaceId),
+      listStacksApi(workspaceId),
       listProjectsApi(workspaceId),
-      listNotebooksApi(workspaceId),
       listRecentApi(workspaceId),
       getMeApi(),
       serverFetch<SharedWithMeItem[]>("/me/shared"),
@@ -77,13 +77,13 @@ export default async function HomePage() {
       id: c.id,
       title: c.title,
     })),
-    ...projects.map((p) => ({
-      kind: "project" as const,
+    ...stacks.map((p) => ({
+      kind: "stack" as const,
       id: p.id,
       title: p.name,
     })),
-    ...notebooks.map((n) => ({
-      kind: "notebook" as const,
+    ...projects.map((n) => ({
+      kind: "project" as const,
       id: n.id,
       title: n.name,
     })),
@@ -93,7 +93,7 @@ export default async function HomePage() {
     (e, i, all) =>
       all.findIndex((o) => o.kind === e.kind && o.id === e.id) === i,
   );
-  const lookup = notebookLookup(notebooks);
+  const lookup = projectLookup(projects);
   const lastEdit = new Map(
     recent.map((r) => [`${r.kind}:${r.id}`, r.lastEditedAt] as const),
   );
@@ -153,7 +153,7 @@ export default async function HomePage() {
             id={n.id}
             title={n.title}
             meta={edited(
-              accessOf(n, lookup(n.notebookId, n).notebook),
+              accessOf(n, lookup(n.projectId, n).project),
               n.editedAt,
             )}
             preview={
@@ -184,7 +184,7 @@ export default async function HomePage() {
             id={c.id}
             title={c.title}
             meta={edited(
-              accessOf(c, lookup(c.notebookId, c).notebook),
+              accessOf(c, lookup(c.projectId, c).project),
               c.editedAt,
             )}
             fill
@@ -210,53 +210,53 @@ export default async function HomePage() {
       </Section>
 
       <Section
-        title="Recent projects"
-        href="/workspace/projects"
-        empty="Projects you work on will show up here."
+        title="Recent stacks"
+        href="/workspace/stacks"
+        empty="Stacks you work on will show up here."
         create={
           <CreateButton
-            kind="project"
+            kind="stack"
             workspaceId={workspaceId}
             variant="outline"
           />
         }
       >
-        {mineRecent(projects, lastEdit, "project").map((p) => (
+        {mineRecent(stacks, lastEdit, "stack").map((p) => (
           <RecentCard
             key={p.id}
-            kind="project"
+            kind="stack"
             id={p.id}
             title={p.name}
             meta={edited(
-              accessOf(p, lookup(p.notebookId, p).notebook),
+              accessOf(p, lookup(p.projectId, p).project),
               p.editedAt,
             )}
-            preview={<ProjectPreview description={p.description} />}
+            preview={<StackPreview description={p.description} />}
           />
         ))}
       </Section>
 
       <Section
-        title="Recent notebooks"
-        href="/workspace/notebooks"
-        empty="Notebooks you work in will show up here."
+        title="Recent projects"
+        href="/workspace/projects"
+        empty="Projects you work in will show up here."
         create={
           <CreateButton
-            kind="notebook"
+            kind="project"
             workspaceId={workspaceId}
             variant="outline"
           />
         }
       >
-        {mineRecent(notebooks, lastEdit, "notebook").map((nb) => (
+        {mineRecent(projects, lastEdit, "project").map((nb) => (
           <RecentCard
             key={nb.id}
-            kind="notebook"
+            kind="project"
             id={nb.id}
             title={nb.name}
             meta={edited(accessOf(nb), nb.editedAt)}
             preview={
-              <BookOpen
+              <Folder
                 aria-hidden
                 strokeWidth={1.25}
                 className="text-foreground-subtle size-12"
@@ -314,8 +314,8 @@ function Section({
 const KIND_ICON: Record<ResourceKind, typeof FileText> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
   deck: Presentation,
 };
 
@@ -380,8 +380,8 @@ function SharedPreview({ kind }: { kind: ResourceKind }) {
   );
 }
 
-/** A note and a canvas side by side — what every project is. */
-function ProjectPreview({ description }: { description: string | null }) {
+/** A note and a canvas side by side — what every stack is. */
+function StackPreview({ description }: { description: string | null }) {
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <div className="flex items-center gap-2">

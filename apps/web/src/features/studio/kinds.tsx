@@ -1,4 +1,4 @@
-import type { StudioKind, StudioSourceType, StudioStatus } from "@octonote/shared";
+import { STUDIO_KIND_LABEL, STUDIO_KINDS, type StudioKind, type StudioSourceType, type StudioStatus } from "@octonote/shared";
 import {
   ChartColumnBig,
   CircleAlert,
@@ -13,9 +13,17 @@ import {
   Paperclip,
   ScrollText,
   Shuffle,
+  SlidersHorizontal,
   Type,
+  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
+import {
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 /** The same icons the editor's slash menu uses for these blocks. */
@@ -27,6 +35,7 @@ export const KIND_ICON: Record<StudioKind, LucideIcon> = {
   mcq: ListChecks,
   matching: Shuffle,
   text: ScrollText,
+  widget: SlidersHorizontal,
 };
 
 export const SOURCE_ICON: Record<StudioSourceType, LucideIcon> = {
@@ -45,6 +54,29 @@ export function KindBadge({ kind, label }: { kind: StudioKind; label: string }) 
       <Icon className="size-3.5" />
       {label}
     </span>
+  );
+}
+
+/** "Interactivity ▸" in a New menu: one entry per format. */
+export function StudioKindSubmenu({ onPick }: { onPick: (kind: StudioKind) => void }) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <WandSparkles className="size-4" />
+        Interactivity
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-44">
+        {STUDIO_KINDS.map((k) => {
+          const Icon = KIND_ICON[k];
+          return (
+            <DropdownMenuItem key={k} onSelect={() => onPick(k)}>
+              <Icon className="size-4" />
+              {STUDIO_KIND_LABEL[k]}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }
 

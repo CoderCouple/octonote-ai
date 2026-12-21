@@ -3,7 +3,7 @@ import Link from "next/link";
 import { signupHref } from "../lib/signup-ref";
 
 /**
- * The end-of-page invitation on every published note, project and notebook:
+ * The end-of-page invitation on every published note, stack and project:
  * readers who liked the page are the people most likely to want their own.
  * The sign-up link carries where they came from (see signup-ref.ts).
  */

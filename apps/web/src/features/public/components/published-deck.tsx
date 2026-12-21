@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * A published presentation. Readers go through it at their own pace (← → or
+ * A published deck. Readers go through it at their own pace (← → or
  * the buttons, one build at a time), with every block live: they can take
  * the quiz, drag the sliders, run the apps. Present plays it full screen.
  * Presenter notes never reach this page (the API strips them).
@@ -19,20 +19,20 @@ import { cn } from "@/lib/utils";
 import { publicCanvasResolver } from "../lib/public-canvas-resolver";
 import type { PublicByline, PublicDeck } from "../types";
 import { HeaderSlot } from "./header-slot";
-import { NotebookLine, type NotebookContext } from "./notebook-nav";
+import { ProjectLine, type ProjectContext } from "./project-nav";
 import { VoteButtons, VotesProvider } from "./votes";
 
 export function PublishedDeck({
   deck: published,
   slug,
   byline,
-  notebook,
+  project,
   back,
 }: {
   deck: PublicDeck;
   slug: string;
   byline: PublicByline;
-  notebook: NotebookContext | null;
+  project: ProjectContext | null;
   back: React.ReactNode;
 }) {
   const deck = useMemo(() => toDeckDocument(published.document), [published.document]);
@@ -40,11 +40,11 @@ export function PublishedDeck({
   const resolver = useMemo(() => publicCanvasResolver(slug), [slug]);
   const renderers = useSlideRenderers(deck);
   const [at, setAt] = useState<DeckPosition>({ slide: 0, step: 0 });
-  const title = published.title || "Untitled presentation";
+  const title = published.title || "Untitled deck";
   const author = byline.author?.name ?? null;
   const date = new Date(byline.publishedAt ?? published.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-  // Inside a published notebook the deck has its own path; on its own it's the root.
-  const printHref = notebook ? `/print/pub/${slug}/${published.id}` : `/print/pub/${slug}`;
+  // Inside a published project the deck has its own path; on its own it's the root.
+  const printHref = project ? `/print/pub/${slug}/${published.id}` : `/print/pub/${slug}`;
 
   const meta = (
     <>
@@ -62,7 +62,7 @@ export function PublishedDeck({
             <span aria-hidden className="bg-border h-6 w-px shrink-0" />
             <h1 className="text-foreground-strong max-w-[60%] shrink-0 truncate text-base font-bold tracking-tight">{title}</h1>
             <p className="text-muted-foreground min-w-0 truncate text-sm">
-              {notebook ? `in ${notebook.name} · ` : null}
+              {project ? `in ${project.name} · ` : null}
               {meta}
             </p>
           </div>
@@ -84,7 +84,7 @@ export function PublishedDeck({
 
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 lg:py-6">
           <header className="flex flex-col gap-0.5 lg:hidden">
-            {notebook ? <NotebookLine nb={notebook} /> : <div className="[&>a]:mb-1">{back}</div>}
+            {project ? <ProjectLine nb={project} /> : <div className="[&>a]:mb-1">{back}</div>}
             <h1 className="text-foreground-strong text-xl font-extrabold tracking-tight">{title}</h1>
             <p className="text-muted-foreground text-sm">{meta}</p>
           </header>

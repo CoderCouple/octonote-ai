@@ -526,7 +526,7 @@ function SlidePanel({ deck, slide, act }: { deck: DeckDocument; slide: DeckSlide
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="default">Presentation default ({TRANSITION_LABEL[deck.transition].split(" (")[0]})</SelectItem>
+              <SelectItem value="default">Deck default ({TRANSITION_LABEL[deck.transition].split(" (")[0]})</SelectItem>
               {SLIDE_TRANSITIONS.map((t) => (
                 <SelectItem key={t} value={t}>
                   {TRANSITION_LABEL[t]}
@@ -540,7 +540,7 @@ function SlidePanel({ deck, slide, act }: { deck: DeckDocument; slide: DeckSlide
           <Switch size="sm" checked={Boolean(slide.hidden)} onCheckedChange={(hidden) => act.patchSlide({ hidden: hidden || undefined })} aria-label="Skip when presenting" />
         </div>
       </Section>
-      <Section title="Presentation">
+      <Section title="Deck">
         <Row label="Theme">
           <Select value={deck.theme} onValueChange={(v) => act.patchDeck({ theme: v as DeckDocument["theme"] })}>
             <SelectTrigger size="sm" className="w-36 text-xs" aria-label="Theme">

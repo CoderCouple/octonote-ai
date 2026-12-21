@@ -19,7 +19,7 @@ import {
   type CanvasCreate,
   type CanvasUpdate,
 } from "../request/canvas.request";
-import { MoveToNotebookSchema, type MoveToNotebook } from "../request/notebook.request";
+import { MoveToProjectSchema, type MoveToProject } from "../request/project.request";
 import { canvasToDto, type CanvasDto, type CanvasSummaryDto } from "../response/canvas.response";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
@@ -35,7 +35,7 @@ export class CanvasesController {
     private readonly diagrams: CanvasDiagramService,
   ) {}
 
-  /** Standalone canvases (not owned by a project), each with its notebookId. */
+  /** Standalone canvases (not owned by a stack), each with its projectId. */
   @Get("workspaces/:workspaceId/canvases")
   @UseGuards(SupabaseAuthGuard)
   async list(
@@ -45,7 +45,7 @@ export class CanvasesController {
     return (await this.canvases.listStandalone(workspaceId, req.user.id)).map(summaryToDto);
   }
 
-  /** Every canvas incl. project-owned ones, for the notes `/canvas` picker. */
+  /** Every canvas incl. stack-owned ones, for the notes `/canvas` picker. */
   @Get("workspaces/:workspaceId/canvases/pickable")
   @UseGuards(SupabaseAuthGuard)
   async listPickable(
@@ -114,13 +114,13 @@ export class CanvasesController {
   async getSummary(
     @Param("id", IdParam) id: string,
     @Req() req: OptionalAuthRequest,
-  ): Promise<{ id: string; title: string; thumbnailUrl: string | null; projectId: string | null }> {
+  ): Promise<{ id: string; title: string; thumbnailUrl: string | null; stackId: string | null }> {
     const { canvas } = await this.canvases.getOne(id, req.user?.id ?? null);
     return {
       id: canvas.id,
       title: canvas.title,
       thumbnailUrl: canvas.thumbnailUrl,
-      projectId: canvas.projectId,
+      stackId: canvas.stackId,
     };
   }
 
@@ -145,10 +145,10 @@ export class CanvasesController {
   @UseGuards(SupabaseAuthGuard)
   async move(
     @Param("id", IdParam) id: string,
-    @Body(new ZodValidationPipe(MoveToNotebookSchema)) body: MoveToNotebook,
+    @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<CanvasDto> {
-    return canvasToDto(await this.canvases.moveToNotebook(id, body.notebookId, req.user.id));
+    return canvasToDto(await this.canvases.moveToProject(id, body.projectId, req.user.id));
   }
 
   @Delete("canvases/:id")

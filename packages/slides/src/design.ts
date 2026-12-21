@@ -72,7 +72,7 @@ export const DESIGN_SCHEMA = {
   },
 } as const;
 
-export const DESIGN_SYSTEM = `You design presentation slides from a source the person wrote (a note, a project or a notebook). Plan the slides for a clear, engaging talk:
+export const DESIGN_SYSTEM = `You design presentation slides from a source the person wrote (a note, a stack or a project). Plan the slides for a clear, engaging talk:
 - Start with a title slide (the talk's title, one subtitle line). Use section slides between major parts.
 - One idea per slide. Points are short (a few words to one line), at most ${DESIGN_LIMITS.points}; never paste paragraphs onto a slide.
 - Put every block (B…) on its own slide: split when a few points explain it, media when it should fill the slide. Put canvas parts (C…) on canvas slides. Use each ref once.

@@ -2,13 +2,13 @@ import type { Canvas, CanvasCreate, CanvasUpdate } from "@octonote/shared";
 
 export type { Canvas, CanvasCreate, CanvasUpdate };
 
-/** Row from `GET /workspaces/:id/canvases` (and `/pickable`, which adds project canvases). */
+/** Row from `GET /workspaces/:id/canvases` (and `/pickable`, which adds stack canvases). */
 export interface CanvasSummary {
   id: string;
   title: string;
+  stackId: string | null;
+  stackName: string | null;
   projectId: string | null;
-  projectName: string | null;
-  notebookId: string | null;
   thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -24,5 +24,5 @@ export interface CanvasReferenceSummary {
   id: string;
   title: string;
   thumbnailUrl: string | null;
-  projectId: string | null;
+  stackId: string | null;
 }

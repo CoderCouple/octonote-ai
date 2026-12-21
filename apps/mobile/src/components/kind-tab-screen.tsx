@@ -33,10 +33,10 @@ import { useListView } from "@/lib/list-view";
 const EMPTY: Record<ResourceKind, string> = {
   page: "No notes yet. Create one to start writing.",
   canvas: "No canvases yet. Create one to start drawing.",
+  stack:
+    "No stacks yet. A stack is a note and a canvas side by side.",
   project:
-    "No projects yet. A project pairs one note with one canvas, side by side.",
-  notebook:
-    "No notebooks yet. Use them to group notes, canvases and projects — and share or publish them together.",
+    "No projects yet. A project is a folder for notes, canvases and stacks — share or publish it once and everything inside follows.",
 };
 
 type SortKey = "updated-desc" | "updated-asc" | "name-asc" | "name-desc";

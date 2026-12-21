@@ -23,12 +23,12 @@ To stop Claude asking each time it runs a command, allow `octonote` in `.claude/
 
 ## Try it
 
-> Save what we figured out about the cache bug to my Research notebook, with a diagram.
+> Save what we figured out about the cache bug to my Research project, with a diagram.
 
 Claude writes the note as markdown and the diagram as a mermaid flowchart, then runs:
 
 ```bash
-octonote project create "Cache bug: stale reads" --note bug.md --canvas-mermaid bug.mmd --notebook Research
+octonote stack create "Cache bug: stale reads" --note bug.md --canvas-mermaid bug.mmd --project Research
 ```
 
 A week later, in a new session:

@@ -58,7 +58,7 @@ export default function DeleteWorkspace() {
         </Text>
         <Text style={[styles.text, { color: c.textSecondary }]}>
           This permanently deletes the workspace and all its notes, canvases,
-          projects, notebooks and shares. We don't keep backups.
+          stacks, projects and shares. We don't keep backups.
         </Text>
         <Text style={[styles.text, { color: c.textSecondary }]}>
           Type{" "}

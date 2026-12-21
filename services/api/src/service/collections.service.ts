@@ -401,7 +401,7 @@ export class CollectionsService {
       body: string;
       sources: string;
       mode: Mode;
-      notebook?: string;
+      project?: string;
     },
   ) {
     const collection = await this.own(userId, collectionId);
@@ -412,7 +412,7 @@ export class CollectionsService {
       title: input.title.slice(0, 120) || collection.name,
       markdown,
       workspaceId: collection.workspaceId,
-      ...(input.notebook ? { notebook: input.notebook } : {}),
+      ...(input.project ? { project: input.project } : {}),
     });
   }
 

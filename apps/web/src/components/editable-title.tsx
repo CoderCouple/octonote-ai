@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 interface EditableTitleProps {
   value: string;
   onSave: (next: string) => void | Promise<void>;
-  /** Visual size — `lg` for project headers, `md` for note/canvas headers. */
+  /** Visual size — `lg` for stack headers, `md` for note/canvas headers. */
   size?: "md" | "lg";
   /** Placeholder while empty (e.g. "Untitled"). */
   placeholder?: string;
@@ -18,7 +18,7 @@ interface EditableTitleProps {
  * into a borderless input that auto-grows with the text. Enter or blur
  * commits the change (no-op if the title didn't change). Escape reverts.
  *
- * Used in the project split-view header and the focus note/canvas
+ * Used in the stack split-view header and the focus note/canvas
  * headers so the user can rename a freshly-created "Untitled" resource
  * inline without opening a dialog.
  */

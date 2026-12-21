@@ -12,14 +12,13 @@ import {
   type PublicView,
 } from "../../../service/public.service";
 import { VotesService, type VoteSummary } from "../../../service/votes.service";
-import { ResourceKindSchema } from "../request/sharing.request";
 
 const VoteSchema = z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) });
 
 // "_" is accepted for slugs minted before randomSuffix() was fixed.
 const SlugParam = new ZodValidationPipe(z.string().regex(/^[a-z0-9_-]{1,80}$/));
+import { ResourceKindParam } from "../request/kind-param";
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
-const KindParam = new ZodValidationPipe(ResourceKindSchema);
 
 /** Sent by the web app's page render (not its metadata/OG render) to count one view. */
 const VIEW_HEADER = "x-octonote-view";
@@ -46,7 +45,7 @@ export class PublicController {
   @Get(":slug/:kind/:id/votes")
   getVotes(
     @Param("slug", SlugParam) slug: string,
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Req() req: OptionalAuthRequest,
   ): Promise<VoteSummary> {
@@ -57,7 +56,7 @@ export class PublicController {
   @Put(":slug/:kind/:id/votes")
   vote(
     @Param("slug", SlugParam) slug: string,
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Body(new ZodValidationPipe(VoteSchema)) body: z.infer<typeof VoteSchema>,
     @Req() req: OptionalAuthRequest,
@@ -75,11 +74,11 @@ export class PublicController {
     return view;
   }
 
-  /** An item inside a published notebook or project. */
+  /** An item inside a published project or stack. */
   @Get(":slug/:kind/:id")
   async getChild(
     @Param("slug", SlugParam) slug: string,
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Req() req: OptionalAuthRequest,
   ): Promise<PublicView> {

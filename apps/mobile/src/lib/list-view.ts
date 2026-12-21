@@ -1,5 +1,5 @@
 /**
- * List or grid, per list (Notes, Canvases, a notebook…), saved on the
+ * List or grid, per list (Notes, Canvases, a project…), saved on the
  * device — the same choice the web app offers on its lists.
  */
 import * as SecureStore from "expo-secure-store";

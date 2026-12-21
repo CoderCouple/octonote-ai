@@ -7,12 +7,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { Command } from "commander";
-import { resolveNotebook, type Ctx } from "../core/context.js";
+import { resolveProject, type Ctx } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { readContent } from "../core/input.js";
 import { emit, info, table } from "../core/output.js";
 import { parseRef } from "../core/refs.js";
 import { describeItem, item, type Item } from "../core/resources.js";
+import { notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 import { waitFor } from "../core/wait.js";
 
@@ -48,7 +49,7 @@ interface StudioItem {
 const studioId = (ref: string) => {
   const id = ref.match(/stu_[0-9a-f-]{36}/)?.[0];
   if (!id)
-    throw usage(`"${ref}" isn't a Studio item id.`, "Studio ids look like stu_…; `octonote studio list` shows them.");
+    throw usage(`"${ref}" isn't an interactive component id.`, "interactive component ids look like stu_…; `octonote studio list` shows them.");
   return id;
 };
 
@@ -59,7 +60,7 @@ const studioOut = (ctx: Ctx, s: StudioItem) => ({
   type: s.kind,
   status: s.status,
   source: s.sourceLabel,
-  url: `${ctx.config.webUrl}/workspace/studio/${s.id}`,
+  url: `${ctx.config.webUrl}/workspace/interactivity/${s.id}`,
   publicUrl: s.published ? `${ctx.config.webUrl}/s/${s.id}` : null,
   ...(s.error ? { error: s.error } : {}),
   ...(s.spec !== undefined ? { spec: s.spec } : {}),
@@ -136,11 +137,12 @@ export function registerAi(program: Command) {
     )
     .argument("<request...>", 'what the note should be, e.g. "explain backpropagation with a quiz"')
     .option("-t, --title <title>", "the note's title (default: its first heading)")
-    .option("-n, --notebook <notebook>", "put it in a notebook (id or exact name)")
+    .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(notebookAlias())
     .option("-o, --out <path>", "write the markdown to a file instead of making a note")
     .action(
       action(
-        async (ctx, words: string[], opts: { title?: string; notebook?: string; out?: string }) => {
+        async (ctx, words: string[], opts: { title?: string; project?: string; notebook?: string; out?: string }) => {
           const request = words.join(" ").trim();
           if (!request) throw usage("What should the note be about?");
           if (request.length > 2000) throw usage("Keep the request under 2,000 characters.");
@@ -155,11 +157,12 @@ export function registerAi(program: Command) {
           const title = (opts.title ?? heading ?? request).trim().slice(0, 120);
           // The title is the note's own; don't repeat it as the first line.
           const markdown = heading && !opts.title ? made.markdown.replace(/^#\s+.+\n+/m, "") : made.markdown;
-          const notebookId = opts.notebook ? (await resolveNotebook(ctx, opts.notebook)).id : undefined;
+          const folder = projectRef(opts);
+          const projectId = folder ? (await resolveProject(ctx, folder)).id : undefined;
           const ws = await ctx.workspaceId();
-          const page = await ctx.api.post<{ id: string; title: string; notebookId: string | null; updatedAt: string }>(
+          const page = await ctx.api.post<{ id: string; title: string; projectId: string | null; updatedAt: string }>(
             `/workspaces/${ws}/pages`,
-            { title, markdown, ...(notebookId ? { notebookId } : {}) },
+            { title, markdown, ...(projectId ? { projectId } : {}) },
           );
           emit({ ...item(ctx, "page", page), blocks: made.kinds }, describeItem);
         },
@@ -170,25 +173,30 @@ export function registerAi(program: Command) {
 
   const studio = program
     .command("studio")
-    .description("Studio: turn text, a web page, a note or a PDF into a mind map, flashcards, a quiz…");
+    .alias("interactive")
+    .description("Interactivity: turn text, a web page, a note or a PDF into an interactive component: a mind map, flashcards, a quiz…");
 
   studio
     .command("create")
-    .description("Make a Studio item from one source (it's made in the background; --wait waits for it)")
+    .description("Make an interactive component from one source (it's made in the background; --wait waits for it)")
     .requiredOption("-k, --kind <kind>", STUDIO_KINDS.join(" | "))
     .option("--text <text>", "the source text, inline")
     .option("-f, --file <path>", 'source text from a file ("-" for stdin)')
     .option("--stdin", "source text from stdin")
     .option("--url <url>", "a web page")
-    .option("--from <id>", "a note, canvas or project (pag_… / cnv_… / prj_…)")
+    .option("--from <id>", "a note, canvas or stack (pag_… / cnv_… / stk_…)")
     .option("--pdf <path>", "a PDF, up to 7 MB")
     .option("-t, --title <title>", "its title (default: chosen by the AI)")
+    .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(notebookAlias())
     .option("--wait", "wait until it's made, then print it")
     .action(
       action(
         async (
           ctx,
           opts: {
+            project?: string;
+            notebook?: string;
             kind: string;
             text?: string;
             file?: string;
@@ -224,9 +232,11 @@ export function registerAi(program: Command) {
             source = { type: "text", text };
           }
           const ws = await ctx.workspaceId();
+          const folder = projectRef(opts);
+          const projectId = folder ? (await resolveProject(ctx, folder)).id : undefined;
           let made = await ctx.api.post<StudioItem>(
             "/studio",
-            { workspaceId: ws, kind, source, ...(opts.title ? { title: opts.title.slice(0, 120) } : {}) },
+            { workspaceId: ws, kind, source, ...(opts.title ? { title: opts.title.slice(0, 120) } : {}), ...(projectId ? { projectId } : {}) },
             { timeoutMs: AI_TIMEOUT },
           );
           if (opts.wait && made.status === "running") made = await waitForStudio(ctx, made.id);
@@ -238,7 +248,7 @@ export function registerAi(program: Command) {
   studio
     .command("list")
     .alias("ls")
-    .description("List your Studio items (newest first)")
+    .description("List your interactive components (newest first)")
     .action(
       action(async (ctx) => {
         const ws = await ctx.workspaceId();
@@ -262,8 +272,8 @@ export function registerAi(program: Command) {
 
   studio
     .command("show")
-    .description("Print a Studio item, with its block JSON once it's made")
-    .argument("<item>", "Studio id (stu_…) or URL")
+    .description("Print an interactive component, with its block JSON once it's made")
+    .argument("<item>", "interactive component id (stu_…) or URL")
     .option("--wait", "wait until it's made")
     .action(
       action(async (ctx, ref: string, opts: { wait?: boolean }) => {
@@ -277,8 +287,8 @@ export function registerAi(program: Command) {
 
   studio
     .command("rename")
-    .description("Rename a Studio item")
-    .argument("<item>", "Studio id (stu_…)")
+    .description("Rename an interactive component")
+    .argument("<item>", "interactive component id (stu_…)")
     .argument("<title>", "new title")
     .action(
       action(async (ctx, ref: string, title: string) => {
@@ -289,8 +299,8 @@ export function registerAi(program: Command) {
 
   studio
     .command("retry")
-    .description("Try again to make a Studio item that failed")
-    .argument("<item>", "Studio id (stu_…)")
+    .description("Try again to make an interactive component that failed")
+    .argument("<item>", "interactive component id (stu_…)")
     .option("--wait", "wait until it's made")
     .action(
       action(async (ctx, ref: string, opts: { wait?: boolean }) => {
@@ -303,8 +313,8 @@ export function registerAi(program: Command) {
 
   studio
     .command("add-to-note")
-    .description("Put a Studio item into a note: appended to --note, or as a new note")
-    .argument("<item>", "Studio id (stu_…)")
+    .description("Put an interactive component into a note: appended to --note, or as a new note")
+    .argument("<item>", "interactive component id (stu_…)")
     .option("--note <note>", "the note to add it to (pag_…); default: a new note")
     .action(
       action(async (ctx, ref: string, opts: { note?: string }) => {
@@ -323,8 +333,8 @@ export function registerAi(program: Command) {
   ] as const) {
     studio
       .command(name)
-      .description(published ? "Let anyone with the link open a Studio item; prints the link" : "Make a Studio item private again")
-      .argument("<item>", "Studio id (stu_…)")
+      .description(published ? "Let anyone with the link open an interactive component; prints the link" : "Make an interactive component private again")
+      .argument("<item>", "interactive component id (stu_…)")
       .action(
         action(async (ctx, ref: string) => {
           const path = `/studio/${studioId(ref)}/publish`;
@@ -337,15 +347,15 @@ export function registerAi(program: Command) {
   studio
     .command("delete")
     .alias("rm")
-    .description("Delete a Studio item")
-    .argument("<item>", "Studio id (stu_…)")
+    .description("Delete an interactive component")
+    .argument("<item>", "interactive component id (stu_…)")
     .option("-y, --yes", "required: confirms the delete (agents: only when the user asked)")
     .action(
       action(async (ctx, ref: string, opts: { yes?: boolean }) => {
         const id = studioId(ref);
-        if (!opts.yes) throw usage(`Deleting Studio item ${id} needs --yes.`);
+        if (!opts.yes) throw usage(`Deleting interactive component ${id} needs --yes.`);
         await ctx.api.delete(`/studio/${id}`);
-        emit({ kind: "studio", id, deleted: true }, () => `Deleted Studio item ${id}`);
+        emit({ kind: "studio", id, deleted: true }, () => `Deleted interactive component ${id}`);
       }),
     );
 
@@ -372,7 +382,7 @@ export function registerAi(program: Command) {
         });
         let note: Item | undefined;
         if (noteId) {
-          const page = await ctx.api.post<{ id: string; title: string; notebookId: string | null; updatedAt: string }>(
+          const page = await ctx.api.post<{ id: string; title: string; projectId: string | null; updatedAt: string }>(
             `/pages/${noteId}/markdown/append`,
             { markdown: `\`\`\`video\n${JSON.stringify({ videoId: v.id })}\n\`\`\`\n` },
           );

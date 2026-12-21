@@ -40,7 +40,7 @@ export function CanvasPickerDialog({
     return rows.filter(
       (c) =>
         c.title.toLowerCase().includes(q) ||
-        c.projectName?.toLowerCase().includes(q),
+        c.stackName?.toLowerCase().includes(q),
     );
   }, [canvases.data, query]);
 
@@ -99,9 +99,9 @@ export function CanvasPickerDialog({
                   <p className="truncate text-xs font-medium">
                     {c.title || "Untitled canvas"}
                   </p>
-                  {c.projectName ? (
+                  {c.stackName ? (
                     <p className="text-muted-foreground truncate text-2xs">
-                      in {c.projectName}
+                      in {c.stackName}
                     </p>
                   ) : null}
                 </div>

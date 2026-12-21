@@ -11,17 +11,17 @@ function descriptionOf(view: PublicView): string {
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 160);
-  if (r.kind === "project")
+  if (r.kind === "stack")
     return r.description ?? `A note and canvas, side by side, on ${SITE_NAME}`;
-  if (r.kind === "deck") return `A presentation published on ${SITE_NAME}`;
-  if (r.kind === "notebook")
-    return `A notebook with ${r.items.length} item${r.items.length === 1 ? "" : "s"}, published on ${SITE_NAME}`;
+  if (r.kind === "deck") return `A deck published on ${SITE_NAME}`;
+  if (r.kind === "project")
+    return `A project with ${r.items.length} item${r.items.length === 1 ? "" : "s"}, published on ${SITE_NAME}`;
   return `A canvas published on ${SITE_NAME}`;
 }
 
 /**
  * Title, description, canonical URL and article details for a published
- * page; `path` is the page's own path (/pub/<slug> or a notebook child).
+ * page; `path` is the page's own path (/pub/<slug> or a project child).
  * The image is each route's opengraph-image.
  */
 export function describe(view: PublicView, path: string): Metadata {

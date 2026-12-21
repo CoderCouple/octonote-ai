@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import {
   EXAMPLES,
-  EXAMPLES_NOTEBOOK_SLUG,
+  EXAMPLES_PROJECT_SLUG,
 } from "@/app/(marketing)/_data/examples";
 import { COMPARISONS } from "@/app/(marketing)/_data/comparisons";
 import { USE_CASES } from "@/app/(marketing)/_data/use-cases";
@@ -37,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.2 },
   ];
 
-  const slugs = [EXAMPLES_NOTEBOOK_SLUG, ...EXAMPLES.map((e) => e.slug)];
+  const slugs = [EXAMPLES_PROJECT_SLUG, ...EXAMPLES.map((e) => e.slug)];
   const examples = await Promise.all(
     slugs.map(async (slug) => {
       // A missing or unpublished example is left out rather than listed as a 404.
@@ -47,7 +47,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: `${SITE_URL}/pub/${slug}`,
         lastModified: new Date(view.resource.updatedAt),
         changeFrequency: "monthly" as const,
-        priority: slug === EXAMPLES_NOTEBOOK_SLUG ? 0.7 : 0.6,
+        priority: slug === EXAMPLES_PROJECT_SLUG ? 0.7 : 0.6,
       };
     }),
   );

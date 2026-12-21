@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The list screen for notes, canvases, projects, notebooks and Shared:
+ * The list screen for notes, canvases, stacks, projects and Shared:
  * four stat cards, access tabs with counts, sort, a table or a grid of
  * cards (each reader's choice, remembered per list) and pagination.
  * Pure white surfaces (Notion-style); structure comes from hairline borders.
@@ -10,7 +10,7 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   BarChart3,
-  BookOpen,
+  Folder,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -18,7 +18,7 @@ import {
   ChevronsRight,
   FileText,
   FolderInput,
-  FolderKanban,
+  Columns2,
   Globe,
   LayoutGrid,
   Link2,
@@ -30,9 +30,12 @@ import {
   TrendingDown,
   TrendingUp,
   Users,
+  WandSparkles,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -75,23 +78,27 @@ import {
 } from "@/features/sharing";
 import { libraryStats, type Access } from "@octonote/shared";
 import { cn } from "@/lib/utils";
+import { moveStudioItemClientApi, studioApi, studioKeys } from "@/features/studio/api";
 import { deleteResource, moveResource } from "../operations";
 import { DELETE_COPY } from "./resource-list";
-import { MoveToNotebookDialog } from "./move-to-notebook-dialog";
+import { MoveToProjectDialog } from "./move-to-project-dialog";
 
 export type { Access };
 
+/** What a row can be: a resource, or an interactive component ("studio" in code). */
+export type LibraryKind = ResourceKind | "studio";
+
 export interface LibraryRow {
-  kind: ResourceKind;
+  kind: LibraryKind;
   id: string;
   title: string;
   /** Muted line under the name: a content preview, a description… */
   subtitle?: string;
   thumbnailUrl?: string | null;
-  notebookId?: string | null;
-  notebookName?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
   access: Access;
-  /** Set when public only because its notebook is published. */
+  /** Set when public only because its project is published. */
   publishedVia?: string | null;
   sharedCount: number;
   owner: string | null;
@@ -99,10 +106,15 @@ export interface LibraryRow {
   updatedAt: string;
   /** Shared page: the viewer's role instead of the item's access. */
   roleLabel?: string;
+  /** Interactive components: their own format's icon and name ("Quiz", "Mind map"…). */
+  kindIcon?: LucideIcon;
+  kindName?: string;
+  /** No move/delete on this row (an interactive component someone else made). */
+  noActions?: boolean;
 }
 
 type AccessFilter = "all" | "private" | "shared" | "public";
-type KindFilter = "all" | "page" | "canvas" | "project" | "deck";
+type KindFilter = "all" | "page" | "canvas" | "stack" | "deck" | "studio";
 type Filter = AccessFilter | KindFilter;
 
 const ACCESS_TABS: [AccessFilter, string][] = [
@@ -115,8 +127,9 @@ const KIND_TABS: [KindFilter, string][] = [
   ["all", "All"],
   ["page", "Notes"],
   ["canvas", "Canvases"],
-  ["project", "Projects"],
-  ["deck", "Presentations"],
+  ["stack", "Stacks"],
+  ["deck", "Decks"],
+  ["studio", "Interactivity"],
 ];
 export type SortKey = "updated-desc" | "updated-asc" | "name-asc" | "name-desc";
 
@@ -131,21 +144,30 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: "name-desc", label: "Name (Z → A)" },
 ];
 
-const KIND_ICON: Record<ResourceKind, typeof FileText> = {
+const KIND_ICON: Record<LibraryKind, LucideIcon> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
   deck: Presentation,
+  studio: WandSparkles,
 };
 
-const KIND_NAME: Record<ResourceKind, string> = {
+const KIND_NAME: Record<LibraryKind, string> = {
   page: "Note",
   canvas: "Canvas",
+  stack: "Stack",
   project: "Project",
-  notebook: "Notebook",
-  deck: "Presentation",
+  deck: "Deck",
+  studio: "Interactive component",
 };
+
+const iconOf = (row: LibraryRow) => row.kindIcon ?? KIND_ICON[row.kind];
+const kindNameOf = (row: LibraryRow) => row.kindName ?? KIND_NAME[row.kind];
+const hrefOf = (row: LibraryRow) =>
+  row.kind === "studio"
+    ? `/workspace/interactivity/${row.id}`
+    : RESOURCE_PATH[row.kind](row.id);
 
 const ACCESS: Record<Access, { label: string; icon: typeof Lock }> = {
   public: { label: "Published", icon: Globe },
@@ -156,7 +178,13 @@ const ACCESS: Record<Access, { label: string; icon: typeof Lock }> = {
 
 function matches(row: LibraryRow, filter: Filter) {
   if (filter === "all") return true;
-  if (filter === "page" || filter === "canvas" || filter === "project" || filter === "deck")
+  if (
+    filter === "page" ||
+    filter === "canvas" ||
+    filter === "stack" ||
+    filter === "deck" ||
+    filter === "studio"
+  )
     return row.kind === filter;
   if (filter === "public") return row.access === "public";
   if (filter === "shared")
@@ -180,17 +208,17 @@ interface LibraryTableProps {
   emptyKind: EmptyKind;
   /** Usually a CreateButton. */
   createAction?: ReactNode;
-  /** Shared page: open-only rows, "Your access" column, no notebook/owner tabs. */
+  /** Shared page: open-only rows, "Your access" column, no project/owner tabs. */
   readOnly?: boolean;
-  /** Notebooks can't sit in a notebook, so their page hides that column. */
-  hideNotebookColumn?: boolean;
-  /** Inside a notebook: tabs by type instead of access, a Type column, no stat cards. */
+  /** Projects can't sit in a project, so their page hides that column. */
+  hideProjectColumn?: boolean;
+  /** Inside a project: tabs by type instead of access, a Type column, no stat cards. */
   mixedKinds?: boolean;
-  /** Analytics / move / delete per row. Off for the Shared page and notebook viewers. */
+  /** Analytics / move / delete per row. Off for the Shared page and project viewers. */
   rowActions?: boolean;
-  /** Rendered above the tabs (e.g. the notebook's title block). */
+  /** Rendered above the tabs (e.g. the project's title block). */
   header?: ReactNode;
-  /** The sort shown first; notebooks open sorted by name. */
+  /** The sort shown first; projects open sorted by name. */
   defaultSort?: SortKey;
 }
 
@@ -202,7 +230,7 @@ export function LibraryTable({
   emptyKind,
   createAction,
   readOnly = false,
-  hideNotebookColumn = false,
+  hideProjectColumn = false,
   mixedKinds = false,
   rowActions = !readOnly,
   header,
@@ -254,7 +282,7 @@ export function LibraryTable({
           canvasIds={rows
             .filter(
               (r) =>
-                (r.kind === "canvas" || r.kind === "project") &&
+                (r.kind === "canvas" || r.kind === "stack") &&
                 thumbnailIsStale(r.thumbnailUrl),
             )
             .map((r) => r.id)}
@@ -369,9 +397,9 @@ export function LibraryTable({
                   </TableHead>
                   {readOnly ? null : (
                     <>
-                      {hideNotebookColumn ? null : (
+                      {hideProjectColumn ? null : (
                         <TableHead className="text-muted-foreground hidden font-medium md:table-cell">
-                          Notebook
+                          Project
                         </TableHead>
                       )}
                       <TableHead className="text-muted-foreground hidden font-medium lg:table-cell">
@@ -397,7 +425,7 @@ export function LibraryTable({
                     row={row}
                     workspaceId={workspaceId}
                     readOnly={readOnly}
-                    showNotebook={!hideNotebookColumn}
+                    showProject={!hideProjectColumn}
                     showKind={mixedKinds}
                     actions={rowActions}
                   />
@@ -558,20 +586,21 @@ function Row({
   row,
   workspaceId,
   readOnly,
-  showNotebook,
+  showProject,
   showKind,
   actions,
 }: {
   row: LibraryRow;
   workspaceId: string;
   readOnly: boolean;
-  showNotebook: boolean;
+  showProject: boolean;
   showKind: boolean;
   actions: boolean;
 }) {
-  const Icon = KIND_ICON[row.kind];
-  const href = RESOURCE_PATH[row.kind](row.id);
+  const Icon = iconOf(row);
+  const href = hrefOf(row);
   const access = ACCESS[row.access];
+  actions = actions && !row.noActions;
   const act = useItemActions(row, workspaceId, actions);
 
   return (
@@ -605,7 +634,10 @@ function Row({
       </TableCell>
       {showKind ? (
         <TableCell className="text-muted-foreground hidden sm:table-cell">
-          {KIND_NAME[row.kind]}
+          <span className="flex items-center gap-1.5">
+            {row.kindIcon ? <row.kindIcon className="size-3.5 shrink-0" /> : null}
+            {kindNameOf(row)}
+          </span>
         </TableCell>
       ) : null}
       <TableCell>
@@ -636,12 +668,12 @@ function Row({
       </TableCell>
       {readOnly ? null : (
         <>
-          {showNotebook ? (
+          {showProject ? (
             <TableCell className="text-muted-foreground hidden md:table-cell">
-              {row.notebookName ? (
+              {row.projectName ? (
                 <span className="flex items-center gap-1.5">
-                  <BookOpen className="size-3.5" />
-                  <span className="max-w-40 truncate">{row.notebookName}</span>
+                  <Folder className="size-3.5" />
+                  <span className="max-w-40 truncate">{row.projectName}</span>
                 </span>
               ) : (
                 "—"
@@ -677,11 +709,13 @@ function Row({
           </IconAction>
           {actions ? (
             <>
-              <IconAction label="Analytics" onClick={act.openAnalytics}>
-                <BarChart3 className="size-3.5" />
-              </IconAction>
-              {row.kind !== "notebook" ? (
-                <IconAction label="Move to notebook" onClick={act.openMove}>
+              {row.kind !== "studio" ? (
+                <IconAction label="Analytics" onClick={act.openAnalytics}>
+                  <BarChart3 className="size-3.5" />
+                </IconAction>
+              ) : null}
+              {row.kind !== "project" ? (
+                <IconAction label="Move to project" onClick={act.openMove}>
                   <FolderInput className="size-3.5" />
                 </IconAction>
               ) : null}
@@ -705,6 +739,7 @@ function useItemActions(
   actions: boolean,
 ) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moving, setMoving] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
@@ -712,8 +747,14 @@ function useItemActions(
 
   async function remove() {
     try {
-      await deleteResource(row.kind, row.id);
-      toast.success(`Deleted ${KIND_LABEL[row.kind]}.`);
+      if (row.kind === "studio") {
+        await studioApi.remove(row.id);
+        void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
+        toast.success("Deleted.");
+      } else {
+        await deleteResource(row.kind, row.id);
+        toast.success(`Deleted ${KIND_LABEL[row.kind]}.`);
+      }
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't delete.");
@@ -724,7 +765,7 @@ function useItemActions(
     <>
       <AnalyticsSheet
         target={
-          analyticsOpen
+          analyticsOpen && row.kind !== "studio"
             ? {
                 kind: row.kind,
                 id: row.id,
@@ -743,20 +784,29 @@ function useItemActions(
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={`Delete “${row.title || "Untitled"}”?`}
-        description={DELETE_COPY[row.kind]}
+        description={
+          row.kind === "studio"
+            ? "It will be deleted. Notes you've already added it to keep their copy."
+            : DELETE_COPY[row.kind]
+        }
         onConfirm={remove}
       />
-      {row.kind !== "notebook" && actions ? (
-        <MoveToNotebookDialog
+      {row.kind !== "project" && actions ? (
+        <MoveToProjectDialog
           open={moving}
           onOpenChange={setMoving}
           workspaceId={workspaceId}
-          currentNotebookId={row.notebookId ?? null}
-          onMove={async (notebookId) => {
-            if (row.kind === "notebook") return;
-            await moveResource(row.kind, row.id, notebookId);
+          currentProjectId={row.projectId ?? null}
+          onMove={async (projectId) => {
+            if (row.kind === "project") return;
+            if (row.kind === "studio") {
+              await moveStudioItemClientApi(row.id, projectId);
+              void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
+            } else {
+              await moveResource(row.kind, row.id, projectId);
+            }
             toast.success(
-              notebookId ? "Moved to notebook." : "Moved out of the notebook.",
+              projectId ? "Moved to project." : "Moved out of the project.",
             );
             router.refresh();
           }}
@@ -785,15 +835,16 @@ function Card({
   showKind: boolean;
   actions: boolean;
 }) {
-  const Icon = KIND_ICON[row.kind];
-  const href = RESOURCE_PATH[row.kind](row.id);
+  const Icon = iconOf(row);
+  const href = hrefOf(row);
   const access = ACCESS[row.access];
+  actions = actions && !row.noActions;
   const act = useItemActions(row, workspaceId, actions);
 
   return (
     <li className="group bg-card relative flex flex-col overflow-hidden rounded-xl border transition-shadow hover:shadow-md">
       <Link href={href} className="flex flex-1 flex-col">
-        {/* The picture: a canvas (or a project's canvas), a note's opening, or the kind. */}
+        {/* The picture: a canvas (or a stack's canvas), a note's opening, or the kind. */}
         <span className="bg-muted/40 relative block aspect-[16/10] overflow-hidden border-b">
           {row.thumbnailUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -827,11 +878,11 @@ function Card({
               <Pill icon={Users}>{row.roleLabel}</Pill>
             ) : (
               <Pill icon={access.icon} strong={row.access === "public"}>
-                {row.publishedVia ? "Published via notebook" : access.label}
+                {row.publishedVia ? "Published via project" : access.label}
               </Pill>
             )}
             <span className="text-muted-foreground truncate text-xs tabular-nums">
-              {showKind ? `${KIND_NAME[row.kind]} · ` : null}
+              {showKind ? `${kindNameOf(row)} · ` : null}
               {formatDate(row.updatedAt)}
             </span>
           </span>
@@ -857,14 +908,16 @@ function Card({
                   Open
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={act.openAnalytics}>
-                <BarChart3 className="size-4" />
-                Analytics
-              </DropdownMenuItem>
-              {row.kind !== "notebook" ? (
+              {row.kind !== "studio" ? (
+                <DropdownMenuItem onSelect={act.openAnalytics}>
+                  <BarChart3 className="size-4" />
+                  Analytics
+                </DropdownMenuItem>
+              ) : null}
+              {row.kind !== "project" ? (
                 <DropdownMenuItem onSelect={act.openMove}>
                   <FolderInput className="size-4" />
-                  Move to notebook
+                  Move to project
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem

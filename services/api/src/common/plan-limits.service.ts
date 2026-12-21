@@ -1,7 +1,7 @@
 /**
  * Free-plan limits: what a workspace is on, how much it uses, and the check
  * every create path runs. Lives in CoreModule (DB only, no Stripe) so the
- * pages/canvases/projects/notebooks/workspaces services can all use it.
+ * pages/canvases/stacks/projects/workspaces services can all use it.
  *
  * Limits are only enforced once payments are set up (`STRIPE_SECRET_KEY`):
  * blocking people who have no way to upgrade would just strand them.
@@ -17,9 +17,9 @@ import { and, count, eq, gt, inArray, isNull, max } from "drizzle-orm";
 import { Database, DRIZZLE } from "../db/database.module";
 import { workspaceBilling } from "../db/schemas/billing";
 import { canvases } from "../db/schemas/canvases";
-import { notebooks } from "../db/schemas/notebooks";
-import { pages } from "../db/schemas/pages";
 import { projects } from "../db/schemas/projects";
+import { pages } from "../db/schemas/pages";
+import { stacks } from "../db/schemas/stacks";
 import { promoRedemptions } from "../db/schemas/promotions";
 import { proGrants } from "../db/schemas/tracking";
 import { users } from "../db/schemas/users";
@@ -32,8 +32,8 @@ export const PAID_STATUSES = ["active", "trialing", "past_due"];
 const NOUN: Record<LimitedKind, string> = {
   page: "notes",
   canvas: "canvases",
+  stack: "stacks",
   project: "projects",
-  notebook: "notebooks",
 };
 
 export const BILLING_ENFORCED = Symbol("BILLING_ENFORCED");
@@ -132,18 +132,18 @@ export class PlanLimitsService {
   }
 
   /**
-   * Live items per kind. A project counts once — its own note and canvas
+   * Live items per kind. A stack counts once — its own note and canvas
    * don't count as notes/canvases; deleted or archived items don't count.
    */
   async usage(workspaceId: string): Promise<Record<LimitedKind, number>> {
     const n = async (q: Promise<{ n: number }[]>) => Number((await q)[0]?.n ?? 0);
-    const [page, canvas, project, notebook] = await Promise.all([
+    const [page, canvas, stack, project] = await Promise.all([
       n(
         this.db
           .select({ n: count() })
           .from(pages)
           .where(
-            and(eq(pages.workspaceId, workspaceId), isNull(pages.projectId), isNull(pages.deletedAt)),
+            and(eq(pages.workspaceId, workspaceId), isNull(pages.stackId), isNull(pages.deletedAt)),
           ),
       ),
       n(
@@ -153,7 +153,7 @@ export class PlanLimitsService {
           .where(
             and(
               eq(canvases.workspaceId, workspaceId),
-              isNull(canvases.projectId),
+              isNull(canvases.stackId),
               isNull(canvases.deletedAt),
             ),
           ),
@@ -161,12 +161,12 @@ export class PlanLimitsService {
       n(
         this.db
           .select({ n: count() })
-          .from(projects)
-          .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt))),
+          .from(stacks)
+          .where(and(eq(stacks.workspaceId, workspaceId), isNull(stacks.archivedAt))),
       ),
-      n(this.db.select({ n: count() }).from(notebooks).where(eq(notebooks.workspaceId, workspaceId))),
+      n(this.db.select({ n: count() }).from(projects).where(eq(projects.workspaceId, workspaceId))),
     ]);
-    return { page, canvas, project, notebook };
+    return { page, canvas, stack, project };
   }
 
   /** Throws 402 PLAN_LIMIT when a free workspace already has its 10 of `kind`. */

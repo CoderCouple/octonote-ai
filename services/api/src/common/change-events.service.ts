@@ -8,8 +8,8 @@ const PRODUCT_EVENTS: Record<string, ProductEvent> = {
   "workspace.create": "workspace_created",
   "page.create": "note_created",
   "canvas.create": "canvas_created",
+  "stack.create": "stack_created",
   "project.create": "project_created",
-  "notebook.create": "notebook_created",
   "share.grant": "item_shared",
   "share.invite": "item_shared",
 };

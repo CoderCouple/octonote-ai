@@ -30,11 +30,11 @@ export function ThumbnailBackfillImpl({
         if (started.current.has(id)) continue;
         started.current.add(id);
         try {
-          // A project's picture is its canvas's.
-          const canvasId = id.startsWith("prj_")
+          // A stack's picture is its canvas's.
+          const canvasId = id.startsWith("stk_") || id.startsWith("prj_")
             ? (
                 await clientApi.get<{ canvasId: string | null }>(
-                  `/projects/${id}`,
+                  `/stacks/${id}`,
                 )
               ).canvasId
             : id;
@@ -43,7 +43,7 @@ export function ThumbnailBackfillImpl({
           const doc = toCanvasDocument(canvas.document);
           if (doc.items.length === 0) continue;
           const made = await uploadCanvasThumbnail(doc, canvasId, canvas.thumbnailUrl, {
-            inProject: Boolean(canvas.projectId),
+            inStack: Boolean(canvas.stackId),
           });
           if (made) madeAny = true;
         } catch (err) {

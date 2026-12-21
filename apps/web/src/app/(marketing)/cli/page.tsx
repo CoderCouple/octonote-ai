@@ -75,7 +75,7 @@ const GROUPS: {
     blurb:
       "Markdown in, rich notes out. Pull a note to a file, edit it, push it back.",
     match: (n) => n.startsWith("note "),
-    example: `$ octonote note create "Plan" --file plan.md --notebook "Work" --publish
+    example: `$ octonote note create "Plan" --file plan.md --project "Work" --publish
 $ cat log.md | octonote note create "Build log" --stdin
 $ octonote note pull pag_… -o plan.md     # edit plan.md…
 $ octonote note push plan.md
@@ -92,31 +92,31 @@ $ octonote canvas redraw cnv_… --from-mermaid flow.mmd
 $ octonote canvas pull cnv_… -o board.json   # raw canvas JSON`,
   },
   {
-    id: "ref-projects",
-    title: "Projects",
+    id: "ref-stacks",
+    title: "Stacks",
     blurb: "A note and a canvas side by side, created in one command.",
-    match: (n) => n.startsWith("project "),
-    example: `$ octonote project create "Auth flow" --note auth.md --canvas-mermaid auth.mmd --publish
-$ octonote project show prj_…`,
+    match: (n) => n.startsWith("stack "),
+    example: `$ octonote stack create "Auth flow" --note auth.md --canvas-mermaid auth.mmd --publish
+$ octonote stack show prj_…`,
   },
   {
-    id: "ref-notebooks",
-    title: "Notebooks",
+    id: "ref-projects",
+    title: "Projects",
     blurb:
-      "Folders for notes, canvases and projects. Refer to them by exact name or id.",
-    match: (n) => n.startsWith("notebook "),
-    example: `$ octonote notebook create "Architecture"
-$ octonote list --notebook "Architecture"`,
+      "Folders for notes, canvases and stacks. Refer to them by exact name or id.",
+    match: (n) => n.startsWith("project "),
+    example: `$ octonote project create "Architecture"
+$ octonote list --project "Architecture"`,
   },
   {
     id: "ref-organise",
     title: "Find & organise",
     blurb:
-      "Works on any item — the id says what it is (pag_ note, cnv_ canvas, prj_ project, ntb_ notebook).",
+      "Works on any item — the id says what it is (pag_ note, cnv_ canvas, prj_ stack, ntb_ project).",
     match: (n) => ["list", "search", "open", "move", "delete"].includes(n),
     example: `$ octonote list --kind canvas
 $ octonote search onboarding
-$ octonote move pag_… --notebook "Archive"
+$ octonote move pag_… --project "Archive"
 $ octonote delete cnv_… --yes`,
   },
   {
@@ -337,8 +337,8 @@ $ octonote setup codex --global   # every project (~/.codex/AGENTS.md)`}
         <div className="overflow-hidden rounded-xl border">
           {[
             [
-              "“Write up this decision as a note in my Architecture notebook.”",
-              "note create --file … --notebook Architecture",
+              "“Write up this decision as a note in my Architecture project.”",
+              "note create --file … --project Architecture",
             ],
             [
               "“Draw this flow as a canvas and publish it.”",
@@ -346,7 +346,7 @@ $ octonote setup codex --global   # every project (~/.codex/AGENTS.md)`}
             ],
             [
               "“Document the auth flow with a diagram, side by side.”",
-              "project create --note … --canvas-mermaid …",
+              "stack create --note … --canvas-mermaid …",
             ],
             [
               "“Add today's progress to my Build log note.”",

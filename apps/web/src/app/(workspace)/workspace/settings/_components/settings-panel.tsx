@@ -476,7 +476,7 @@ function NotificationsSection() {
     >
       <Row
         label="Email me when someone shares with me"
-        description="A note, canvas, project or notebook shared with your email."
+        description="A note, canvas, stack or project shared with your email."
       >
         <Switch
           checked={emailOnShare ?? true}
@@ -709,7 +709,7 @@ function WorkspaceSection({
       id="workspace"
       icon={Building2}
       title="Workspace"
-      description="The shared container for your projects, notes, and canvases."
+      description="The shared container for your notes, canvases, projects and stacks."
     >
       <Row
         label="Name"
@@ -879,7 +879,7 @@ function DangerSection({
                 Delete workspace
               </div>
               <div className="text-muted-foreground mt-0.5 text-xs">
-                Removes all projects, notes, canvases, and shares. Cannot be
+                Removes all notes, canvases, projects, stacks and shares. Cannot be
                 undone.
               </div>
             </div>
@@ -1000,7 +1000,7 @@ function DeleteAccountSection({ email }: { email: string }) {
           <DialogHeader>
             <DialogTitle>Delete your account?</DialogTitle>
             <DialogDescription>
-              Your notes, canvases, projects and notebooks, published pages and
+              Your notes, canvases, projects and stacks, published pages and
               shares will be deleted for good. Type your email address to
               confirm.
             </DialogDescription>

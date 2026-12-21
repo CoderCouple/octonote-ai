@@ -16,25 +16,25 @@ import { MadeWithCta } from "./made-with-cta";
 import { cn } from "@/lib/utils";
 import type { PublicByline, PublicNote, PublicView } from "../types";
 import {
-  NotebookLine,
-  NotebookRail,
-  type NotebookContext,
-} from "./notebook-nav";
+  ProjectLine,
+  ProjectRail,
+  type ProjectContext,
+} from "./project-nav";
 import { PublishedCanvas } from "./published-canvas";
 import { PublishedDeck } from "./published-deck";
-import { PublishedNotebook } from "./published-notebook";
 import { PublishedProject } from "./published-project";
+import { PublishedStack } from "./published-stack";
 import { ReaderBar } from "./reader-bar";
 import { VoteButtons, VotesProvider } from "./votes";
 import { NotesReadOnly } from "./notes-readonly";
 
 export function PublicPage({
   view,
-  notebook = null,
+  project = null,
 }: {
   view: PublicView;
-  /** Set when the item is read inside a published notebook (left rail / sheet). */
-  notebook?: NotebookContext | null;
+  /** Set when the item is read inside a published project (left rail / sheet). */
+  project?: ProjectContext | null;
 }) {
   const { root, resource } = view;
   const isRoot = root.kind === resource.kind && root.id === resource.id;
@@ -56,7 +56,7 @@ export function PublicPage({
           slug={root.slug}
           back={back}
           byline={view.byline}
-          notebook={notebook}
+          project={project}
         />
       );
     case "canvas":
@@ -65,17 +65,17 @@ export function PublicPage({
           canvas={resource}
           slug={root.slug}
           byline={view.byline}
-          notebook={notebook}
+          project={project}
           back={back}
         />
       );
-    case "project":
+    case "stack":
       return (
-        <PublishedProject
-          project={resource}
+        <PublishedStack
+          stack={resource}
           slug={root.slug}
           byline={view.byline}
-          notebook={notebook}
+          project={project}
           back={back}
         />
       );
@@ -85,14 +85,14 @@ export function PublicPage({
           deck={resource}
           slug={root.slug}
           byline={view.byline}
-          notebook={notebook}
+          project={project}
           back={back}
         />
       );
-    case "notebook":
+    case "project":
       return (
-        <PublishedNotebook
-          notebook={resource}
+        <PublishedProject
+          project={resource}
           slug={root.slug}
           byline={view.byline}
         />
@@ -105,13 +105,13 @@ function PublishedNote({
   slug,
   back,
   byline,
-  notebook,
+  project,
 }: {
   note: PublicNote;
   slug: string;
   back: React.ReactNode;
   byline: PublicByline;
-  notebook: NotebookContext | null;
+  project: ProjectContext | null;
 }) {
   const { style } = useNoteTypography();
   const [loaded, setLoaded] = useState<unknown[] | null>(null);
@@ -135,8 +135,8 @@ function PublishedNote({
   return (
     <VotesProvider slug={slug} kind="page" id={note.id}>
       {/* Reader vars (font, size, width) on the wrapper. Desktop: the reading
-          column is centred between two dash rails — the notebook on the left
-          (only when read inside a published notebook), headings on the right. */}
+          column is centred between two dash rails — the project on the left
+          (only when read inside a published project), headings on the right. */}
       <div
         className="reader-typography published-note"
         style={{ ...style, maxWidth: "none" }}
@@ -149,20 +149,20 @@ function PublishedNote({
           {/* Grid spacer; the rails themselves are pinned to the window edges. */}
           <div aria-hidden className="hidden lg:block" />
           <article className="mx-auto w-full max-w-[var(--reader-content-width)] min-w-0 pb-28 lg:pb-16">
-            {notebook ? null : back}
+            {project ? null : back}
             <header className="flex flex-col">
-              {notebook ? (
+              {project ? (
                 <div className="lg:hidden">
-                  <NotebookLine nb={notebook} />
+                  <ProjectLine nb={project} />
                 </div>
               ) : null}
               <p
                 className={cn(
                   "text-muted-foreground text-2xs font-medium tracking-[0.14em] uppercase",
-                  notebook ? "hidden lg:block" : "",
+                  project ? "hidden lg:block" : "",
                 )}
               >
-                {notebook ? `Note · in ${notebook.name}` : "Note"}
+                {project ? `Note · in ${project.name}` : "Note"}
               </p>
               <h1
                 className="text-foreground-strong mt-2 text-4xl leading-[1.05] font-bold tracking-tight md:mt-4 md:text-display"
@@ -184,21 +184,21 @@ function PublishedNote({
                 onLoaded={setLoaded}
               />
             </div>
-            <EndOfArticle author={author} notebook={notebook} slug={slug} />
+            <EndOfArticle author={author} project={project} slug={slug} />
           </article>
           <div aria-hidden className="hidden lg:block" />
         </div>
         {/* Desktop: the heading minimap IS the scrollbar — pinned to the right
             edge (the native scrollbar is hidden on published notes, see
-            globals.css). The notebook minimap mirrors it on the left edge. */}
+            globals.css). The project minimap mirrors it on the left edge. */}
         {sections.length > 1 ? (
           <div className="fixed top-1/2 right-3 z-30 hidden -translate-y-1/2 justify-end lg:flex">
             <RightTocRail sections={sections} />
           </div>
         ) : null}
-        {notebook ? (
+        {project ? (
           <div className="fixed top-1/2 left-3 z-30 hidden -translate-y-1/2 lg:block">
-            <NotebookRail nb={notebook} />
+            <ProjectRail nb={project} />
           </div>
         ) : null}
         <ReaderBar sections={sections} title={note.title || "Untitled"} />
@@ -314,11 +314,11 @@ function CopyLinkButton() {
 /** "Was this useful?", the author card, the invite to make your own, and the footer. */
 function EndOfArticle({
   author,
-  notebook,
+  project,
   slug,
 }: {
   author: PublicByline["author"];
-  notebook: NotebookContext | null;
+  project: ProjectContext | null;
   slug: string;
 }) {
   const reportHref = () =>
@@ -352,12 +352,12 @@ function EndOfArticle({
             <span className="text-foreground-strong truncate text-lg font-bold">
               {author.name}
             </span>
-            {notebook ? (
+            {project ? (
               <Link
-                href={`/pub/${notebook.slug}`}
+                href={`/pub/${project.slug}`}
                 className="text-muted-foreground hover:text-foreground-strong text-sm"
               >
-                More from {notebook.name} →
+                More from {project.name} →
               </Link>
             ) : null}
           </div>

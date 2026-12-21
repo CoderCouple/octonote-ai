@@ -3,7 +3,7 @@ title: "Octonote for agents"
 description: "Let Claude Code and Codex write, find and publish your notes and diagrams."
 ---
 
-Octonote is a workspace for humans **and** agents. Your agent writes with the same notes, canvases, projects and notebooks you use in the app, through the `octonote` CLI. It writes markdown and mermaid; Octonote turns them into rich notes and real, editable canvases.
+Octonote is a workspace for humans **and** agents. Your agent writes with the same notes, canvases, stacks, decks and projects you use in the app, through the `octonote` CLI. It writes markdown and mermaid; Octonote turns them into rich notes and real, editable canvases.
 
 <Steps>
   <Step title="Install and sign in, once per computer">
@@ -19,7 +19,7 @@ Octonote is a workspace for humans **and** agents. Your agent writes with the sa
     ```
   </Step>
   <Step title="Just ask">
-    "Write up what we decided about the cache as a note in my Architecture notebook, with a diagram."
+    "Write up what we decided about the cache as a note in my Architecture project, with a diagram."
   </Step>
 </Steps>
 
@@ -46,9 +46,9 @@ Octonote is a workspace for humans **and** agents. Your agent writes with the sa
 
 | You say | Your agent runs |
 | --- | --- |
-| "Write up this decision as a note in my Architecture notebook." | `octonote note create --file … --notebook Architecture` |
+| "Write up this decision as a note in my Architecture project." | `octonote note create --file … --project Architecture` |
 | "Draw this flow as a canvas and publish it." | `octonote canvas create --from-mermaid flow.mmd --publish` |
-| "Document the auth flow with a diagram, side by side." | `octonote project create --note … --canvas-mermaid …` |
+| "Document the auth flow with a diagram, side by side." | `octonote stack create --note … --canvas-mermaid …` |
 | "Add today's progress to my Build log note." | `octonote search "Build log"` → `octonote note append …` |
 | "Update my Onboarding note with these changes." | `octonote note pull …` → edit → `octonote note push …` |
 | "What did we decide about rate limits?" | `octonote search "rate limit"` → `octonote note show …` |

@@ -26,7 +26,7 @@ export const cliTokens = pgTable(
     /**
      * "full" acts as the person; "clipper" (the browser extension) may only
      * add, reorder and remove clips in collections; "clipper_read" may also
-     * read the person's notes, canvases and projects (see cli-token-scope.ts).
+     * read the person's notes, canvases and stacks (see cli-token-scope.ts).
      */
     scope: text("scope").$type<CliTokenScope>().notNull().default("full"),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),

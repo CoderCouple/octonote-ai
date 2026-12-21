@@ -134,8 +134,8 @@ export class AdminCrmService {
       select
         (select count(*)::int from pages where created_by_user_id = ${userId}) as notes,
         (select count(*)::int from canvases where created_by_user_id = ${userId}) as canvases,
+        (select count(*)::int from stacks where created_by_user_id = ${userId}) as stacks,
         (select count(*)::int from projects where created_by_user_id = ${userId}) as projects,
-        (select count(*)::int from notebooks where created_by_user_id = ${userId}) as notebooks,
         (select count(distinct day)::int from activity_days where user_id = ${userId} and day >= current_date - 29) as active_days,
         (select max(day)::text from activity_days where user_id = ${userId}) as last_active,
         (select m.workspace_id from workspace_members m where m.user_id = ${userId} and m.role = 'OWNER'
@@ -161,8 +161,8 @@ export class AdminCrmService {
       made: {
         notes: Number(f.notes),
         canvases: Number(f.canvases),
+        stacks: Number(f.stacks),
         projects: Number(f.projects),
-        notebooks: Number(f.notebooks),
       },
       activeDays: Number(f.active_days),
       lastActive: (f.last_active as string | null) ?? null,
@@ -536,8 +536,8 @@ export class AdminCrmService {
     const firsts = await this.rows(sql`
       select 'note' as kind, min(created_at) as at from pages where created_by_user_id = ${u.id}
       union all select 'canvas', min(created_at) from canvases where created_by_user_id = ${u.id}
+      union all select 'stack', min(created_at) from stacks where created_by_user_id = ${u.id}
       union all select 'project', min(created_at) from projects where created_by_user_id = ${u.id}
-      union all select 'notebook', min(created_at) from notebooks where created_by_user_id = ${u.id}
     `);
     for (const r of firsts) {
       if (r.at) items.push({ type: "event", title: `Made a first ${r.kind}`, at: new Date(r.at as string).toISOString() });

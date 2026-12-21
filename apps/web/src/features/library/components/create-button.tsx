@@ -1,23 +1,24 @@
 "use client";
 
 import {
-  BookOpen,
+  Folder,
   ChevronDown,
   FileText,
-  FolderKanban,
+  Columns2,
   LayoutGrid,
   Loader2,
   Plus,
   Presentation,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { ResourceKind } from "@/features/sharing";
@@ -27,37 +28,37 @@ import { createResource } from "../operations";
 const LABEL: Record<ResourceKind, string> = {
   page: "New note",
   canvas: "New canvas",
+  stack: "New stack",
   project: "New project",
-  notebook: "New notebook",
-  deck: "New presentation",
+  deck: "New deck",
 };
 
 const KIND_ICON: Record<ResourceKind, typeof FileText> = {
   page: FileText,
   canvas: LayoutGrid,
-  project: FolderKanban,
-  notebook: BookOpen,
+  stack: Columns2,
+  project: Folder,
   deck: Presentation,
 };
 
 const MENU_LABEL: Record<ResourceKind, string> = {
   page: "Note",
   canvas: "Canvas",
+  stack: "Stack",
   project: "Project",
-  notebook: "Notebook",
-  deck: "Presentation",
+  deck: "Deck",
 };
 
 /** One click: create an "Untitled" resource and open it; rename happens inline there. */
 export function CreateButton({
   kind,
   workspaceId,
-  notebookId,
+  projectId,
   variant = "default",
 }: {
   kind: ResourceKind;
   workspaceId: string;
-  notebookId?: string;
+  projectId?: string;
   variant?: "default" | "outline";
 }) {
   const router = useRouter();
@@ -66,7 +67,7 @@ export function CreateButton({
   async function create() {
     setPending(true);
     try {
-      router.push(await createResource(kind, workspaceId, notebookId));
+      router.push(await createResource(kind, workspaceId, projectId));
     } catch (err) {
       // Free limit reached → the upgrade dialog instead of an error.
       if (!handlePlanLimit(err)) {
@@ -93,15 +94,18 @@ export function CreateButton({
   );
 }
 
-/** "New ▾" menu for places that hold several kinds (inside a notebook). */
+/** "New ▾" menu for places that hold several kinds (inside a project). */
 export function CreateMenu({
   kinds,
   workspaceId,
-  notebookId,
+  projectId,
+  extra,
 }: {
   kinds: ResourceKind[];
   workspaceId: string;
-  notebookId?: string;
+  projectId?: string;
+  /** More menu entries after a divider (a project's "Interactivity" submenu). */
+  extra?: ReactNode;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -109,7 +113,7 @@ export function CreateMenu({
   async function create(kind: ResourceKind) {
     setPending(true);
     try {
-      router.push(await createResource(kind, workspaceId, notebookId));
+      router.push(await createResource(kind, workspaceId, projectId));
     } catch (err) {
       // Free limit reached → the upgrade dialog instead of an error.
       if (!handlePlanLimit(err)) {
@@ -142,6 +146,12 @@ export function CreateMenu({
             </DropdownMenuItem>
           );
         })}
+        {extra ? (
+          <>
+            <DropdownMenuSeparator />
+            {extra}
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -5,7 +5,7 @@ import type { PublicCanvas, PublicView } from "../types";
 
 /**
  * Canvas references on a published page resolve through the public API, so
- * only canvases inside the same published notebook/project show; others
+ * only canvases inside the same published project/stack show; others
  * render as unavailable.
  */
 export function publicCanvasResolver(slug: string): CanvasReferenceResolver {

@@ -1,23 +1,24 @@
 /**
- * Presentations (decks). A deck lives in the workspace, optionally in a
- * notebook, and shares and publishes like any other item. Its document is
+ * Decks. A deck lives in the workspace, optionally in a
+ * project, and shares and publishes like any other item. Its document is
  * checked by @octonote/slides on every save: an invalid deck is refused with
  * the reason, a valid one is stored in its repaired, canonical form.
  */
 import { Injectable, Optional } from "@nestjs/common";
 import { markdownToNoteDocument } from "@octonote/content/server";
+import { kindOfId } from "@octonote/shared";
 import type { DeckCreate, DeckFromSource, DeckUpdate } from "../api/v1/request/deck.request";
 import { ChangeEventsService } from "../common/change-events.service";
 import { BadRequest, NotFound } from "../common/error/error-factory";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository, type DeckSummaryRow } from "../db/repository/decks.repository";
-import { NotebooksRepository } from "../db/repository/notebooks.repository";
-import { PagesRepository } from "../db/repository/pages.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
+import { PagesRepository } from "../db/repository/pages.repository";
+import { StacksRepository } from "../db/repository/stacks.repository";
 import { toDeck, type Deck } from "../model/deck.model";
 import { ComposeAiService } from "./compose-ai.service";
-import { NotebookPlacement } from "./lib/notebook-placement";
+import { ProjectPlacement } from "./lib/project-placement";
 import { WorkspacesService } from "./workspaces.service";
 
 const MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
@@ -35,13 +36,13 @@ export class DecksService {
   constructor(
     private readonly decksRepo: DecksRepository,
     private readonly permissions: PermissionsService,
-    private readonly placement: NotebookPlacement,
+    private readonly placement: ProjectPlacement,
     private readonly workspacesService: WorkspacesService,
     private readonly changeEvents: ChangeEventsService,
     private readonly pagesRepo: PagesRepository,
     private readonly canvasesRepo: CanvasesRepository,
+    private readonly stacksRepo: StacksRepository,
     private readonly projectsRepo: ProjectsRepository,
-    private readonly notebooksRepo: NotebooksRepository,
     /** Checks quizzes, widgets and other blocks written as markdown; absent in some tests. */
     @Optional() private readonly interactive?: ComposeAiService,
   ) {}
@@ -54,7 +55,7 @@ export class DecksService {
   async getOne(id: string, actorUserId: string | null): Promise<{ deck: Deck; access: ResolvedAccess }> {
     const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "view");
     const row = await this.decksRepo.findActiveById(id);
-    if (!row) throw NotFound("Presentation not found.");
+    if (!row) throw NotFound("Deck not found.");
     // Decks saved in the first format are read in the current one (they're stored that way on their next save).
     const deck = toDeck(row);
     return { deck: { ...deck, document: (await loadSlides()).toDeckDocument(deck.document) }, access };
@@ -62,7 +63,8 @@ export class DecksService {
 
   async create(workspaceId: string, input: DeckCreate, actorUserId: string): Promise<Deck> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
-    if (input.notebookId) await this.placement.assertCanPlaceIn(input.notebookId, workspaceId, actorUserId);
+    if (input.projectId) await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
+    if (input.source) input = { ...input, source: sourceByIdPrefix(input.source) };
     if (input.source) {
       // Recording a source reveals nothing, but only something you can open may be one.
       const access = await this.permissions.require(actorUserId, { kind: input.source.kind, id: input.source.id }, "view");
@@ -77,7 +79,7 @@ export class DecksService {
           : await this.checked(input.document);
     const row = await this.decksRepo.insert({
       workspaceId,
-      notebookId: input.notebookId ?? null,
+      projectId: input.projectId ?? null,
       createdByUserId: actorUserId,
       title: input.title,
       document,
@@ -89,7 +91,7 @@ export class DecksService {
       entityType: "deck",
       entityId: row.id,
       action: "deck.create",
-      after: { title: row.title, notebookId: row.notebookId, source: row.source },
+      after: { title: row.title, projectId: row.projectId, source: row.source },
     });
     return toDeck(row);
   }
@@ -102,7 +104,7 @@ export class DecksService {
       ...(document !== undefined ? { document } : {}),
       updatedAt: new Date(),
     });
-    if (!updated) throw NotFound("Presentation not found.");
+    if (!updated) throw NotFound("Deck not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
@@ -114,21 +116,21 @@ export class DecksService {
     return toDeck(updated);
   }
 
-  async moveToNotebook(id: string, notebookId: string | null, actorUserId: string): Promise<Deck> {
+  async moveToProject(id: string, projectId: string | null, actorUserId: string): Promise<Deck> {
     const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "manage");
     const existing = await this.decksRepo.findActiveById(id);
-    if (!existing) throw NotFound("Presentation not found.");
-    if (notebookId) await this.placement.assertCanPlaceIn(notebookId, access.workspaceId, actorUserId);
-    const updated = await this.decksRepo.updateById(id, { notebookId, updatedAt: new Date() });
-    if (!updated) throw NotFound("Presentation not found.");
+    if (!existing) throw NotFound("Deck not found.");
+    if (projectId) await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
+    const updated = await this.decksRepo.updateById(id, { projectId, updatedAt: new Date() });
+    if (!updated) throw NotFound("Deck not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
       entityType: "deck",
       entityId: id,
       action: "deck.move",
-      before: { notebookId: existing.notebookId },
-      after: { notebookId },
+      before: { projectId: existing.projectId },
+      after: { projectId },
     });
     return toDeck(updated);
   }
@@ -136,7 +138,7 @@ export class DecksService {
   async softDelete(id: string, actorUserId: string): Promise<Deck> {
     const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "manage");
     const updated = await this.decksRepo.softDeleteById(id);
-    if (!updated) throw NotFound("Presentation not found.");
+    if (!updated) throw NotFound("Deck not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
@@ -149,12 +151,12 @@ export class DecksService {
   }
 
   /**
-   * A deck made from a note, project or notebook on the server (CLI, agents),
-   * the same way the app's "Make presentation" does. The source stays as it
+   * A deck made from a note, stack or project on the server (CLI, agents),
+   * the same way the app's "Make deck" does. The source stays as it
    * is; the deck is a copy that remembers it.
    */
   async createFromSource(workspaceId: string, input: DeckFromSource, actorUserId: string): Promise<Deck> {
-    const { source } = input;
+    const source = sourceByIdPrefix(input.source);
     const access = await this.permissions.require(actorUserId, { kind: source.kind, id: source.id }, "view");
     if (access.workspaceId !== workspaceId) throw BadRequest("The source belongs to a different workspace.");
     const slides = await loadSlides();
@@ -167,53 +169,53 @@ export class DecksService {
     type Item = import("@octonote/slides/core").DesignItem;
     const designItems: Item[] = [];
     const asNote = (n: { title: string; blocks: Record<string, unknown>[] }): Item => ({ kind: "note", title: n.title, blocks: n.blocks });
-    const ofProject = (p: Awaited<ReturnType<DecksService["project"]>>): Item[] => [
+    const ofStack = (p: Awaited<ReturnType<DecksService["stack"]>>): Item[] => [
       ...(p.note ? [asNote({ ...p.note, title: p.title })] : []),
       ...(p.canvas ? [{ kind: "canvas" as const, title: p.canvas.title, canvas: p.canvas }] : []),
     ];
     let title: string;
-    let notebookId: string | null;
+    let projectId: string | null;
     let document: unknown;
     if (source.kind === "page") {
       const note = await this.note(source.id);
       title = note.title;
-      notebookId = note.notebookId;
+      projectId = note.projectId;
       document = slides.deckFromNote(note, options);
       designItems.push(asNote(note));
-    } else if (source.kind === "project") {
-      const project = await this.project(source.id);
-      title = project.title;
-      notebookId = project.notebookId;
-      document = slides.deckFromProject(project, options);
-      designItems.push(...ofProject(project));
+    } else if (source.kind === "stack") {
+      const stack = await this.stack(source.id);
+      title = stack.title;
+      projectId = stack.projectId;
+      document = slides.deckFromStack(stack, options);
+      designItems.push(...ofStack(stack));
     } else {
-      const notebook = await this.notebooksRepo.findById(source.id);
-      if (!notebook) throw NotFound("Notebook not found.");
-      const [notes, canvases, projects] = await Promise.all([
-        this.pagesRepo.listByNotebook(source.id),
-        this.canvasesRepo.listByNotebook(source.id),
-        this.projectsRepo.listByNotebook(source.id),
+      const project = await this.projectsRepo.findById(source.id);
+      if (!project) throw NotFound("Project not found.");
+      const [notes, canvases, stacks] = await Promise.all([
+        this.pagesRepo.listByProject(source.id),
+        this.canvasesRepo.listByProject(source.id),
+        this.stacksRepo.listByProject(source.id),
       ]);
-      // In the order the notebook lists them: by name, the way people number things.
+      // In the order the project lists them: by name, the way people number things.
       const refs = [
         ...notes.map((n) => ({ kind: "page" as const, id: n.id, title: n.title })),
         ...canvases.map((c) => ({ kind: "canvas" as const, id: c.id, title: c.title })),
-        ...projects.map((p) => ({ kind: "project" as const, id: p.id, title: p.name })),
+        ...stacks.map((p) => ({ kind: "stack" as const, id: p.id, title: p.name })),
       ].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }));
       const items = await Promise.all(
         refs.map(async (ref) => {
           if (ref.kind === "page") return { kind: "page" as const, ...(await this.note(ref.id)) };
           if (ref.kind === "canvas") return { kind: "canvas" as const, ...(await this.canvas(ref.id)) };
-          return { kind: "project" as const, ...(await this.project(ref.id)) };
+          return { kind: "stack" as const, ...(await this.stack(ref.id)) };
         }),
       );
-      title = notebook.name;
-      notebookId = notebook.id;
-      document = slides.deckFromNotebook({ title: notebook.name, items }, options);
+      title = project.name;
+      projectId = project.id;
+      document = slides.deckFromProject({ title: project.name, items }, options);
       for (const it of items) {
         if (it.kind === "page") designItems.push(asNote(it));
         else if (it.kind === "canvas") designItems.push({ kind: "canvas", title: it.title, canvas: it });
-        else designItems.push(...ofProject(it));
+        else designItems.push(...ofStack(it));
       }
     }
     if (input.design === "ai") {
@@ -224,8 +226,8 @@ export class DecksService {
     return this.create(
       workspaceId,
       {
-        title: (input.title ?? title).trim().slice(0, 120) || "Untitled presentation",
-        notebookId: input.notebookId ?? notebookId ?? undefined,
+        title: (input.title ?? title).trim().slice(0, 120) || "Untitled deck",
+        projectId: input.projectId ?? projectId ?? undefined,
         document,
         source,
       },
@@ -237,7 +239,7 @@ export class DecksService {
     const row = await this.pagesRepo.findById(id);
     if (!row || row.deletedAt) throw NotFound("Note not found.");
     const blocks = (row.document as { blocks?: unknown[] } | null)?.blocks;
-    return { title: row.title, blocks: Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : [], notebookId: row.notebookId };
+    return { title: row.title, blocks: Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : [], projectId: row.projectId };
   }
 
   private async canvas(id: string) {
@@ -246,15 +248,15 @@ export class DecksService {
     return { title: row.title, canvasId: row.id, slides: (await loadSlides()).canvasSlideRefs(row.document), document: row.document };
   }
 
-  private async project(id: string) {
-    const row = await this.projectsRepo.findById(id);
-    if (!row || row.archivedAt) throw NotFound("Project not found.");
-    const [page, canvas] = await Promise.all([this.pagesRepo.findActiveByProject(id), this.canvasesRepo.findActiveByProject(id)]);
+  private async stack(id: string) {
+    const row = await this.stacksRepo.findById(id);
+    if (!row || row.archivedAt) throw NotFound("Stack not found.");
+    const [page, canvas] = await Promise.all([this.pagesRepo.findActiveByStack(id), this.canvasesRepo.findActiveByStack(id)]);
     const note = page ? await this.note(page.id) : null;
     const pictured = canvas ? await this.canvas(canvas.id) : null;
     // An empty canvas adds nothing to the talk.
     const hasCanvas = pictured && pictured.slides.length > 0;
-    return { title: row.name, notebookId: row.notebookId, note, canvas: hasCanvas ? { ...pictured, title: row.name } : null };
+    return { title: row.name, projectId: row.projectId, note, canvas: hasCanvas ? { ...pictured, title: row.name } : null };
   }
 
   /** Slide markdown (--- between slides, ??? before notes) → a deck, its blocks checked like a note's. */
@@ -271,10 +273,19 @@ export class DecksService {
   /** Refuses a deck that's too big or malformed (with the reasons); returns its canonical form. */
   private async checked(document: unknown) {
     const size = Buffer.byteLength(JSON.stringify(document ?? null));
-    if (size > DECK_MAX_BYTES) throw BadRequest(`The presentation is too large (${Math.round(size / 1024 / 1024)} MB; the limit is 8 MB).`);
+    if (size > DECK_MAX_BYTES) throw BadRequest(`The deck is too large (${Math.round(size / 1024 / 1024)} MB; the limit is 8 MB).`);
     const { deckProblems, toDeckDocument } = await loadSlides();
     const problems = deckProblems(document);
-    if (problems.length) throw BadRequest(`The presentation can't be saved: ${problems.slice(0, 5).join(" ")}`);
+    if (problems.length) throw BadRequest(`The deck can't be saved: ${problems.slice(0, 5).join(" ")}`);
     return toDeckDocument(document);
   }
+}
+
+/**
+ * Callers from before 2026-12-20 send kind "project" for a stack (prj_ id) and
+ * "notebook" for a project; the id's prefix says which it really is.
+ */
+function sourceByIdPrefix<S extends { kind: "page" | "stack" | "project"; id: string }>(source: S): S {
+  const kind = kindOfId(source.id);
+  return kind === "stack" || kind === "project" ? { ...source, kind } : source;
 }

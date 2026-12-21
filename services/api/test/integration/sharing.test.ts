@@ -15,9 +15,9 @@ beforeEach(async () => {
   bob = await h.signIn("bob@example.com");
 });
 
-const view = (userId: string | null, kind: "page" | "canvas" | "project" | "notebook", id: string) =>
+const view = (userId: string | null, kind: "page" | "canvas" | "stack" | "project", id: string) =>
   statusOf(h.permissions.require(userId, { kind, id }, "view"));
-const edit = (userId: string | null, kind: "page" | "canvas" | "project" | "notebook", id: string) =>
+const edit = (userId: string | null, kind: "page" | "canvas" | "stack" | "project", id: string) =>
   statusOf(h.permissions.require(userId, { kind, id }, "edit"));
 
 describe("baseline access", () => {
@@ -125,19 +125,19 @@ describe("people with access", () => {
 });
 
 describe("inheritance (Drive-style)", () => {
-  it("sharing a notebook shares its notes, canvases, projects and the project's pair", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", notebookId: nb.id }, alice.id);
-    const canvas = await h.canvases.create(alice.workspaceId, { title: "Timeline", notebookId: nb.id }, alice.id);
-    const proj = await h.projects.create(alice.workspaceId, { name: "Launch", notebookId: nb.id }, alice.id);
+  it("sharing a project shares its notes, canvases, stacks and the stack's pair", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", projectId: nb.id }, alice.id);
+    const canvas = await h.canvases.create(alice.workspaceId, { title: "Timeline", projectId: nb.id }, alice.id);
+    const proj = await h.stacks.create(alice.workspaceId, { name: "Launch", projectId: nb.id }, alice.id);
     const outside = await h.pages.create(alice.workspaceId, { title: "Outside" }, alice.id);
 
-    await h.shares.add({ resourceKind: "notebook", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
 
     for (const [kind, id] of [
       ["page", note.id],
       ["canvas", canvas.id],
-      ["project", proj.project.id],
+      ["stack", proj.stack.id],
       ["page", proj.noteId],
       ["canvas", proj.canvasId],
     ] as const) {
@@ -147,28 +147,28 @@ describe("inheritance (Drive-style)", () => {
     expect(await view(bob.id, "page", outside.id)).toBe(404);
   });
 
-  it("sharing a project does not leak its notebook siblings", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const proj = await h.projects.create(alice.workspaceId, { name: "Launch", notebookId: nb.id }, alice.id);
-    const sibling = await h.pages.create(alice.workspaceId, { title: "Sibling", notebookId: nb.id }, alice.id);
-    await h.shares.add({ resourceKind: "project", resourceId: proj.project.id, email: bob.email, role: "editor" }, alice);
+  it("sharing a stack does not leak its project siblings", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const proj = await h.stacks.create(alice.workspaceId, { name: "Launch", projectId: nb.id }, alice.id);
+    const sibling = await h.pages.create(alice.workspaceId, { title: "Sibling", projectId: nb.id }, alice.id);
+    await h.shares.add({ resourceKind: "stack", resourceId: proj.stack.id, email: bob.email, role: "editor" }, alice);
     expect(await edit(bob.id, "page", proj.noteId)).toBe(200);
     expect(await view(bob.id, "page", sibling.id)).toBe(404);
-    expect(await view(bob.id, "notebook", nb.id)).toBe(404);
+    expect(await view(bob.id, "project", nb.id)).toBe(404);
   });
 
-  it("moving a note out of a shared notebook removes the inherited access", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", notebookId: nb.id }, alice.id);
-    await h.shares.add({ resourceKind: "notebook", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
-    await h.pages.moveToNotebook(note.id, null, alice.id);
+  it("moving a note out of a shared project removes the inherited access", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", projectId: nb.id }, alice.id);
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
+    await h.pages.moveToProject(note.id, null, alice.id);
     expect(await view(bob.id, "page", note.id)).toBe(404);
   });
 
   it("the highest grant wins", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", notebookId: nb.id }, alice.id);
-    await h.shares.add({ resourceKind: "notebook", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Roadmap", projectId: nb.id }, alice.id);
+    await h.shares.add({ resourceKind: "project", resourceId: nb.id, email: bob.email, role: "viewer" }, alice);
     await h.shares.add({ resourceKind: "page", resourceId: note.id, email: bob.email, role: "editor" }, alice);
     expect(await edit(bob.id, "page", note.id)).toBe(200);
   });
@@ -221,23 +221,23 @@ describe("publish to web", () => {
     expect(again.publicSlug).toBe(state.publicSlug);
   });
 
-  it("publishing a notebook exposes its contents, including items added later", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Field Guide" }, alice.id);
-    const { publicSlug } = await h.settings.setPublished("notebook", nb.id, true, alice.id);
-    const later = await h.pages.create(alice.workspaceId, { title: "Added later", notebookId: nb.id }, alice.id);
+  it("publishing a project exposes its contents, including items added later", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Field Guide" }, alice.id);
+    const { publicSlug } = await h.settings.setPublished("project", nb.id, true, alice.id);
+    const later = await h.pages.create(alice.workspaceId, { title: "Added later", projectId: nb.id }, alice.id);
 
     const root = await h.public.getBySlug(publicSlug!);
-    expect(root.resource.kind).toBe("notebook");
+    expect(root.resource.kind).toBe("project");
     const child = await h.public.getChild(publicSlug!, "page", later.id);
     expect(child.resource).toMatchObject({ kind: "page", title: "Added later" });
 
     const state = await h.settings.getPublishState("page", later.id, alice.id);
-    expect(state.publishedVia).toMatchObject({ kind: "notebook", id: nb.id, name: "Field Guide" });
+    expect(state.publishedVia).toMatchObject({ kind: "project", id: nb.id, name: "Field Guide" });
   });
 
-  it("a published notebook's slug cannot be used to read notes outside it", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Public" }, alice.id);
-    const { publicSlug } = await h.settings.setPublished("notebook", nb.id, true, alice.id);
+  it("a published project's slug cannot be used to read notes outside it", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Public" }, alice.id);
+    const { publicSlug } = await h.settings.setPublished("project", nb.id, true, alice.id);
     const secret = await h.pages.create(alice.workspaceId, { title: "Secret" }, alice.id);
     expect(await statusOf(h.public.getChild(publicSlug!, "page", secret.id))).toBe(404);
   });
@@ -251,12 +251,12 @@ describe("publish to web", () => {
     expect((await h.public.getChild(publicSlug!, "canvas", canvas.id)).resource.kind).toBe("canvas");
   });
 
-  it("a published project serves its note and canvas", async () => {
-    const proj = await h.projects.create(alice.workspaceId, { name: "Launch" }, alice.id);
-    const { publicSlug } = await h.settings.setPublished("project", proj.project.id, true, alice.id);
+  it("a published stack serves its note and canvas", async () => {
+    const proj = await h.stacks.create(alice.workspaceId, { name: "Launch" }, alice.id);
+    const { publicSlug } = await h.settings.setPublished("stack", proj.stack.id, true, alice.id);
     const pub = await h.public.getBySlug(publicSlug!);
     expect(pub.resource).toMatchObject({
-      kind: "project",
+      kind: "stack",
       note: { title: "Launch | Note" },
       canvas: { title: "Launch | Canvas" },
     });
@@ -270,38 +270,38 @@ describe("publish to web", () => {
 });
 
 describe("structure rules", () => {
-  it("a project owns its pair: no deleting or moving them alone; archiving removes both", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const proj = await h.projects.create(alice.workspaceId, { name: "Launch" }, alice.id);
+  it("a stack owns its pair: no deleting or moving them alone; archiving removes both", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const proj = await h.stacks.create(alice.workspaceId, { name: "Launch" }, alice.id);
     expect(await statusOf(h.pages.softDelete(proj.noteId, alice.id))).toBe(400);
-    expect(await statusOf(h.canvases.moveToNotebook(proj.canvasId, nb.id, alice.id))).toBe(400);
-    await h.projects.archive(proj.project.id, alice.id);
+    expect(await statusOf(h.canvases.moveToProject(proj.canvasId, nb.id, alice.id))).toBe(400);
+    await h.stacks.archive(proj.stack.id, alice.id);
     expect(await view(alice.id, "page", proj.noteId)).toBe(404);
     expect(await view(alice.id, "canvas", proj.canvasId)).toBe(404);
   });
 
-  it("items can't be placed into another workspace's notebook", async () => {
-    const bobsNotebook = await h.notebooks.create(bob.workspaceId, { name: "Bob's" }, bob.id);
-    await h.shares.add({ resourceKind: "notebook", resourceId: bobsNotebook.id, email: alice.email, role: "editor" }, bob);
+  it("items can't be placed into another workspace's project", async () => {
+    const bobsProject = await h.projects.create(bob.workspaceId, { name: "Bob's" }, bob.id);
+    await h.shares.add({ resourceKind: "project", resourceId: bobsProject.id, email: alice.email, role: "editor" }, bob);
     expect(
-      await statusOf(h.pages.create(alice.workspaceId, { title: "x", notebookId: bobsNotebook.id }, alice.id)),
+      await statusOf(h.pages.create(alice.workspaceId, { title: "x", projectId: bobsProject.id }, alice.id)),
     ).toBe(400);
   });
 
-  it("deleting a notebook moves its items to the top level instead of deleting them", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const note = await h.pages.create(alice.workspaceId, { title: "Keep me", notebookId: nb.id }, alice.id);
-    await h.notebooks.delete(nb.id, alice.id);
+  it("deleting a project moves its items to the top level instead of deleting them", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Keep me", projectId: nb.id }, alice.id);
+    await h.projects.delete(nb.id, alice.id);
     const { page } = await h.pages.getOne(note.id, alice.id);
-    expect(page.notebookId).toBeNull();
+    expect(page.projectId).toBeNull();
   });
 
-  it("the database rejects a note that is both project-owned and in a notebook", async () => {
-    const nb = await h.notebooks.create(alice.workspaceId, { name: "Q3" }, alice.id);
-    const proj = await h.projects.create(alice.workspaceId, { name: "Launch" }, alice.id);
+  it("the database rejects a note that is both stack-owned and in a project", async () => {
+    const nb = await h.projects.create(alice.workspaceId, { name: "Q3" }, alice.id);
+    const proj = await h.stacks.create(alice.workspaceId, { name: "Launch" }, alice.id);
     await expect(
-      h.pg.query(`update pages set notebook_id = $1 where id = $2`, [nb.id, proj.noteId]),
-    ).rejects.toThrow(/pages_project_xor_notebook/);
+      h.pg.query(`update pages set project_id = $1 where id = $2`, [nb.id, proj.noteId]),
+    ).rejects.toThrow(/pages_stack_xor_project/);
   });
 
   it("canvas thumbnails must come from our own storage", async () => {
@@ -323,16 +323,16 @@ describe("list endpoints report sharing state", () => {
   it("counts live grants per item (revoked ones drop out) and exposes link + publish state", async () => {
     const note = await h.pages.create(alice.workspaceId, { title: "Spec" }, alice.id);
     const canvas = await h.canvases.create(alice.workspaceId, { title: "Flow" }, alice.id);
-    const notebook = await h.notebooks.create(alice.workspaceId, { name: "Guide" }, alice.id);
-    const project = await h.projects.create(alice.workspaceId, { name: "Launch" }, alice.id);
-    const share = (kind: "page" | "canvas" | "project" | "notebook", id: string, email: string) =>
+    const project = await h.projects.create(alice.workspaceId, { name: "Guide" }, alice.id);
+    const stack = await h.stacks.create(alice.workspaceId, { name: "Launch" }, alice.id);
+    const share = (kind: "page" | "canvas" | "stack" | "project", id: string, email: string) =>
       h.shares.add({ resourceKind: kind, resourceId: id, email, role: "viewer" }, alice);
 
     const { share: bobOnNote } = await share("page", note.id, bob.email);
     await share("page", note.id, "carol@example.com");
     await share("canvas", canvas.id, bob.email);
-    await share("notebook", notebook.id, bob.email);
-    await share("project", project.project.id, bob.email);
+    await share("project", project.id, bob.email);
+    await share("stack", stack.stack.id, bob.email);
     await h.shares.revoke(bobOnNote.id, alice.id);
     await h.settings.setPublished("page", note.id, true, alice.id);
     await h.settings.setGeneralAccess("canvas", canvas.id, { linkAccess: "anyone_with_link", linkRole: "viewer" }, alice.id);
@@ -342,9 +342,9 @@ describe("list endpoints report sharing state", () => {
     expect(notes!.publishedAt).not.toBeNull();
     const [canvasRow] = await h.canvases.listStandalone(alice.workspaceId, alice.id);
     expect(canvasRow).toMatchObject({ sharedCount: 1, linkAccess: "anyone_with_link", publishedAt: null });
-    const [nb] = await h.notebooks.listForWorkspace(alice.workspaceId, alice.id);
+    const [nb] = await h.projects.listForWorkspace(alice.workspaceId, alice.id);
     expect(nb!.sharedCount).toBe(1);
-    const [proj] = await h.projects.listForWorkspace(alice.workspaceId, alice.id);
+    const [proj] = await h.stacks.listForWorkspace(alice.workspaceId, alice.id);
     expect(proj!.sharedCount).toBe(1);
   });
 });

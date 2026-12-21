@@ -17,8 +17,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="home" />
       <Tabs.Screen name="notes" />
       <Tabs.Screen name="canvases" />
+      <Tabs.Screen name="stacks" />
       <Tabs.Screen name="projects" />
-      <Tabs.Screen name="notebooks" />
     </Tabs>
   );
 }

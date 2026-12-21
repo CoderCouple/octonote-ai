@@ -1,4 +1,4 @@
-import type { CreateStudioItemInput, StudioItem, StudioItemSummary, StudioStats } from "@octonote/shared";
+import type { CreateStudioItemInput, MoveStudioItemInput, StudioItem, StudioItemSummary, StudioStats } from "@octonote/shared";
 import { clientApi } from "@/lib/api/client-fetch";
 
 export interface StudioList {
@@ -6,13 +6,24 @@ export interface StudioList {
   stats: StudioStats;
 }
 
-/** A note, canvas or project to use as a source. */
+/** A note, canvas or stack to use as a source. */
 export interface SourceCandidate {
   id: string;
-  kind: "note" | "canvas" | "project";
+  kind: "note" | "canvas" | "stack";
   title: string;
   updatedAt: string;
-  notebook: string | null;
+  project: string | null;
+}
+
+/** React Query keys for interactive components (the sidebar's tree reads the list). */
+export const studioKeys = {
+  all: ["studio"] as const,
+  list: (workspaceId: string) => [...studioKeys.all, "list", workspaceId] as const,
+};
+
+/** Put an interactive component in a project, or take it out of one with null. */
+export function moveStudioItemClientApi(id: string, projectId: string | null) {
+  return clientApi.post<StudioItem>(`/studio/${encodeURIComponent(id)}/move`, { projectId } satisfies MoveStudioItemInput);
 }
 
 export const studioApi = {
@@ -20,13 +31,14 @@ export const studioApi = {
   create: (input: CreateStudioItemInput) => clientApi.post<StudioItem>("/studio", input),
   get: (id: string) => clientApi.get<StudioItem>(`/studio/${encodeURIComponent(id)}`),
   rename: (id: string, title: string) => clientApi.patch<StudioItem>(`/studio/${encodeURIComponent(id)}`, { title }),
+  move: moveStudioItemClientApi,
   remove: (id: string) => clientApi.delete<void>(`/studio/${encodeURIComponent(id)}`),
   retry: (id: string) => clientApi.post<StudioItem>(`/studio/${encodeURIComponent(id)}/retry`, {}),
   publish: (id: string, on: boolean) =>
     on ? clientApi.put<StudioItem>(`/studio/${encodeURIComponent(id)}/publish`, {}) : clientApi.delete<StudioItem>(`/studio/${encodeURIComponent(id)}/publish`),
   addToNote: (id: string, body: { noteId?: string; workspaceId?: string }) =>
     clientApi.post<{ id: string; title: string; url: string }>(`/studio/${encodeURIComponent(id)}/note`, body),
-  /** Notes, canvases and projects in the workspace, newest first or matching `q`. */
+  /** Notes, canvases and stacks in the workspace, newest first or matching `q`. */
   sources: (workspaceId: string, q: string) =>
     clientApi.get<SourceCandidate[]>(`/extension/items?workspaceId=${encodeURIComponent(workspaceId)}&limit=30${q ? `&q=${encodeURIComponent(q)}` : ""}`),
 };

@@ -8,7 +8,7 @@ description: "Clips from AI chats, the web or anywhere, kept in order, then comp
 ```bash
 octonote collection create "Solid-state batteries"
 octonote clip add clc_… --text "…" --source-url https://…
-octonote collection compose clc_… --mode report --save --notebook "Research"
+octonote collection compose clc_… --mode report --save --project "Research"
 ```
 
 ## collection list
@@ -97,7 +97,7 @@ octonote collection compose <collection> [options]
 | <code>-i, --instructions &lt;text&gt;</code> | what to focus on (required for --mode custom) |
 | <code>-t, --title &lt;title&gt;</code> | the note's title (default: chosen by the AI) |
 | <code>--save</code> | save the draft as a note and print its link |
-| <code>-n, --notebook &lt;notebook&gt;</code> | with --save: put the note in this notebook (id or exact name) |
+| <code>-p, --project &lt;project&gt;</code> | with --save: put the note in this project (id or exact name) |
 
 ## clip add
 

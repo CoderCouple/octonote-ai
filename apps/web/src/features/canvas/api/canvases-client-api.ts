@@ -26,9 +26,9 @@ export function deleteCanvasClientApi(canvasId: string) {
 
 export function moveCanvasClientApi(
   canvasId: string,
-  notebookId: string | null,
+  projectId: string | null,
 ) {
-  return clientApi.post<Canvas>(`/canvases/${canvasId}/move`, { notebookId });
+  return clientApi.post<Canvas>(`/canvases/${canvasId}/move`, { projectId });
 }
 
 export function listCanvasesClientApi(workspaceId: string) {

@@ -6,7 +6,7 @@
 import Svg, { Circle, Ellipse, G, Path, Rect } from "react-native-svg";
 import { usePalette } from "@/lib/theme";
 
-export type EmptyKind = "page" | "canvas" | "project" | "notebook" | "shared";
+export type EmptyKind = "page" | "canvas" | "stack" | "project" | "shared";
 
 export function EmptyIllustration({
   kind,
@@ -166,7 +166,7 @@ export function EmptyIllustration({
             fill={CARD}
           />
         </G>
-      ) : kind === "project" ? (
+      ) : kind === "stack" ? (
         <G>
           <Doc x={34} y={28} w={50} h={72} lines={4} />
           <Rect
@@ -197,7 +197,7 @@ export function EmptyIllustration({
             strokeLinejoin="round"
           />
         </G>
-      ) : kind === "notebook" ? (
+      ) : kind === "project" ? (
         <G>
           <Rect
             x={48}

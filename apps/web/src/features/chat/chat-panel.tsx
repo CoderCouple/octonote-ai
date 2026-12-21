@@ -24,7 +24,7 @@ import {
   LayoutDashboard,
   Loader2,
   Network,
-  PanelsTopLeft,
+  Columns2,
   Plus,
   Square,
   Trash2,
@@ -59,8 +59,9 @@ import { useChat } from "./chat-context";
 const PATHS: Record<string, string> = {
   pag: "/n/",
   cnv: "/c/",
-  prj: "/p/",
-  ntb: "/nb/",
+  stk: "/stack/",
+  prj: "/stack/",
+  ntb: "/project/",
 };
 const hrefFor = (id?: string) =>
   id && PATHS[id.slice(0, 3)] ? `${PATHS[id.slice(0, 3)]}${id}` : undefined;
@@ -69,11 +70,11 @@ const hrefFor = (id?: string) =>
 function useHere(): Here | undefined {
   const pathname = usePathname() ?? "";
   return useMemo(() => {
-    const m = /^\/(n|c|p|nb)\/((?:pag|cnv|prj|ntb)_[\w-]+)/.exec(pathname);
+    const m = /^\/(n|c|stack|project|p|nb)\/((?:pag|cnv|stk|prj|ntb)_[\w-]+)/.exec(pathname);
     if (!m) return undefined;
     const kind = (
-      { n: "note", c: "canvas", p: "project", nb: "notebook" } as const
-    )[m[1] as "n" | "c" | "p" | "nb"];
+      { n: "note", c: "canvas", stack: "stack", project: "project", p: "stack", nb: "project" } as const
+    )[m[1] as "n" | "c" | "stack" | "project" | "p" | "nb"];
     return { kind, id: m[2]! };
   }, [pathname]);
 }
@@ -81,10 +82,20 @@ function useHere(): Here | undefined {
 const MENTION_ICONS = {
   note: FileText,
   canvas: Shapes,
-  project: PanelsTopLeft,
-  notebook: Folder,
+  stack: Columns2,
+  project: Folder,
   figure: ImageIcon,
   block: LayoutDashboard,
+} as const;
+
+/** What each kind is called on screen. */
+const KIND_WORD = {
+  note: "note",
+  canvas: "canvas",
+  stack: "stack",
+  project: "project",
+  figure: "figure",
+  block: "block",
 } as const;
 
 export function ChatPanelBody() {
@@ -399,11 +410,11 @@ function Welcome({ here }: { here?: Here }) {
       </p>
       <p>
         Type <kbd className="bg-muted rounded px-1">@</kbd> to bring in a note,
-        canvas, figure, project, notebook or a widget
+        canvas, figure, stack, project or a widget
         {here?.kind === "note" ? " from this note" : ""}.
       </p>
       <ul className="list-disc space-y-1 pl-5">
-        <li>Explain this {here?.kind ?? "note"} in three bullet points</li>
+        <li>Explain this {here ? KIND_WORD[here.kind] : "note"} in three bullet points</li>
         <li>Quiz me on @a note</li>
         <li>Turn @a note into a canvas</li>
         <li>Make @a widget show monthly contributions</li>
@@ -800,7 +811,7 @@ function Composer({
                   />
                   <span className="min-w-0 flex-1 truncate">{o.title}</span>
                   <span className="text-muted-foreground text-xs">
-                    {o.kind === "block" ? "in this note" : o.kind}
+                    {o.kind === "block" ? "in this note" : KIND_WORD[o.kind]}
                   </span>
                 </button>
               </li>
@@ -815,7 +826,7 @@ function Composer({
               className="text-muted-foreground inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
               title="The assistant knows what you're looking at"
             >
-              This {here.kind}
+              This {KIND_WORD[here.kind]}
             </span>
           ) : null}
           {mentions.map((m, i) => (

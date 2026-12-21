@@ -1,5 +1,5 @@
 /**
- * Hosts a web-app editor route (note, canvas, project) inside a WebView —
+ * Hosts a web-app editor route (note, canvas, stack) inside a WebView —
  * the Notion model: native chrome, one editor codebase.
  *
  * Auth handoff: the Supabase session goes to the web app's /embed/enter

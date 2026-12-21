@@ -10,9 +10,8 @@ import {
   AnalyticsService,
   type AnalyticsRange,
 } from "../../../service/analytics.service";
-import { ResourceKindSchema } from "../request/sharing.request";
 
-const KindParam = new ZodValidationPipe(ResourceKindSchema);
+import { ResourceKindParam } from "../request/kind-param";
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
 const RangeQuery = new ZodValidationPipe(
   z.enum(["24h", "7d", "30d", "6mo", "1y"]).default("7d"),
@@ -40,7 +39,7 @@ export class AnalyticsController {
 
   @Get(":kind/:id/analytics")
   async get(
-    @Param("kind", KindParam) kind: ResourceKind,
+    @ResourceKindParam() kind: ResourceKind,
     @Param("id", IdParam) id: string,
     @Query("range", RangeQuery) range: AnalyticsRange,
     @Req() req: AuthenticatedRequest,

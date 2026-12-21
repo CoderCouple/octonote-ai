@@ -22,7 +22,7 @@ interface RightTocRailProps {
   footnote?: string;
   /**
    * The element that scrolls the note when it isn't the window (the note
-   * pane of a published project). Null while it mounts.
+   * pane of a published stack). Null while it mounts.
    */
   scrollRoot?: HTMLElement | null;
 }
