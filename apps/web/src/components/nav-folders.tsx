@@ -18,7 +18,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -162,8 +161,7 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
   };
 
   return (
-    <SidebarGroup className="px-3 pt-0">
-      <SidebarGroupLabel className="px-2.5">Projects</SidebarGroupLabel>
+    <SidebarGroup aria-label="Projects" className="px-3 pt-2">
       <SidebarMenu className="gap-0.5">
         {loading ? (
           Array.from({ length: 4 }, (_, i) => (
