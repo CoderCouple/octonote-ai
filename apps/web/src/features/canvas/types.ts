@@ -9,6 +9,8 @@ export interface CanvasSummary {
   stackId: string | null;
   stackName: string | null;
   projectId: string | null;
+  /** The folder of its project it sits in; null at the top level. Older API versions don't send it. */
+  folderId?: string | null;
   thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;

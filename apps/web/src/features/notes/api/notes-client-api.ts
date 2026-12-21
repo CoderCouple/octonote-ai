@@ -1,4 +1,5 @@
 import { clientApi } from "@/lib/api/client-fetch";
+import { placement } from "@/lib/api/placement";
 import type { NoteSummary, Page, PageCreate, PageUpdate } from "../types";
 
 export function createNoteClientApi(workspaceId: string, body: PageCreate) {
@@ -13,8 +14,8 @@ export function deleteNoteClientApi(pageId: string) {
   return clientApi.delete<Page>(`/pages/${pageId}`);
 }
 
-export function moveNoteClientApi(pageId: string, projectId: string | null) {
-  return clientApi.post<Page>(`/pages/${pageId}/move`, { projectId });
+export function moveNoteClientApi(pageId: string, projectId: string | null, folderId?: string | null) {
+  return clientApi.post<Page>(`/pages/${pageId}/move`, placement(projectId, folderId));
 }
 
 export function listNotesClientApi(workspaceId: string) {

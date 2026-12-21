@@ -8,6 +8,8 @@ export interface Deck {
   id: string;
   workspaceId: string;
   projectId: string | null;
+  /** The folder of its project it sits in; null at the top level. Older API versions don't send it. */
+  folderId?: string | null;
   title: string;
   /** Stored deck; read it through `toDeckDocument`, which repairs anything odd. */
   document: DeckDocument | unknown;
@@ -26,6 +28,8 @@ export interface DeckSummary {
   id: string;
   title: string;
   projectId: string | null;
+  /** The folder of its project it sits in; null at the top level. Older API versions don't send it. */
+  folderId?: string | null;
   slideCount: number;
   createdAt: string;
   updatedAt: string;

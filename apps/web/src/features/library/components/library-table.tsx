@@ -81,9 +81,21 @@ import { cn } from "@/lib/utils";
 import { moveStudioItemClientApi, studioApi, studioKeys } from "@/features/studio/api";
 import { deleteResource, moveResource } from "../operations";
 import { DELETE_COPY } from "./resource-list";
+import { invalidateItemLists } from "@/features/folders/hooks/use-folder-tree";
 import { MoveToProjectDialog } from "./move-to-project-dialog";
 
 export type { Access };
+
+/** A folder inside a project, listed before the items (opens in place, never a link). */
+export interface LibraryFolder {
+  id: string;
+  name: string;
+  /** Items directly inside it. */
+  itemCount: number;
+  /** Sub-folders directly inside it. */
+  folderCount: number;
+  updatedAt: string;
+}
 
 /** What a row can be: a resource, or an interactive component ("studio" in code). */
 export type LibraryKind = ResourceKind | "studio";
@@ -97,6 +109,8 @@ export interface LibraryRow {
   thumbnailUrl?: string | null;
   projectId?: string | null;
   projectName?: string | null;
+  /** The folder of its project it sits in; null at the top level. */
+  folderId?: string | null;
   access: Access;
   /** Set when public only because its project is published. */
   publishedVia?: string | null;
@@ -220,6 +234,13 @@ interface LibraryTableProps {
   header?: ReactNode;
   /** The sort shown first; projects open sorted by name. */
   defaultSort?: SortKey;
+  /** Inside a project: the open level's folders, listed first (on the first page). */
+  folders?: LibraryFolder[];
+  onOpenFolder?: (folderId: string) => void;
+  /** A folder's menu entries (rename, move, delete); the caller owns the dialogs. */
+  folderMenu?: (folder: LibraryFolder) => ReactNode;
+  /** The item move action's name: "Move to folder" inside a project. */
+  moveLabel?: string;
 }
 
 export function LibraryTable({
@@ -235,6 +256,10 @@ export function LibraryTable({
   rowActions = !readOnly,
   header,
   defaultSort = "updated-desc",
+  folders = [],
+  onOpenFolder,
+  folderMenu,
+  moveLabel = "Move to project",
 }: LibraryTableProps) {
   const tabs = mixedKinds ? KIND_TABS : ACCESS_TABS;
   const [filter, setFilter] = useState<Filter>("all");
@@ -243,7 +268,7 @@ export function LibraryTable({
   const [pageIndex, setPageIndex] = useState(0);
   const [view, setView] = useListView(noun);
   // An empty list keeps the table's empty state (its skeleton rows).
-  const shownView = pageRows0Empty(rows, filter) ? "table" : view;
+  const shownView = pageRows0Empty(rows, filter) && folders.length === 0 ? "table" : view;
 
   const counts = useMemo(
     () =>
@@ -269,6 +294,9 @@ export function LibraryTable({
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const page = Math.min(pageIndex, pageCount - 1);
   const pageRows = visible.slice(page * pageSize, page * pageSize + pageSize);
+  // Folders by name, on the first page only (like a file browser, above the files).
+  const shownFolders = page === 0 ? [...folders].sort((a, b) => byName(a.name, b.name)) : [];
+  const openFolder = (id: string) => onOpenFolder?.(id);
   const setFilterAndReset = (f: Filter) => {
     setFilter(f);
     setPageIndex(0);
@@ -367,6 +395,13 @@ export function LibraryTable({
       >
         {shownView === "grid" ? (
           <TooltipProvider delayDuration={200}>
+            {shownFolders.length ? (
+              <ul className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                {shownFolders.map((f) => (
+                  <FolderCard key={f.id} folder={f} onOpen={openFolder} menu={folderMenu?.(f)} />
+                ))}
+              </ul>
+            ) : null}
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {pageRows.map((row) => (
                 <Card
@@ -375,6 +410,7 @@ export function LibraryTable({
                   workspaceId={workspaceId}
                   showKind={mixedKinds}
                   actions={rowActions}
+                  moveLabel={moveLabel}
                 />
               ))}
             </ul>
@@ -419,6 +455,17 @@ export function LibraryTable({
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {shownFolders.map((f) => (
+                  <FolderRow
+                    key={f.id}
+                    folder={f}
+                    onOpen={openFolder}
+                    menu={folderMenu?.(f)}
+                    readOnly={readOnly}
+                    showProject={!hideProjectColumn}
+                    showKind={mixedKinds}
+                  />
+                ))}
                 {pageRows.map((row) => (
                   <Row
                     key={`${row.kind}:${row.id}`}
@@ -428,6 +475,7 @@ export function LibraryTable({
                     showProject={!hideProjectColumn}
                     showKind={mixedKinds}
                     actions={rowActions}
+                    moveLabel={moveLabel}
                   />
                 ))}
               </TableBody>
@@ -436,7 +484,11 @@ export function LibraryTable({
         )}
         {pageRows.length === 0 ? (
           <div className="flex flex-1 items-center justify-center">
-            {rows.length === 0 ? (
+            {rows.length === 0 && folders.length > 0 ? (
+              <p className="text-muted-foreground py-12 text-sm">
+                No {noun} here yet, only folders.
+              </p>
+            ) : rows.length === 0 ? (
               <EmptyTableState
                 kind={emptyKind}
                 message={emptyMessage}
@@ -589,6 +641,7 @@ function Row({
   showProject,
   showKind,
   actions,
+  moveLabel,
 }: {
   row: LibraryRow;
   workspaceId: string;
@@ -596,12 +649,13 @@ function Row({
   showProject: boolean;
   showKind: boolean;
   actions: boolean;
+  moveLabel: string;
 }) {
   const Icon = iconOf(row);
   const href = hrefOf(row);
   const access = ACCESS[row.access];
   actions = actions && !row.noActions;
-  const act = useItemActions(row, workspaceId, actions);
+  const act = useItemActions(row, workspaceId, actions, moveLabel);
 
   return (
     <TableRow className="group">
@@ -715,7 +769,7 @@ function Row({
                 </IconAction>
               ) : null}
               {row.kind !== "project" ? (
-                <IconAction label="Move to project" onClick={act.openMove}>
+                <IconAction label={moveLabel} onClick={act.openMove}>
                   <FolderInput className="size-3.5" />
                 </IconAction>
               ) : null}
@@ -737,6 +791,7 @@ function useItemActions(
   row: LibraryRow,
   workspaceId: string,
   actions: boolean,
+  moveLabel: string,
 ) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -797,16 +852,26 @@ function useItemActions(
           onOpenChange={setMoving}
           workspaceId={workspaceId}
           currentProjectId={row.projectId ?? null}
-          onMove={async (projectId) => {
+          currentFolderId={row.folderId ?? null}
+          title={moveLabel}
+          onMove={async (projectId, folderId) => {
             if (row.kind === "project") return;
             if (row.kind === "studio") {
-              await moveStudioItemClientApi(row.id, projectId);
+              await moveStudioItemClientApi(row.id, projectId, folderId);
               void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
             } else {
-              await moveResource(row.kind, row.id, projectId);
+              await moveResource(row.kind, row.id, projectId, folderId);
+              // The side menu's tree groups these lists by project and folder.
+              void invalidateItemLists(queryClient);
             }
             toast.success(
-              projectId ? "Moved to project." : "Moved out of the project.",
+              !projectId
+                ? "Moved out of the project."
+                : projectId === row.projectId
+                  ? folderId
+                    ? "Moved to folder."
+                    : "Moved to the project's top level."
+                  : "Moved to project.",
             );
             router.refresh();
           }}
@@ -829,17 +894,19 @@ function Card({
   workspaceId,
   showKind,
   actions,
+  moveLabel,
 }: {
   row: LibraryRow;
   workspaceId: string;
   showKind: boolean;
   actions: boolean;
+  moveLabel: string;
 }) {
   const Icon = iconOf(row);
   const href = hrefOf(row);
   const access = ACCESS[row.access];
   actions = actions && !row.noActions;
-  const act = useItemActions(row, workspaceId, actions);
+  const act = useItemActions(row, workspaceId, actions, moveLabel);
 
   return (
     <li className="group bg-card relative flex flex-col overflow-hidden rounded-xl border transition-shadow hover:shadow-md">
@@ -917,7 +984,7 @@ function Card({
               {row.kind !== "project" ? (
                 <DropdownMenuItem onSelect={act.openMove}>
                   <FolderInput className="size-4" />
-                  Move to project
+                  {moveLabel}
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem
@@ -932,6 +999,131 @@ function Card({
         </div>
       ) : null}
       {act.dialogs}
+    </li>
+  );
+}
+
+/* ───────────── Folders (inside a project) ───────────── */
+
+function folderSummary(f: LibraryFolder) {
+  const parts = [
+    f.folderCount ? `${f.folderCount} ${f.folderCount === 1 ? "folder" : "folders"}` : null,
+    `${f.itemCount} ${f.itemCount === 1 ? "item" : "items"}`,
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+
+function FolderMenuButton({ folder, menu }: { folder: LibraryFolder; menu: ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Actions for ${folder.name}`}
+          className="text-muted-foreground hover:text-foreground-strong size-7"
+          // The row opens on click; the menu must not.
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <MoreHorizontal className="size-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
+        {menu}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function FolderRow({
+  folder,
+  onOpen,
+  menu,
+  readOnly,
+  showProject,
+  showKind,
+}: {
+  folder: LibraryFolder;
+  onOpen: (id: string) => void;
+  menu?: ReactNode;
+  readOnly: boolean;
+  showProject: boolean;
+  showKind: boolean;
+}) {
+  return (
+    <TableRow className="group cursor-pointer" onClick={() => onOpen(folder.id)}>
+      <TableCell className="max-w-0 py-3 pl-4 sm:w-[38%]">
+        <button
+          type="button"
+          // The row's click opens it; this keeps it reachable by keyboard.
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(folder.id);
+          }}
+          className="flex w-full min-w-0 items-center gap-3 text-left"
+        >
+          <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-md border">
+            <Folder className="text-foreground-strong size-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="text-foreground-strong block truncate font-semibold underline-offset-4 group-hover:underline">
+              {folder.name}
+            </span>
+            <span className="text-muted-foreground block truncate text-xs">{folderSummary(folder)}</span>
+          </span>
+        </button>
+      </TableCell>
+      {showKind ? <TableCell className="text-muted-foreground hidden sm:table-cell">Folder</TableCell> : null}
+      <TableCell className="text-muted-foreground">—</TableCell>
+      {readOnly ? null : (
+        <>
+          {showProject ? <TableCell className="text-muted-foreground hidden md:table-cell">—</TableCell> : null}
+          <TableCell className="text-muted-foreground hidden lg:table-cell">—</TableCell>
+          <TableCell className="text-muted-foreground hidden lg:table-cell">—</TableCell>
+        </>
+      )}
+      <TableCell className="text-muted-foreground tabular-nums">{formatDate(folder.updatedAt)}</TableCell>
+      <TableCell className="pr-4">
+        <div className="flex items-center justify-end gap-0.5">
+          {menu ? <FolderMenuButton folder={folder} menu={menu} /> : null}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function FolderCard({
+  folder,
+  onOpen,
+  menu,
+}: {
+  folder: LibraryFolder;
+  onOpen: (id: string) => void;
+  menu?: ReactNode;
+}) {
+  return (
+    <li className="group bg-card relative flex items-center rounded-xl border transition-shadow hover:shadow-md">
+      <button
+        type="button"
+        onClick={() => onOpen(folder.id)}
+        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
+      >
+        <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-md border">
+          <Folder className="text-foreground-strong size-4" />
+        </span>
+        <span className="min-w-0">
+          <span className="text-foreground-strong block truncate font-semibold underline-offset-4 group-hover:underline">
+            {folder.name}
+          </span>
+          <span className="text-muted-foreground block truncate text-xs">{folderSummary(folder)}</span>
+        </span>
+      </button>
+      {menu ? (
+        <div className="pr-2">
+          <FolderMenuButton folder={folder} menu={menu} />
+        </div>
+      ) : null}
     </li>
   );
 }

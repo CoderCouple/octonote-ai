@@ -89,9 +89,9 @@ export function StudioHome({ workspaceId }: { workspaceId: string }) {
     toast.success("Deleted");
   };
 
-  const move = async (item: StudioItemSummary, projectId: string | null) => {
-    const moved = await studioApi.move(item.id, projectId);
-    setData((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, projectId: moved.projectId } : x)) });
+  const move = async (item: StudioItemSummary, projectId: string | null, folderId: string | null) => {
+    const moved = await studioApi.move(item.id, projectId, folderId);
+    setData((d) => d && { ...d, items: d.items.map((x) => (x.id === item.id ? { ...x, projectId: moved.projectId, folderId: moved.folderId } : x)) });
     void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
     toast.success(projectId ? "Moved to project." : "Moved out of the project.");
   };
@@ -190,7 +190,8 @@ export function StudioHome({ workspaceId }: { workspaceId: string }) {
           onOpenChange={(o) => !o && setMoving(null)}
           workspaceId={workspaceId}
           currentProjectId={moving.projectId}
-          onMove={(projectId) => move(moving, projectId)}
+          currentFolderId={moving.folderId}
+          onMove={(projectId, folderId) => move(moving, projectId, folderId)}
         />
       ) : null}
       <ConfirmActionDialog

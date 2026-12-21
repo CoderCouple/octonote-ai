@@ -1,5 +1,6 @@
 import type { CreateStudioItemInput, MoveStudioItemInput, StudioItem, StudioItemSummary, StudioStats } from "@octonote/shared";
 import { clientApi } from "@/lib/api/client-fetch";
+import { placement } from "@/lib/api/placement";
 
 export interface StudioList {
   items: StudioItemSummary[];
@@ -21,9 +22,12 @@ export const studioKeys = {
   list: (workspaceId: string) => [...studioKeys.all, "list", workspaceId] as const,
 };
 
-/** Put an interactive component in a project, or take it out of one with null. */
-export function moveStudioItemClientApi(id: string, projectId: string | null) {
-  return clientApi.post<StudioItem>(`/studio/${encodeURIComponent(id)}/move`, { projectId } satisfies MoveStudioItemInput);
+/** Put an interactive component in a project (and one of its folders), or take it out of one with null. */
+export function moveStudioItemClientApi(id: string, projectId: string | null, folderId?: string | null) {
+  return clientApi.post<StudioItem>(
+    `/studio/${encodeURIComponent(id)}/move`,
+    placement(projectId, folderId) satisfies MoveStudioItemInput,
+  );
 }
 
 export const studioApi = {

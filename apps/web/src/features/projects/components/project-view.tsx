@@ -1,16 +1,35 @@
 "use client";
 
-import { STUDIO_KIND_LABEL, type StudioKind } from "@octonote/shared";
-import { Folder } from "lucide-react";
-import { useState } from "react";
+import {
+  flattenFolderTree,
+  folderPath,
+  STUDIO_KIND_LABEL,
+  type FolderTreeNode,
+  type StudioKind,
+} from "@octonote/shared";
+import type { FolderDto } from "@octonote/api-client";
+import { Folder, FolderInput, Pencil, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { EditableTitle } from "@/components/editable-title";
 import { MakeDeckButton } from "@/features/decks";
 import { FocusHeader } from "@/components/focus-header";
 import {
+  canNestUnder,
+  DeleteFolderDialog,
+  FolderBreadcrumbs,
+  MoveFolderDialog,
+  NewFolderDialog,
+  RenameFolderDialog,
+  useFolderTree,
+} from "@/features/folders";
+import {
   accessOf,
   CreateMenu,
   LibraryTable,
+  type LibraryFolder,
   type LibraryRow,
 } from "@/features/library";
 import {
@@ -39,6 +58,33 @@ export function ProjectView({
   const [name, setName] = useState(project.name);
   // The format picked from New ▸ Interactivity; the make dialog is open while set.
   const [making, setMaking] = useState<StudioKind | null>(null);
+  const router = useRouter();
+
+  // The open folder lives in ?folder=fld_… (view state only; it grants nothing).
+  const { folders, tree } = useFolderTree(project.id, contents.folders);
+  const searchParams = useSearchParams();
+  const asked = searchParams.get("folder");
+  const nodes = useMemo(() => flattenFolderTree(tree), [tree]);
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.folder.id, n])), [nodes]);
+  // An unknown (or deleted) folder falls back to the project's top level.
+  const current = asked && nodeById.has(asked) ? asked : null;
+  const currentNode = current ? nodeById.get(current) : undefined;
+  const path = useMemo(() => (current ? folderPath(folders, current) : []), [folders, current]);
+  const openFolder = useCallback(
+    (id: string | null) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (id) params.set("folder", id);
+      else params.delete("folder");
+      const qs = params.toString();
+      // A history entry without a server round trip: Back steps out again.
+      window.history.pushState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    },
+    [searchParams],
+  );
+  // Which dialog is open for which folder.
+  const [folderDialog, setFolderDialog] = useState<
+    { mode: "new" } | { mode: "rename" | "move" | "delete"; node: FolderTreeNode<FolderDto> } | null
+  >(null);
 
   async function rename(next: string) {
     const prev = name;
@@ -63,6 +109,7 @@ export function ProjectView({
       // The note's first image, if it has one, as its card picture.
       thumbnailUrl: firstImageUrl(n.contentMd),
       projectId: n.projectId,
+      folderId: n.folderId ?? null,
       access: accessOf(n, project),
       publishedVia: via(n),
       sharedCount: n.sharedCount,
@@ -76,6 +123,7 @@ export function ProjectView({
       title: c.title,
       thumbnailUrl: c.thumbnailUrl,
       projectId: c.projectId,
+      folderId: c.folderId ?? null,
       access: accessOf(c, project),
       publishedVia: via(c),
       sharedCount: c.sharedCount,
@@ -90,6 +138,7 @@ export function ProjectView({
       subtitle: p.description ?? "Note + canvas",
       thumbnailUrl: p.thumbnailUrl ?? null,
       projectId: p.projectId,
+      folderId: p.folderId ?? null,
       access: accessOf(p, project),
       publishedVia: via(p),
       sharedCount: p.sharedCount ?? 0,
@@ -104,6 +153,7 @@ export function ProjectView({
       subtitle: `${d.slideCount} ${d.slideCount === 1 ? "slide" : "slides"}`,
       thumbnailUrl: null,
       projectId: d.projectId,
+      folderId: d.folderId ?? null,
       access: accessOf(d, project),
       publishedVia: via(d),
       sharedCount: d.sharedCount,
@@ -126,6 +176,7 @@ export function ProjectView({
               : undefined,
       thumbnailUrl: null,
       projectId: it.projectId,
+      folderId: it.folderId ?? null,
       access: it.published ? ("link" as const) : ("private" as const),
       sharedCount: 0,
       owner: it.mine ? "You" : null,
@@ -137,6 +188,54 @@ export function ProjectView({
       noActions: !it.mine,
     })),
   ];
+  // An item whose folder we don't know (e.g. not loaded yet) shows at the top level, never nowhere.
+  const levelOf = (r: LibraryRow) => (r.folderId && nodeById.has(r.folderId) ? r.folderId : null);
+  const levelRows = rows.filter((r) => levelOf(r) === current);
+  const itemsIn = new Map<string, number>();
+  for (const r of rows) {
+    const at = levelOf(r);
+    if (at) itemsIn.set(at, (itemsIn.get(at) ?? 0) + 1);
+  }
+  const levelFolders: LibraryFolder[] = (currentNode ? currentNode.children : tree).map((n) => ({
+    id: n.folder.id,
+    name: n.folder.name,
+    itemCount: itemsIn.get(n.folder.id) ?? 0,
+    folderCount: n.children.length,
+    updatedAt: n.folder.updatedAt,
+  }));
+  const canAddFolder = editable && canNestUnder(tree, current);
+  const parentName = (node: FolderTreeNode<FolderDto>) =>
+    (node.folder.parentId && nodeById.get(node.folder.parentId)?.folder.name) || name || "the project";
+  const folderMenu = (f: LibraryFolder) => {
+    const node = nodeById.get(f.id);
+    if (!node) return null;
+    return (
+      <>
+        <DropdownMenuItem onSelect={() => openFolder(f.id)}>
+          <Folder className="size-4" />
+          Open
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setFolderDialog({ mode: "rename", node })}>
+          <Pencil className="size-4" />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setFolderDialog({ mode: "move", node })}>
+          <FolderInput className="size-4" />
+          Move to folder
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => setFolderDialog({ mode: "delete", node })}
+          className="text-destructive focus:text-destructive"
+        >
+          <Trash2 className="size-4" />
+          Delete
+        </DropdownMenuItem>
+      </>
+    );
+  };
+  const levelName = currentNode?.folder.name ?? (name || "Untitled project");
+
   const lastUpdated = rows.reduce(
     (max, r) => (r.updatedAt > max ? r.updatedAt : max),
     project.updatedAt,
@@ -175,38 +274,63 @@ export function ProjectView({
       <div className="flex-1 overflow-auto">
         <LibraryTable
           workspaceId={ws}
-          rows={rows}
+          rows={levelRows}
+          folders={levelFolders}
+          onOpenFolder={openFolder}
+          folderMenu={editable ? folderMenu : undefined}
+          moveLabel="Move to folder"
           noun="items"
           mixedKinds
           defaultSort="name-asc"
           hideProjectColumn
           rowActions={editable}
           emptyKind="project"
-          emptyMessage="This project is empty. Add notes, canvases, stacks, decks and interactive components — they're shared and published along with the project."
+          emptyMessage={
+            current
+              ? "This folder is empty. Add notes, canvases, stacks and decks here, or move items in."
+              : "This project is empty. Add notes, canvases, stacks, decks and interactive components — they're shared and published along with the project."
+          }
           createAction={
             editable ? (
               <CreateMenu
                 kinds={["page", "canvas", "stack", "deck"]}
                 workspaceId={ws}
                 projectId={project.id}
+                folderId={current}
+                // Hidden at the deepest level a folder can be.
+                onNewFolder={canAddFolder ? () => setFolderDialog({ mode: "new" }) : undefined}
                 extra={<StudioKindSubmenu onPick={setMaking} />}
               />
             ) : undefined
           }
           header={
-            <div className="flex items-start gap-4">
-              <span className="bg-muted grid size-12 shrink-0 place-items-center rounded-lg border">
-                <Folder className="text-foreground-strong size-5" />
-              </span>
-              <div className="min-w-0">
-                <h1 className="text-foreground-strong truncate text-2xl font-semibold tracking-tight">
-                  {name || "Untitled project"}
-                </h1>
-                <p className="text-muted-foreground mt-0.5 text-sm">
-                  {rows.length} {rows.length === 1 ? "item" : "items"} · Updated{" "}
-                  {formatDate(lastUpdated)}
-                  {project.publishedAt ? " · Published to the web" : ""}
-                </p>
+            <div className="flex flex-col gap-3">
+              {current ? <FolderBreadcrumbs projectName={name} path={path} onOpen={openFolder} /> : null}
+              <div className="flex items-start gap-4">
+                <span className="bg-muted grid size-12 shrink-0 place-items-center rounded-lg border">
+                  <Folder className="text-foreground-strong size-5" />
+                </span>
+                <div className="min-w-0">
+                  <h1 className="text-foreground-strong truncate text-2xl font-semibold tracking-tight">
+                    {levelName}
+                  </h1>
+                  <p className="text-muted-foreground mt-0.5 text-sm">
+                    {current ? (
+                      <>
+                        {levelFolders.length
+                          ? `${levelFolders.length} ${levelFolders.length === 1 ? "folder" : "folders"} · `
+                          : null}
+                        {levelRows.length} {levelRows.length === 1 ? "item" : "items"}
+                      </>
+                    ) : (
+                      <>
+                        {rows.length} {rows.length === 1 ? "item" : "items"} · Updated{" "}
+                        {formatDate(lastUpdated)}
+                        {project.publishedAt ? " · Published to the web" : ""}
+                      </>
+                    )}
+                  </p>
+                </div>
               </div>
             </div>
           }
@@ -219,7 +343,43 @@ export function ProjectView({
           onOpenChange={(o) => !o && setMaking(null)}
           initialKind={making ?? undefined}
           initialProjectId={project.id}
+          initialFolderId={current}
         />
+      ) : null}
+      {editable ? (
+        <NewFolderDialog
+          open={folderDialog?.mode === "new"}
+          onOpenChange={(o) => !o && setFolderDialog(null)}
+          projectId={project.id}
+          parentId={current}
+          parentName={currentNode?.folder.name}
+        />
+      ) : null}
+      {editable && folderDialog && folderDialog.mode !== "new" ? (
+        folderDialog.mode === "rename" ? (
+          <RenameFolderDialog
+            open
+            onOpenChange={(o) => !o && setFolderDialog(null)}
+            folder={folderDialog.node.folder}
+          />
+        ) : folderDialog.mode === "move" ? (
+          <MoveFolderDialog
+            open
+            onOpenChange={(o) => !o && setFolderDialog(null)}
+            folder={folderDialog.node.folder}
+            tree={tree}
+            projectName={name}
+          />
+        ) : (
+          <DeleteFolderDialog
+            open
+            onOpenChange={(o) => !o && setFolderDialog(null)}
+            folder={folderDialog.node.folder}
+            parentName={parentName(folderDialog.node)}
+            // Its items moved up a level: reload the project's contents.
+            onDeleted={() => router.refresh()}
+          />
+        )
       ) : null}
     </div>
   );

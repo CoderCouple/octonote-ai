@@ -7,6 +7,8 @@ export interface NoteSummary {
   id: string;
   title: string;
   projectId: string | null;
+  /** The folder of its project it sits in; null at the top level. Older API versions don't send it. */
+  folderId?: string | null;
   contentMd: string;
   createdAt: string;
   updatedAt: string;

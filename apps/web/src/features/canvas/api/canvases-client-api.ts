@@ -1,4 +1,5 @@
 import { clientApi } from "@/lib/api/client-fetch";
+import { placement } from "@/lib/api/placement";
 import type {
   Canvas,
   CanvasCreate,
@@ -27,8 +28,9 @@ export function deleteCanvasClientApi(canvasId: string) {
 export function moveCanvasClientApi(
   canvasId: string,
   projectId: string | null,
+  folderId?: string | null,
 ) {
-  return clientApi.post<Canvas>(`/canvases/${canvasId}/move`, { projectId });
+  return clientApi.post<Canvas>(`/canvases/${canvasId}/move`, placement(projectId, folderId));
 }
 
 export function listCanvasesClientApi(workspaceId: string) {

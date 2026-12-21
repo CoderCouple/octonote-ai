@@ -44,6 +44,7 @@ export function NewItemDialog({
   initialKind,
   initialItem,
   initialProjectId,
+  initialFolderId,
 }: {
   workspaceId: string;
   open: boolean;
@@ -52,6 +53,8 @@ export function NewItemDialog({
   initialItem?: SourceCandidate;
   /** The project it goes in; set when the dialog is opened from inside a project. */
   initialProjectId?: string | null;
+  /** The open folder of that project, when opened from inside one. */
+  initialFolderId?: string | null;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -110,6 +113,8 @@ export function NewItemDialog({
         source,
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(projectId ? { projectId } : {}),
+        // Into the folder it was opened from, unless another project was picked.
+        ...(projectId && projectId === initialProjectId && initialFolderId ? { folderId: initialFolderId } : {}),
       });
       void queryClient.invalidateQueries({ queryKey: studioKeys.list(workspaceId) });
       onOpenChange(false);

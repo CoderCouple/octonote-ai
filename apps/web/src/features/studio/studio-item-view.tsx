@@ -237,8 +237,9 @@ export function StudioItemView({ id }: { id: string }) {
           onOpenChange={setMoving}
           workspaceId={item.workspaceId}
           currentProjectId={item.projectId}
-          onMove={async (projectId) => {
-            setItem(await studioApi.move(item.id, projectId));
+          currentFolderId={item.folderId}
+          onMove={async (projectId, folderId) => {
+            setItem(await studioApi.move(item.id, projectId, folderId));
             void queryClient.invalidateQueries({ queryKey: studioKeys.list(item.workspaceId) });
             toast.success(projectId ? "Moved to project." : "Moved out of the project.");
           }}

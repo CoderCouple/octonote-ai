@@ -37,6 +37,7 @@ export interface ResourceListItem {
   subtitle?: string;
   thumbnailUrl?: string | null;
   projectId?: string | null;
+  folderId?: string | null;
   updatedAt: string;
 }
 
@@ -218,8 +219,9 @@ function ResourceRow({
           onOpenChange={setMoving}
           workspaceId={workspaceId}
           currentProjectId={item.projectId ?? null}
-          onMove={async (projectId) => {
-            await moveResource(kind, item.id, projectId);
+          currentFolderId={item.folderId ?? null}
+          onMove={async (projectId, folderId) => {
+            await moveResource(kind, item.id, projectId, folderId);
             toast.success(
               projectId ? "Moved to project." : "Moved out of the project.",
             );

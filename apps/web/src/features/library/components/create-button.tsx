@@ -2,6 +2,7 @@
 
 import {
   Folder,
+  FolderPlus,
   ChevronDown,
   FileText,
   Columns2,
@@ -99,11 +100,17 @@ export function CreateMenu({
   kinds,
   workspaceId,
   projectId,
+  folderId,
+  onNewFolder,
   extra,
 }: {
   kinds: ResourceKind[];
   workspaceId: string;
   projectId?: string;
+  /** The open folder of that project: new items go in it. */
+  folderId?: string | null;
+  /** Shows "Folder" after the kinds (a project's page, while another level fits). */
+  onNewFolder?: () => void;
   /** More menu entries after a divider (a project's "Interactivity" submenu). */
   extra?: ReactNode;
 }) {
@@ -113,7 +120,7 @@ export function CreateMenu({
   async function create(kind: ResourceKind) {
     setPending(true);
     try {
-      router.push(await createResource(kind, workspaceId, projectId));
+      router.push(await createResource(kind, workspaceId, projectId, folderId));
     } catch (err) {
       // Free limit reached → the upgrade dialog instead of an error.
       if (!handlePlanLimit(err)) {
@@ -146,6 +153,15 @@ export function CreateMenu({
             </DropdownMenuItem>
           );
         })}
+        {onNewFolder ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onNewFolder}>
+              <FolderPlus className="size-4" />
+              Folder
+            </DropdownMenuItem>
+          </>
+        ) : null}
         {extra ? (
           <>
             <DropdownMenuSeparator />

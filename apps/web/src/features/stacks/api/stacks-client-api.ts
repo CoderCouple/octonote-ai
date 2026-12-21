@@ -1,4 +1,5 @@
 import { clientApi } from "@/lib/api/client-fetch";
+import { placement } from "@/lib/api/placement";
 import type { Stack, StackCreate, StackUpdate, StackWithPair } from "../types";
 
 export function createStackClientApi(workspaceId: string, body: StackCreate) {
@@ -13,8 +14,8 @@ export function archiveStackClientApi(stackId: string) {
   return clientApi.delete<Stack>(`/stacks/${stackId}`);
 }
 
-export function moveStackClientApi(stackId: string, projectId: string | null) {
-  return clientApi.post<Stack>(`/stacks/${stackId}/move`, { projectId });
+export function moveStackClientApi(stackId: string, projectId: string | null, folderId?: string | null) {
+  return clientApi.post<Stack>(`/stacks/${stackId}/move`, placement(projectId, folderId));
 }
 
 export function listStacksClientApi(workspaceId: string) {

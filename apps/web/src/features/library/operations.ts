@@ -29,8 +29,10 @@ export async function createResource(
   kind: ResourceKind,
   workspaceId: string,
   projectId?: string,
+  /** A folder of that project; left out, the item goes to the project's top level. */
+  folderId?: string | null,
 ): Promise<string> {
-  const placement = projectId ? { projectId } : {};
+  const placement = projectId ? { projectId, ...(folderId ? { folderId } : {}) } : {};
   switch (kind) {
     case "page": {
       const n = await createNoteClientApi(workspaceId, {
@@ -96,9 +98,11 @@ export async function moveResource(
   kind: Exclude<ResourceKind, "project">,
   id: string,
   projectId: string | null,
+  /** A folder of that project, null for its top level; left out, see `placement`. */
+  folderId?: string | null,
 ): Promise<void> {
-  if (kind === "page") await moveNoteClientApi(id, projectId);
-  else if (kind === "canvas") await moveCanvasClientApi(id, projectId);
-  else if (kind === "deck") await moveDeckClientApi(id, projectId);
-  else await moveStackClientApi(id, projectId);
+  if (kind === "page") await moveNoteClientApi(id, projectId, folderId);
+  else if (kind === "canvas") await moveCanvasClientApi(id, projectId, folderId);
+  else if (kind === "deck") await moveDeckClientApi(id, projectId, folderId);
+  else await moveStackClientApi(id, projectId, folderId);
 }

@@ -1,4 +1,5 @@
 import { clientApi } from "@/lib/api/client-fetch";
+import { placement } from "@/lib/api/placement";
 import type { DeckFromSource } from "@octonote/shared";
 import type { Deck, DeckCreate, DeckSummary, DeckUpdate } from "../types";
 
@@ -18,8 +19,8 @@ export function updateDeckClientApi(deckId: string, body: DeckUpdate) {
   return clientApi.patch<Deck>(`/decks/${deckId}`, body);
 }
 
-export function moveDeckClientApi(deckId: string, projectId: string | null) {
-  return clientApi.post<Deck>(`/decks/${deckId}/move`, { projectId });
+export function moveDeckClientApi(deckId: string, projectId: string | null, folderId?: string | null) {
+  return clientApi.post<Deck>(`/decks/${deckId}/move`, placement(projectId, folderId));
 }
 
 export function deleteDeckClientApi(deckId: string) {
