@@ -80,6 +80,7 @@ const column = (cx: number) => [circle(cx, 5, 2), circle(cx, 12, 2), circle(cx, 
 /** Pieces the canvas draws itself: drag them, then change them in place. */
 const PIECES: { spec: string; label: string; hint: string; glyph: string }[] = [
   { spec: 'piece:neuron', label: 'Neuron', hint: 'Inputs, weights, bias, activation, output', glyph: NEURAL_GLYPHS['nn-neuron']! },
+  { spec: 'piece:activation', label: 'Activation', hint: 'ReLU, sigmoid, softmax… snap it onto a neuron’s output', glyph: 'M3 4h18v16H3zM6 16h6l6-8' },
   { spec: 'piece:layer:input', label: 'Input layer', hint: 'Where the inputs come in', glyph: `${column(12)}M4 5h4M4 12h4M4 19h4` },
   { spec: 'piece:layer:hidden', label: 'Hidden layer', hint: 'Place beside another layer to connect it', glyph: `${column(12)}M3 12h4M17 12h4` },
   { spec: 'piece:layer:output', label: 'Output layer', hint: 'The network’s answers', glyph: `${column(12)}M16 5h4M16 12h4M16 19h4` },

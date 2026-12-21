@@ -19,7 +19,11 @@ const CAPTION = 46;
 /** The gap between snapped layers. */
 export const LAYER_GAP = 110;
 
-const NEURON = { pitch: 46, r: 16, sum: 210, sumR: 26, act: 268, actW: 88, out: 420, outR: 18, w: 468 } as const;
+const NEURON = { pitch: 46, r: 16, sum: 210, sumR: 26, out: 320, outR: 18, w: 372 } as const;
+/** The Activation piece: a plot of the function, z in on the left, a out on the right. */
+const ACT = { w: 214, h: 128, plotX: 26, plotY: 34, plotW: 104, plotH: 58, out: 182, outR: 16 } as const;
+/** Gap between a neuron and the activation snapped after it. */
+const ACT_GAP = 44;
 
 /** The size a piece draws at (pieces size themselves; they aren't resized by hand). */
 export function pieceSize(item: Pick<NeuralItem, 'piece' | 'size'>): { w: number; h: number } {
@@ -29,6 +33,7 @@ export function pieceSize(item: Pick<NeuralItem, 'piece' | 'size'>): { w: number
     return { w: LAYER_W, h: HEAD + slots * PITCH + CAPTION };
   }
   if (item.piece === 'matrix' || item.piece === 'vector') return dataSize(item);
+  if (item.piece === 'activation') return { w: ACT.w, h: ACT.h };
   const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
   const slots = vis.indices.length + (vis.gapAfter !== undefined ? 1 : 0);
   return { w: NEURON.w, h: Math.max(slots * NEURON.pitch, 150) + 56 };
@@ -132,7 +137,7 @@ function dataToSource(item: NeuralItem): string {
 
 /** A new piece at a point (its centre), sized. */
 export function newPiece(id: string, piece: NeuralItem['piece'], role: NeuralItem['role'], at: { x: number; y: number }): NeuralItem {
-  const item: NeuralItem = piece === 'matrix' ? { id, type: 'neural', piece, size: 3, cols: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'vector' ? { id, type: 'neural', piece, size: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'neuron' ? { id, type: 'neural', piece, size: 3, activation: 'relu', x: 0, y: 0, w: 0, h: 0 } : { id, type: 'neural', piece, role, size: role === 'output' ? 2 : role === 'input' ? 3 : 4, activation: role === 'input' ? undefined : role === 'output' ? 'softmax' : 'relu', x: 0, y: 0, w: 0, h: 0 };
+  const item: NeuralItem = piece === 'matrix' ? { id, type: 'neural', piece, size: 3, cols: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'vector' ? { id, type: 'neural', piece, size: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'neuron' ? { id, type: 'neural', piece, size: 3, x: 0, y: 0, w: 0, h: 0 } : piece === 'activation' ? { id, type: 'neural', piece, size: 1, activation: 'relu', x: 0, y: 0, w: 0, h: 0 } : { id, type: 'neural', piece, role, size: role === 'output' ? 2 : role === 'input' ? 3 : 4, activation: role === 'input' ? undefined : role === 'output' ? 'softmax' : 'relu', x: 0, y: 0, w: 0, h: 0 };
   const { w, h } = pieceSize(item);
   return { ...item, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h };
 }
@@ -172,6 +177,21 @@ export function layerChain(items: CanvasItem[]): Map<string, string> {
  */
 export function snapPieces(doc: CanvasDocument, moved: string[]): CanvasDocument {
   const ids = new Set(moved);
+  // An activation let go near a neuron's output snaps onto it.
+  const acts = doc.items.filter((i): i is NeuralItem => i.type === 'neural' && i.piece === 'activation' && ids.has(i.id));
+  if (acts.length === 1 && moved.length === 1) {
+    const act = acts[0]!;
+    let best: { x: number; y: number; d: number } | undefined;
+    for (const n of doc.items) {
+      if (n.type !== 'neural' || n.piece !== 'neuron') continue;
+      const out = neuronOut(n);
+      const slot = { x: n.x + n.w + ACT_GAP, y: Math.round(out.y - ACT.h / 2) };
+      const d = Math.hypot(act.x - slot.x, act.y - slot.y);
+      if (d < 110 && (!best || d < best.d)) best = { ...slot, d };
+    }
+    if (!best || (best.x === act.x && best.y === act.y)) return doc;
+    return { ...doc, items: doc.items.map((i) => (i.id === act.id ? { ...i, x: Math.round(best!.x), y: best!.y } : i)) };
+  }
   const layers = doc.items.filter(isLayer);
   const movedLayers = layers.filter((l) => ids.has(l.id));
   if (movedLayers.length !== 1) return doc;
@@ -187,6 +207,35 @@ export function snapPieces(doc: CanvasDocument, moved: string[]): CanvasDocument
   }
   if (!best || (best.x === piece.x && best.y === piece.y)) return doc;
   return { ...doc, items: doc.items.map((i) => (i.id === piece.id ? { ...i, x: Math.round(best!.x), y: Math.round(best!.y) } : i)) };
+}
+
+/** Where a neuron's output z leaves it (canvas units). */
+export function neuronOut(n: NeuralItem): { x: number; y: number } {
+  const { h } = pieceSize(n);
+  return { x: n.x + NEURON.out + NEURON.outR, y: n.y + 40 + (h - 56) / 2 };
+}
+
+/** Which neuron each activation is snapped onto: just right of it, level with its output. */
+export function activationAttachments(items: CanvasItem[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const a of items) {
+    if (a.type !== 'neural' || a.piece !== 'activation') continue;
+    for (const n of items) {
+      if (n.type !== 'neural' || n.piece !== 'neuron') continue;
+      const gap = a.x - (n.x + n.w);
+      const dy = a.y + a.h / 2 - neuronOut(n).y;
+      if (gap >= 8 && gap <= 160 && Math.abs(dy) < 50) {
+        out.set(a.id, n.id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Where a new activation goes after a neuron. */
+export function activationSlot(n: NeuralItem): { x: number; y: number } {
+  return { x: n.x + n.w + ACT_GAP, y: Math.round(neuronOut(n).y - ACT.h / 2) };
 }
 
 /** Where a new layer goes after `after` (snapped), or undefined. */
@@ -361,6 +410,7 @@ const sub = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 /** A piece drawn in its own box (0,0 top-left). */
 export function PieceSvg({ item, theme, selectedNeuron, inputs }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
   if (item.piece === 'matrix' || item.piece === 'vector') return <DataSvg item={item} theme={theme} />;
+  if (item.piece === 'activation') return <ActivationSvg item={item} theme={theme} />;
   if (item.piece !== 'layer') return <NeuronSvg item={item} theme={theme} />;
   return (
     <>
@@ -590,6 +640,66 @@ export function transposeMatrix(item: NeuralItem): Partial<NeuralItem> {
   return { ...next, ...pieceSize({ ...item, ...next }) };
 }
 
+/** Samples of an activation over [-3, 3], for its little plot (softmax drawn as sigmoid: it needs a vector). */
+function curve(fn: string | undefined): [number, number][] {
+  const f = (z: number) => {
+    switch (fn) {
+      case 'step':
+        return z > 0 ? 1 : 0;
+      case 'sigmoid':
+      case 'softmax':
+        return 1 / (1 + Math.exp(-z));
+      case 'tanh':
+        return Math.tanh(z);
+      case 'leaky-relu':
+        return z > 0 ? z : 0.1 * z;
+      case 'linear':
+        return z;
+      default:
+        return Math.max(0, z);
+    }
+  };
+  return Array.from({ length: 61 }, (_, k) => {
+    const z = -3 + k * 0.1;
+    return [z, f(z)];
+  });
+}
+
+function ActivationSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
+  const fn = item.activation ?? 'relu';
+  const pts = curve(fn);
+  const ys = pts.map((p) => p[1]);
+  const lo = Math.min(...ys, 0);
+  const hi = Math.max(...ys, 1);
+  const px = (z: number) => ACT.plotX + ((z + 3) / 6) * ACT.plotW;
+  const py = (v: number) => ACT.plotY + ACT.plotH - ((v - lo) / (hi - lo || 1)) * ACT.plotH;
+  const op = neuralPaint(theme, 'op', item.color);
+  const out = neuralPaint(theme, 'output', item.color);
+  const mid = ACT.h / 2;
+  const d = pts.map(([z, v], k) => `${k ? 'L' : 'M'}${px(z).toFixed(1)} ${py(v).toFixed(1)}`).join(' ');
+  return (
+    <g>
+      <rect x={0.5} y={0.5} width={ACT.w - 1} height={ACT.h - 1} rx={12} fill={theme.color.canvas} stroke={theme.color.border} strokeDasharray="4 4" />
+      <text x={14} y={22} fontFamily={theme.font.sans} fontSize={12.5} fontWeight={600} fill={theme.color.text}>
+        {ACTIVATION_LABEL[fn as keyof typeof ACTIVATION_LABEL] ?? fn}
+      </text>
+      <rect x={ACT.plotX - 6} y={ACT.plotY - 6} width={ACT.plotW + 12} height={ACT.plotH + 12} rx={8} fill={op.fill} stroke={op.stroke} strokeWidth={1.25} />
+      <line x1={ACT.plotX} y1={py(0)} x2={ACT.plotX + ACT.plotW} y2={py(0)} stroke={theme.color.textSubtle} strokeWidth={0.75} />
+      <line x1={px(0)} y1={ACT.plotY} x2={px(0)} y2={ACT.plotY + ACT.plotH} stroke={theme.color.textSubtle} strokeWidth={0.75} />
+      <path d={d} fill="none" stroke={theme.color.accent} strokeWidth={1.75} strokeLinejoin="round" />
+      <text x={ACT.plotX + ACT.plotW / 2} y={ACT.h - 14} textAnchor="middle" fontFamily={theme.font.sans} fontSize={11} fill={theme.color.textMuted}>
+        a = {fn === 'softmax' ? 'softmax(z)' : `${ACTIVATION_LABEL[fn as keyof typeof ACTIVATION_LABEL] ?? fn}(z)`}
+      </text>
+      <line x1={ACT.plotX + ACT.plotW + 6} y1={mid} x2={ACT.out - ACT.outR - 7} y2={mid} stroke={theme.color.edge} strokeWidth={1} />
+      <path d={`M${ACT.out - ACT.outR} ${mid} L${ACT.out - ACT.outR - 7} ${mid - 3.8} L${ACT.out - ACT.outR - 7} ${mid + 3.8} Z`} fill={theme.color.edge} />
+      <circle cx={ACT.out} cy={mid} r={ACT.outR} fill={out.fill} stroke={out.stroke} strokeWidth={1.25} />
+      <text x={ACT.out} y={mid} dy="0.35em" textAnchor="middle" fontFamily={theme.font.sans} fontSize={12} fill={theme.color.text}>
+        a
+      </text>
+    </g>
+  );
+}
+
 function NeuronSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
   const { h } = pieceSize(item);
   const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
@@ -614,7 +724,6 @@ function NeuronSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
       </g>
     );
   };
-  const activation = item.activation && item.activation !== 'linear' ? item.activation : undefined;
   const afterSum = NEURON.sum + NEURON.sumR;
   return (
     <g>
@@ -657,24 +766,13 @@ function NeuronSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
       <text x={NEURON.sum} y={mid} dy="0.35em" textAnchor="middle" fontFamily={theme.font.sans} fontSize={20} fill={theme.color.text}>
         Σ
       </text>
-      {activation ? (
-        <>
-          {arrow(afterSum, mid, NEURON.act + 20, mid, 'z')}
-          <rect x={NEURON.act + 20} y={mid - 20} width={NEURON.actW} height={40} rx={8} fill={op.fill} stroke={op.stroke} strokeWidth={1.25} />
-          <text x={NEURON.act + 20 + NEURON.actW / 2} y={mid} dy="0.35em" textAnchor="middle" fontFamily={theme.font.sans} fontSize={13} fontWeight={500} fill={theme.color.text}>
-            {ACTIVATION_LABEL[activation]}
-          </text>
-          {arrow(NEURON.act + 20 + NEURON.actW, mid, NEURON.out - NEURON.outR, mid, 'y')}
-        </>
-      ) : (
-        arrow(afterSum, mid, NEURON.out - NEURON.outR, mid, 'y')
-      )}
+      {arrow(afterSum, mid, NEURON.out - NEURON.outR, mid, 'z')}
       <circle cx={NEURON.out} cy={mid} r={NEURON.outR} fill={output.fill} stroke={output.stroke} strokeWidth={1.25} />
       <text x={NEURON.out} y={mid} dy="0.35em" textAnchor="middle" fontFamily={theme.font.sans} fontSize={12} fill={theme.color.text}>
-        y
+        z
       </text>
       <text x={NEURON.out} y={mid + NEURON.outR + 16} textAnchor="middle" fontFamily={theme.font.sans} fontSize={11} fill={theme.color.textMuted}>
-        output
+        z = Σ wx + b
       </text>
     </g>
   );
@@ -683,8 +781,24 @@ function NeuronSvg({ item, theme }: { item: NeuralItem; theme: Theme }) {
 /** The connections between layers, drawn in canvas units; each one can be clicked. */
 export function PieceLinks({ items, theme, selected, interactive }: { items: CanvasItem[]; theme: Theme; selected?: string | null; interactive?: boolean }) {
   const links = pieceLinks(items);
+  const byId = new Map(items.map((i) => [i.id, i]));
   return (
     <g>
+      {[...activationAttachments(items)].map(([actId, neuronId]) => {
+        const a = byId.get(actId) as NeuralItem;
+        const p = neuronOut(byId.get(neuronId) as NeuralItem);
+        const x2 = a.x + ACT.plotX - 6;
+        const y2 = a.y + a.h / 2;
+        return (
+          <g key={`act:${actId}`} pointerEvents="none">
+            <path d={`M${p.x} ${p.y} C${p.x + 24} ${p.y} ${x2 - 24} ${y2} ${x2 - 7} ${y2}`} fill="none" stroke={theme.color.edge} strokeWidth={1} />
+            <path d={`M${x2} ${y2} L${x2 - 7} ${y2 - 3.8} L${x2 - 7} ${y2 + 3.8} Z`} fill={theme.color.edge} />
+            <text x={(p.x + x2) / 2} y={(p.y + y2) / 2 - 6} textAnchor="middle" fontFamily={theme.font.sans} fontSize={11} fill={theme.color.textMuted}>
+              z
+            </text>
+          </g>
+        );
+      })}
       {links.map((l) => {
         const lit = selected === l.key;
         const base = l.dense > 200 ? 0.2 : l.dense > 60 ? 0.35 : 0.75;
@@ -707,14 +821,17 @@ export function PieceLinks({ items, theme, selected, interactive }: { items: Can
 export function piecesToSource(items: CanvasItem[]): string | undefined {
   const all = items.filter((i): i is NeuralItem => i.type === 'neural');
   if (all.length === 1 && (all[0]!.piece === 'matrix' || all[0]!.piece === 'vector')) return dataToSource(all[0]!);
-  const pieces = all.filter((p) => p.piece === 'neuron' || p.piece === 'layer');
-  if (!pieces.length || pieces.length !== all.length) return undefined;
-  const neurons = pieces.filter((p) => p.piece === 'neuron');
+  const neurons = all.filter((p) => p.piece === 'neuron');
   if (neurons.length) {
-    if (pieces.length !== 1) return undefined;
+    // One neuron, with the activation snapped onto it if that's selected too.
+    const acts = all.filter((p) => p.piece === 'activation');
+    if (neurons.length !== 1 || acts.length > 1 || all.length !== neurons.length + acts.length) return undefined;
     const n = neurons[0]!;
-    return ['nn neuron', `title ${n.name || 'One neuron'}`, `inputs ${n.size}`, ...(n.activation && n.activation !== 'linear' ? [`activation ${n.activation}`] : []), ''].join('\n');
+    const act = acts[0] && activationAttachments(all).get(acts[0].id) === n.id ? acts[0].activation : undefined;
+    return ['nn neuron', `title ${n.name || 'One neuron'}`, `inputs ${n.size}`, ...(act && act !== 'linear' ? [`activation ${act}`] : []), ''].join('\n');
   }
+  const pieces = all.filter((p) => p.piece === 'layer');
+  if (!pieces.length || pieces.length !== all.length) return undefined;
   const ordered = [...pieces].sort((a, b) => a.x - b.x);
   const counts = { hidden: 0 };
   const names = new Set<string>();

@@ -91,7 +91,7 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
-import { cellValue, connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, setCell, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
+import { activationAttachments, activationSlot, cellValue, connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, setCell, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
@@ -631,8 +631,9 @@ export function OctoCanvas(props: OctoCanvasProps) {
     let item = draft;
     if (!at) {
       // Clicked: after the selected layer, else in a free spot.
-      const after = selectedItems.length === 1 && selectedItems[0]!.type === 'neural' && selectedItems[0]!.piece === 'layer' ? selectedItems[0] : undefined;
-      item = after && piece === 'layer' ? { ...draft, ...slotAfter(after, draft) } : { ...draft, ...freeSpot(draft.w, draft.h), w: draft.w, h: draft.h };
+      const sel = selectedItems.length === 1 && selectedItems[0]!.type === 'neural' ? selectedItems[0] : undefined;
+      // Clicked with a layer selected: the new layer goes after it; an activation onto a selected neuron.
+      item = sel?.piece === 'layer' && piece === 'layer' ? { ...draft, ...slotAfter(sel, draft) } : sel?.piece === 'neuron' && piece === 'activation' ? { ...draft, ...activationSlot(sel) } : { ...draft, ...freeSpot(draft.w, draft.h), w: draft.w, h: draft.h };
     }
     const next = snapPieces(addItems(docRef.current, [item]), [item.id]);
     commit(next);
@@ -1109,7 +1110,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
       setSelection(ids);
       if (!ids.includes(hit.id)) return;
       // Device frames carry what's drawn inside them.
-      const carried = doc.items.filter((f): f is FrameItem => f.type === 'frame' && ids.includes(f.id)).flatMap((f) => itemsInBox(doc, f).map((i) => i.id));
+      const carried = [
+        ...doc.items.filter((f): f is FrameItem => f.type === 'frame' && ids.includes(f.id)).flatMap((f) => itemsInBox(doc, f).map((i) => i.id)),
+        // A neuron carries the activation snapped onto it.
+        ...[...activationAttachments(doc.items)].filter(([, neuron]) => ids.includes(neuron)).map(([act]) => act),
+      ];
       begin({ kind: 'move', start: p, ids: [...new Set([...ids, ...carried])], moved: false });
       return;
     }

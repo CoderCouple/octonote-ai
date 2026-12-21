@@ -163,7 +163,7 @@ export interface FigureItem extends ItemBase {
 /** A neural network piece the canvas draws itself (neuron, layer, matrix, vector). */
 export interface NeuralItem extends ItemBase {
   type: "neural";
-  piece: "neuron" | "layer" | "matrix" | "vector";
+  piece: "neuron" | "layer" | "matrix" | "vector" | "activation";
   role?: "input" | "hidden" | "output";
   size: number;
   cols?: number;

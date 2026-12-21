@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCanvasDocument, type CanvasDocument } from '../src/canvas/model';
-import { cellValue, setCell, transposeMatrix, connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
+import { activationAttachments, activationSlot, cellValue, setCell, transposeMatrix, connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
 import { parseNeural } from '../src/neural/parse';
 
 const doc = (items: CanvasDocument['items']): CanvasDocument => ({ version: 1, items });
@@ -42,8 +42,15 @@ describe('neural pieces', () => {
   });
 
   it('a neuron, a matrix and a vector become their figures', () => {
-    const n = { ...newPiece('n', 'neuron', undefined, { x: 0, y: 0 }), size: 5, activation: 'sigmoid' as const };
-    expect(parseNeural(piecesToSource([n])!).body).toMatchObject({ component: 'neuron', inputs: 5, activation: 'sigmoid' });
+    const n = { ...newPiece('n', 'neuron', undefined, { x: 0, y: 0 }), size: 5 };
+    expect(parseNeural(piecesToSource([n])!).body).toMatchObject({ component: 'neuron', inputs: 5, activation: 'linear' });
+    // The activation is its own piece, snapped onto the neuron's output.
+    const act = { ...newPiece('s', 'activation', undefined, { x: 0, y: 0 }), activation: 'sigmoid' as const };
+    const near = { ...act, x: n.x + n.w + 70, y: act.y };
+    const snapped = snapPieces(doc([n, near]), ['s']).items[1]!;
+    expect({ x: snapped.x, y: snapped.y }).toEqual(activationSlot(n));
+    expect([...activationAttachments([n, snapped])]).toEqual([['s', 'n']]);
+    expect(parseNeural(piecesToSource([n, snapped])!).body).toMatchObject({ component: 'neuron', inputs: 5, activation: 'sigmoid' });
     const m = { ...newPiece('m', 'matrix', undefined, { x: 0, y: 0 }), size: 32, cols: 4 };
     expect(parseNeural(piecesToSource([m])!).body).toMatchObject({ component: 'batch', inputs: { rows: 32, cols: 4 } });
     const v = { ...newPiece('v', 'vector', undefined, { x: 0, y: 0 }), size: 3, values: [1, 2, 3] };

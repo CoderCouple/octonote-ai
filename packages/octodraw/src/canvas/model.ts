@@ -186,7 +186,7 @@ export interface FigureItem extends ItemBase {
  */
 export interface NeuralItem extends ItemBase {
   type: 'neural';
-  piece: 'neuron' | 'layer' | 'matrix' | 'vector';
+  piece: 'neuron' | 'layer' | 'matrix' | 'vector' | 'activation';
   /** Layers: input, hidden or output. */
   role?: 'input' | 'hidden' | 'output';
   /** Neurons in a layer, inputs of a neuron, rows of a matrix, length of a vector. */
@@ -816,7 +816,7 @@ function validItem(value: unknown): boolean {
   }
   if (item.type === 'neural') {
     const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 100_000;
-    return oneOf(['neuron', 'layer', 'matrix', 'vector'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output']));
+    return oneOf(['neuron', 'layer', 'matrix', 'vector', 'activation'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output']));
   }
   if (item.type === 'line') {
     const end = (e: unknown) => !e || typeof e !== 'object' || optional((e as Endpoint).anchor, isPoint);

@@ -1,4 +1,5 @@
-import type { Activation } from '../neural/model';
+import { ACTIVATION_LABEL } from '../neural/math';
+import { ACTIVATIONS, type Activation } from '../neural/model';
 import type { NeuralItem } from './model';
 import { randomParams, transposeMatrix } from '../neural/pieces';
 import { ActivationPicker, Stepper } from './NeuralControls';
@@ -51,7 +52,19 @@ export function PieceControls({ item, left, top, inputs, onPatch }: { item: Neur
         <>
           <span className="occ-piece-label">Inputs</span>
           <Stepper label="inputs" value={item.size} onChange={(size) => onPatch({ size })} />
-          <ActivationPicker label="Activation" value={activation} onChange={(a) => onPatch({ activation: a })} />
+          <span className="occ-piece-label">Drag an Activation onto its output</span>
+        </>
+      )}
+      {item.piece === 'activation' && (
+        <>
+          <span className="occ-piece-label">Function</span>
+          <select className="occ-nn-select" aria-label="Activation function" value={item.activation ?? 'relu'} onChange={(e) => onPatch({ activation: e.target.value as Activation })}>
+            {ACTIVATIONS.map((a) => (
+              <option key={a} value={a}>
+                {ACTIVATION_LABEL[a]}
+              </option>
+            ))}
+          </select>
         </>
       )}
       {item.piece === 'matrix' && (
