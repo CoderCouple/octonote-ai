@@ -1,12 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import type { Command } from "commander";
-import { resolveProject } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { readContent } from "../core/input.js";
 import { emit } from "../core/output.js";
 import { parseRef } from "../core/refs.js";
 import { describeItem, item, setPublished } from "../core/resources.js";
-import { notebookAlias, projectOption, projectRef } from "../core/options.js";
+import { placement } from "../core/folders.js";
+import { folderOption, notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 import { canvasOutline, renderCanvas } from "../core/terminal-items.js";
 import { dimUrl } from "../core/terminal-markdown.js";
@@ -68,6 +68,7 @@ export function registerCanvas(program: Command) {
     )
     .option("-f, --file <path>", "canvas JSON (from `canvas pull`)")
     .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(folderOption())
     .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(
@@ -80,6 +81,7 @@ export function registerCanvas(program: Command) {
             fromMermaid?: string;
             file?: string;
             project?: string;
+            folder?: string;
             notebook?: string;
             publish?: boolean;
           },
@@ -95,14 +97,11 @@ export function registerCanvas(program: Command) {
           const document = opts.file
             ? parseCanvasJson((await readContent({ file: opts.file })) ?? "")
             : null;
-          const folder = projectRef(opts);
-          const projectId = folder
-            ? (await resolveProject(ctx, folder)).id
-            : undefined;
+          const place = await placement(ctx, { project: projectRef(opts), folder: opts.folder });
           const ws = await ctx.workspaceId();
           let row = await ctx.api.post<Canvas>(`/workspaces/${ws}/canvases`, {
             title: title.slice(0, 120),
-            ...(projectId ? { projectId } : {}),
+            ...place,
             ...(diagram?.trim() ? { diagram } : {}),
             ...(mermaid?.trim() ? { mermaid } : {}),
           });

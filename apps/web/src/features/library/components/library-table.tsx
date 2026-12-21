@@ -36,7 +36,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { EmptyTableState, type EmptyKind } from "@/components/empty-state";
@@ -83,6 +83,12 @@ import { deleteResource, moveResource } from "../operations";
 import { DELETE_COPY } from "./resource-list";
 import { invalidateItemLists } from "@/features/folders/hooks/use-folder-tree";
 import { MoveToProjectDialog } from "./move-to-project-dialog";
+import {
+  dropClasses,
+  isDragKeyUp,
+  useFolderDraggable,
+  useFolderDroppable,
+} from "@/features/folders/components/folder-dnd";
 
 export type { Access };
 
@@ -96,6 +102,18 @@ export interface LibraryFolder {
   folderCount: number;
   updatedAt: string;
 }
+
+/**
+ * Drag and drop inside a project page: rows and cards drag onto folders
+ * (the page wraps the table in FolderDnd, which does the moves).
+ */
+export interface LibraryDnd {
+  projectId: string;
+  canDragRow: (row: LibraryRow) => boolean;
+  /** Folders can be dragged (into each other, and reordered). */
+  canDragFolders: boolean;
+}
+const DndConfig = createContext<LibraryDnd | null>(null);
 
 /** What a row can be: a resource, or an interactive component ("studio" in code). */
 export type LibraryKind = ResourceKind | "studio";
@@ -241,6 +259,8 @@ interface LibraryTableProps {
   folderMenu?: (folder: LibraryFolder) => ReactNode;
   /** The item move action's name: "Move to folder" inside a project. */
   moveLabel?: string;
+  /** Drag rows and folders onto folders (inside a FolderDnd). */
+  dnd?: LibraryDnd;
 }
 
 export function LibraryTable({
@@ -260,6 +280,7 @@ export function LibraryTable({
   onOpenFolder,
   folderMenu,
   moveLabel = "Move to project",
+  dnd,
 }: LibraryTableProps) {
   const tabs = mixedKinds ? KIND_TABS : ACCESS_TABS;
   const [filter, setFilter] = useState<Filter>("all");
@@ -294,8 +315,9 @@ export function LibraryTable({
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const page = Math.min(pageIndex, pageCount - 1);
   const pageRows = visible.slice(page * pageSize, page * pageSize + pageSize);
-  // Folders by name, on the first page only (like a file browser, above the files).
-  const shownFolders = page === 0 ? [...folders].sort((a, b) => byName(a.name, b.name)) : [];
+  // Folders in the order given (the project's own, which people can drag to change),
+  // on the first page only (like a file browser, above the files).
+  const shownFolders = page === 0 ? folders : [];
   const openFolder = (id: string) => onOpenFolder?.(id);
   const setFilterAndReset = (f: Filter) => {
     setFilter(f);
@@ -303,7 +325,8 @@ export function LibraryTable({
   };
 
   return (
-    // min-h-full + flex-1 on the table card: the card always reaches the bottom of the screen.
+    <DndConfig.Provider value={dnd ?? null}>
+    {/* min-h-full + flex-1 on the table card: the card always reaches the bottom of the screen. */}
     <div className="flex min-h-full flex-col gap-6 px-4 py-6 lg:px-6">
       {readOnly ? null : (
         <ThumbnailBackfill
@@ -571,7 +594,50 @@ export function LibraryTable({
         </div>
       </div>
     </div>
+    </DndConfig.Provider>
   );
+}
+
+/** Drag a row or card (inside a project page with drag and drop). */
+function useRowDrag(row: LibraryRow, icon: LucideIcon) {
+  const dnd = useContext(DndConfig);
+  return useFolderDraggable(
+    `item:${row.kind}:${row.id}`,
+    {
+      subject: { type: "item", projectId: row.projectId ?? null, folderId: row.folderId ?? null },
+      label: row.title || "Untitled",
+      icon,
+      payload: row,
+    },
+    !dnd || !dnd.canDragRow(row),
+  );
+}
+
+/** A folder row or card: dragged (when allowed) and dropped onto. */
+function useFolderDnd(folder: LibraryFolder, axis: "x" | "y") {
+  const dnd = useContext(DndConfig);
+  const drag = useFolderDraggable(
+    `folder:${folder.id}`,
+    {
+      subject: { type: "folder", projectId: dnd?.projectId ?? "", folderId: folder.id },
+      label: folder.name,
+      icon: Folder,
+    },
+    !dnd || !dnd.canDragFolders,
+  );
+  const drop = useFolderDroppable(
+    `into:${folder.id}`,
+    { target: { projectId: dnd?.projectId ?? null, folderId: folder.id }, label: folder.name, edges: axis },
+    !dnd,
+  );
+  return {
+    drag,
+    drop,
+    ref: (node: HTMLElement | null) => {
+      drag.setNodeRef(node);
+      drop.setNodeRef(node);
+    },
+  };
 }
 
 function PagerButton({
@@ -656,11 +722,12 @@ function Row({
   const access = ACCESS[row.access];
   actions = actions && !row.noActions;
   const act = useItemActions(row, workspaceId, actions, moveLabel);
+  const drag = useRowDrag(row, Icon);
 
   return (
-    <TableRow className="group">
+    <TableRow ref={drag.setNodeRef} {...drag.pointer} className={cn("group", drag.isDragging && "opacity-40")}>
       <TableCell className="max-w-0 py-3 pl-4 sm:w-[38%]">
-        <Link href={href} className="flex min-w-0 items-center gap-3">
+        <Link href={href} {...drag.handle} draggable={false} className="flex min-w-0 items-center gap-3">
           <span className="bg-muted grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border">
             {row.thumbnailUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -907,10 +974,18 @@ function Card({
   const access = ACCESS[row.access];
   actions = actions && !row.noActions;
   const act = useItemActions(row, workspaceId, actions, moveLabel);
+  const drag = useRowDrag(row, Icon);
 
   return (
-    <li className="group bg-card relative flex flex-col overflow-hidden rounded-xl border transition-shadow hover:shadow-md">
-      <Link href={href} className="flex flex-1 flex-col">
+    <li
+      ref={drag.setNodeRef}
+      {...drag.pointer}
+      className={cn(
+        "group bg-card relative flex flex-col overflow-hidden rounded-xl border transition-shadow hover:shadow-md",
+        drag.isDragging && "opacity-40",
+      )}
+    >
+      <Link href={href} {...drag.handle} draggable={false} className="flex flex-1 flex-col">
         {/* The picture: a canvas (or a stack's canvas), a note's opening, or the kind. */}
         <span className="bg-muted/40 relative block aspect-[16/10] overflow-hidden border-b">
           {row.thumbnailUrl ? (
@@ -1051,16 +1126,29 @@ function FolderRow({
   showProject: boolean;
   showKind: boolean;
 }) {
+  const { drag, drop, ref } = useFolderDnd(folder, "y");
   return (
-    <TableRow className="group cursor-pointer" onClick={() => onOpen(folder.id)}>
+    <TableRow
+      ref={ref}
+      {...drag.pointer}
+      className={cn(
+        "group cursor-pointer",
+        drag.isDragging && "opacity-40",
+        dropClasses(drop.zone, "y", true),
+      )}
+      onClick={() => onOpen(folder.id)}
+    >
       <TableCell className="max-w-0 py-3 pl-4 sm:w-[38%]">
         <button
           type="button"
+          {...drag.handle}
           // The row's click opens it; this keeps it reachable by keyboard.
           onClick={(e) => {
             e.stopPropagation();
             onOpen(folder.id);
           }}
+          // Space picks it up to drag; the keyup that follows isn't a click.
+          onKeyUp={(e) => isDragKeyUp(e) && e.preventDefault()}
           className="flex w-full min-w-0 items-center gap-3 text-left"
         >
           <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-md border">
@@ -1102,11 +1190,22 @@ function FolderCard({
   onOpen: (id: string) => void;
   menu?: ReactNode;
 }) {
+  const { drag, drop, ref } = useFolderDnd(folder, "x");
   return (
-    <li className="group bg-card relative flex items-center rounded-xl border transition-shadow hover:shadow-md">
+    <li
+      ref={ref}
+      {...drag.pointer}
+      className={cn(
+        "group bg-card relative flex items-center rounded-xl border transition-shadow hover:shadow-md",
+        drag.isDragging && "opacity-40",
+        dropClasses(drop.zone, "x"),
+      )}
+    >
       <button
         type="button"
+        {...drag.handle}
         onClick={() => onOpen(folder.id)}
+        onKeyUp={(e) => isDragKeyUp(e) && e.preventDefault()}
         className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
       >
         <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-md border">

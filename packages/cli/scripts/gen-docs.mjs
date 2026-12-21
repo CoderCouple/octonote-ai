@@ -66,16 +66,20 @@ octonote deck show dck_…                       # an outline of every slide`,
   {
     slug: "projects",
     title: "Projects",
-    blurb: "Folders for notes, canvases, stacks and decks. Refer to them by exact name or id.",
-    match: (n) => n.startsWith("project "),
+    blurb:
+      "Folders for notes, canvases, stacks and decks, with folders of their own inside (up to 10 levels). Refer to a project by exact name or id, and to a folder by id or path.",
+    match: (n) => n.startsWith("project ") || n.startsWith("folder "),
     example: `octonote project create "Architecture"
-octonote list --project "Architecture"`,
+octonote folder create "Q1/Research" --project "Architecture"   # makes Q1 too if missing
+octonote note create "Plan" --file plan.md --project "Architecture" --folder "Q1/Research"
+octonote move pag_… --folder "Q1"                                # a folder of its own project
+octonote project show "Architecture"                             # items and the folder tree`,
   },
   {
     slug: "organise",
     title: "Find & organise",
     blurb:
-      "Works on any item. The id says what it is: pag_ note, cnv_ canvas, stk_ (or older prj_) stack, ntb_ project, dck_ deck.",
+      "Works on any item. The id says what it is: pag_ note, cnv_ canvas, stk_ (or older prj_) stack, ntb_ project, dck_ deck (and fld_ for a folder inside a project).",
     match: (n) => ["list", "search", "open", "rename", "move", "delete", "recent", "activity"].includes(n),
     example: `octonote list --kind canvas
 octonote search onboarding

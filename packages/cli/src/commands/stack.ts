@@ -5,11 +5,12 @@
  * and `project show prj_…` land here too, with a warning.
  */
 import type { Command } from "commander";
-import { resolveProject, type Ctx } from "../core/context.js";
+import type { Ctx } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { parseFrontMatter } from "../core/frontmatter.js";
 import { readContent } from "../core/input.js";
-import { notebookAlias, projectOption, projectRef } from "../core/options.js";
+import { placement } from "../core/folders.js";
+import { folderOption, notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { emit, outputMode } from "../core/output.js";
 import { appUrl, parseRef } from "../core/refs.js";
 import { describeItem, item, setPublished } from "../core/resources.js";
@@ -40,6 +41,7 @@ export interface StackCreateOptions {
   canvasMermaid?: string;
   view?: string;
   project?: string;
+  folder?: string;
   notebook?: string;
   publish?: boolean;
 }
@@ -72,13 +74,12 @@ export async function createStack(
   const mermaid = opts.canvasMermaid
     ? await readContent({ file: opts.canvasMermaid })
     : null;
-  const folder = projectRef(opts);
-  const projectId = folder ? (await resolveProject(ctx, folder)).id : undefined;
+  const place = await placement(ctx, { project: projectRef(opts), folder: opts.folder });
   const ws = await ctx.workspaceId();
   const p = await ctx.api.post<Stack>(`/workspaces/${ws}/stacks`, {
     name: name.slice(0, 120),
     ...(opts.description ? { description: opts.description } : {}),
-    ...(projectId ? { projectId } : {}),
+    ...place,
   });
   try {
     await ctx.api.patch(`/stacks/${p.id}`, {
@@ -159,6 +160,7 @@ function addStackCommands(cmd: Command) {
     )
     .option("--view <view>", "what readers see first: notes | canvas | split (side by side)", "split")
     .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(folderOption())
     .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(

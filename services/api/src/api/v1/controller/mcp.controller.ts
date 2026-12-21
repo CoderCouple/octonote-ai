@@ -15,12 +15,13 @@ import { mcpResource, OAuthService } from "../../../service/oauth.service";
 import { VERSION_INFO } from "./mcp-version";
 import { DIAGRAM_SYNTAX } from "../../../service/lib/diagram-syntax";
 
-const INSTRUCTIONS = `Octonote holds the user's notes (markdown documents), canvases (diagrams), stacks (one note + one canvas side by side), decks (slides) and projects (folders that hold all of these). A project is a folder; a stack is one note and one canvas side by side.
+const INSTRUCTIONS = `Octonote holds the user's notes (markdown documents), canvases (diagrams), stacks (one note + one canvas side by side), decks (slides) and projects (folders that hold all of these). Inside a project, folders (up to 10 levels deep) organise its items.
 - Write notes in markdown: headings, lists, checklists, tables, code, quotes, images by URL, $inline math$, $$display math$$ and \`\`\`mermaid blocks.
 - Notes can embed live interactive blocks: explorable widgets with sliders and charts, infographics, flashcards, practice questions, quizzes, mind maps, matching, animated explainers and sandboxed mini-apps, each as a fence named after its kind holding JSON (\`\`\`quiz, \`\`\`widget…). Call interactive_block_format for the exact format before writing one; use them when doing teaches more than reading.
 - Draw canvases in octodraw diagram code (pass \`diagram\`): icons, nested groups, colours and labelled arrows, laid out for you. Call diagram_format once for the syntax. Fall back to a mermaid flowchart or class diagram (\`mermaid\`) only when diagram code can't express it; mermaid becomes plain editable shapes, and \`click Node href "https://…"\` lines make its boxes link somewhere (e.g. code on GitHub).
-- Ids carry their kind: pag_ note, cnv_ canvas, stk_ or prj_ stack, ntb_ project, dck_ deck. Projects can be named by exact name. (Projects used to be called notebooks, and stacks splits or projects: the ids didn't change.)
-- create_stack makes a note + canvas side by side; create_project makes a folder; put things in a project with \`project\`.
+- Ids carry their kind: pag_ note, cnv_ canvas, stk_ or prj_ stack, ntb_ project, dck_ deck, fld_ folder. Projects can be named by exact name, folders by their path inside the project ("Q1/Research"). (Projects used to be called notebooks, and stacks splits or projects: the ids didn't change.)
+- create_stack makes a note + canvas side by side; create_project makes a project; create_folder makes a folder inside one. Put things in a project with \`project\` and in one of its folders with \`folder\` (id, or path with \`project\`). fetch on a project shows its folder tree.
+- Folders are only for arranging: sharing and publishing happen on the whole project, and everything in its folders follows it. Deleting a folder moves what's inside up a level.
 - Always give the user the link (url, and publicUrl once published).
 - Publish, share, change link access or delete ONLY when the user explicitly asked for it.
 - Comments from the Octonote card: when the user asks you to apply their Octonote comments (ids look like cmt_…), call note_comment_get with those ids, then for each one call note_comment_apply with markdown that replaces exactly the selected part (keep what you weren't asked to change, keep the note's style), or note_comment_decline with a short reason. Don't use update_note for these. Afterwards reply in one short line; the card already shows the updated note.`;
@@ -58,9 +59,11 @@ const APP_ONLY = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true 
 const CARD = { ui: { resourceUri: PREVIEW_URI }, "ui/resourceUri": PREVIEW_URI, "openai/outputTemplate": PREVIEW_URI } as const;
 
 const id = z.string().describe("Octonote id: pag_… note, cnv_… canvas, stk_… or prj_… stack, ntb_… project, dck_… deck");
-/** Where to put a new item: `project` (a folder), or its old name `notebook`. */
+const folderArg = z.string().describe('A folder inside a project: its id (fld_…), or its path ("Q1/Research") together with project');
+/** Where to put a new item: `project` (or its old name `notebook`), and maybe one of its folders. */
 const placement = {
-  project: z.string().optional().describe("Put it in this project (a folder): id (ntb_…) or exact name"),
+  project: z.string().optional().describe("Put it in this project: id (ntb_…) or exact name"),
+  folder: folderArg.optional().describe('Put it in this folder of the project: id (fld_…), or path ("Q1/Research") with project'),
   notebook: z.string().optional().describe("Deprecated alias of project"),
 };
 const folderOf = (a: { project?: string; notebook?: string }) => a.project ?? a.notebook;
@@ -236,7 +239,7 @@ export class McpController {
       "fetch",
       {
         title: "Open an item",
-        description: "Read one item: a note's markdown, a stack's note, a project's contents, a deck's outline, or a canvas summary.",
+        description: "Read one item: a note's markdown, a stack's note, a project's contents as a folder tree, a deck's outline, or a canvas summary.",
         inputSchema: { id },
         annotations: READ,
         _meta: CARD,
@@ -254,13 +257,14 @@ export class McpController {
       "list_items",
       {
         title: "List items",
-        description: "List the user's items, newest first; optionally one kind, or the contents of one project (folder).",
+        description: "List the user's items, newest first; optionally one kind, or the contents of one project or one of its folders (each item carries its folderId).",
         inputSchema: {
           kind: z
             .enum(["note", "canvas", "stack", "project", "deck", "split", "notebook", "presentation"])
             .optional()
             .describe("stack: note + canvas side by side; project: a folder; deck: slides (split, notebook and presentation are their old names)"),
           project: z.string().optional().describe("Only items in this project (id or exact name)"),
+          folder: folderArg.optional().describe('Only items directly in this folder of the project: id (fld_…), or path with project ("/" is the top level)'),
           notebook: z.string().optional().describe("Deprecated alias of project"),
         },
         annotations: READ,
@@ -270,6 +274,7 @@ export class McpController {
           t.list(actor.id, {
             ...(args.kind ? { kind: kindFromLabel(args.kind) } : {}),
             ...(folderOf(args) ? { project: folderOf(args) } : {}),
+            ...(args.folder ? { folder: args.folder } : {}),
           }),
         )(),
     );
@@ -333,7 +338,7 @@ export class McpController {
         annotations: WRITE,
         _meta: CARD,
       },
-      async (args) => runCard(() => t.createNote(actor.id, { title: args.title, markdown: args.markdown, project: folderOf(args) }), (r) => r.id)(),
+      async (args) => runCard(() => t.createNote(actor.id, { title: args.title, markdown: args.markdown, project: folderOf(args), folder: args.folder }), (r) => r.id)(),
     );
     tool(
       "update_note",
@@ -367,7 +372,10 @@ export class McpController {
         _meta: CARD,
       },
       async (args) =>
-        runCard(() => t.createCanvas(actor.id, { title: args.title, diagram: args.diagram, mermaid: args.mermaid, project: folderOf(args) }), (r) => r.id)(),
+        runCard(
+          () => t.createCanvas(actor.id, { title: args.title, diagram: args.diagram, mermaid: args.mermaid, project: folderOf(args), folder: args.folder }),
+          (r) => r.id,
+        )(),
     );
     tool(
       "redraw_canvas",
@@ -395,6 +403,7 @@ export class McpController {
       canvas_mermaid?: string;
       view?: "notes" | "canvas" | "split";
       project?: string;
+      folder?: string;
       notebook?: string;
     }) =>
       t.createStack(actor.id, {
@@ -404,6 +413,7 @@ export class McpController {
         canvasMermaid: a.canvas_mermaid,
         view: a.view,
         project: folderOf(a),
+        folder: a.folder,
       });
     tool(
       "create_stack",
@@ -486,18 +496,63 @@ export class McpController {
       async (args) => run(() => t.createProject(actor.id, args))(),
     );
     tool(
+      "create_folder",
+      {
+        title: "Create a folder",
+        description:
+          "Create a folder inside a project, to arrange its notes, canvases, stacks and decks; folders nest up to 10 levels. Sharing and publishing stay on the project. Put items in it with `folder` on create_note, create_canvas, create_stack, create_deck or move.",
+        inputSchema: {
+          project: z.string().describe("The project: id (ntb_…) or exact name"),
+          name: z.string().min(1).max(120),
+          parent: folderArg.optional().describe('Inside this folder of the project: id (fld_…) or path ("Q1"); left out, at the top level'),
+        },
+        annotations: WRITE,
+      },
+      async (args) => run(() => t.createFolder(actor.id, args))(),
+    );
+    tool(
+      "rename_folder",
+      {
+        title: "Rename a folder",
+        description: "Rename a folder inside a project.",
+        inputSchema: {
+          folder: folderArg,
+          project: z.string().optional().describe("The project, when folder is a path"),
+          name: z.string().min(1).max(120),
+        },
+        annotations: WRITE,
+      },
+      async (args) => run(() => t.renameFolder(actor.id, args))(),
+    );
+    tool(
+      "delete_folder",
+      {
+        title: "Delete a folder",
+        description:
+          "Delete a folder ONLY when the user explicitly asked. Nothing inside is deleted: its items and sub-folders move up a level.",
+        inputSchema: {
+          folder: folderArg,
+          project: z.string().optional().describe("The project, when folder is a path"),
+        },
+        annotations: OVERWRITE,
+      },
+      async (args) => run(() => t.deleteFolder(actor.id, args))(),
+    );
+    tool(
       "rename",
-      { title: "Rename", description: "Rename a note, canvas, stack, project or deck.", inputSchema: { id, name: z.string() }, annotations: WRITE },
+      { title: "Rename", description: "Rename a note, canvas, stack, project, deck or folder (fld_…).", inputSchema: { id, name: z.string() }, annotations: WRITE },
       async (args) => run(() => t.rename(actor.id, args))(),
     );
     tool(
       "move",
       {
         title: "Move",
-        description: "Move a note, canvas, stack or deck into a project (a folder), or out of it (project: null).",
+        description:
+          'Move a note, canvas, stack or deck into a project, or out of it (project: null), and/or into one of its folders (folder: id, or path; "/" is the project\'s top level). A folder path without project means a folder of the item\'s own project. Given a folder id (fld_…) as id, moves that folder under `folder` in the same project.',
         inputSchema: {
-          id,
+          id: z.string().describe("Octonote id: pag_… note, cnv_… canvas, stk_… or prj_… stack, dck_… deck, or fld_… folder"),
           project: z.string().nullable().optional().describe("Project id or exact name; null takes it out"),
+          folder: folderArg.nullable().optional().describe('Folder of the project: id (fld_…) or path; "/" for its top level'),
           notebook: z.string().nullable().optional().describe("Deprecated alias of project"),
         },
         annotations: WRITE,
@@ -505,8 +560,9 @@ export class McpController {
       async (args) =>
         run(async () => {
           const target = args.project !== undefined ? args.project : args.notebook;
-          if (target === undefined) throw new Error("Where to? Pass project (id or exact name), or null to take it out.");
-          return t.move(actor.id, { id: args.id, project: target });
+          if (target === undefined && (args.folder === undefined || args.folder === null))
+            throw new Error("Where to? Pass project (id or exact name, or null to take it out) and/or folder.");
+          return t.move(actor.id, { id: args.id, project: target, folder: args.folder });
         })(),
     );
 
@@ -546,7 +602,7 @@ export class McpController {
       "delete",
       {
         title: "Delete",
-        description: "Delete a note, canvas, stack, project or deck. Deleting a project (folder) moves its items to the top level.",
+        description: "Delete a note, canvas, stack, project, deck or folder (fld_…). Deleting a project moves its items to the top level; deleting a folder moves what's in it up a level.",
         inputSchema: { id },
         annotations: OVERWRITE,
       },

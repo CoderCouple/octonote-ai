@@ -1,9 +1,9 @@
 ---
 title: "Projects"
-description: "Folders for notes, canvases, stacks and decks, which publish as a small website."
+description: "Folders for notes, canvases, stacks and decks, with folders of their own inside, which publish as a small website."
 ---
 
-A project is a folder for notes, canvases, stacks and decks. An item can be in one project at most, and projects can't be nested. (Projects used to be called notebooks.)
+A project is a folder for notes, canvases, stacks and decks. An item can be in one project at most, and projects can't be nested, but a project can hold [folders](#folders) to arrange what's inside. (Projects used to be called notebooks.)
 
 ## Move items in and out
 
@@ -11,9 +11,43 @@ Use **Move to project** on any item. Choose **No project** to move it back to th
 
 <Warning>Items inside a project are shared and published along with it. Moving something into a published project makes it public.</Warning>
 
+## Folders
+
+Folders arrange the items inside one project, like folders on your computer. They're only for arranging: who can open an item still depends on the project.
+
+### Make a folder
+
+In a project, choose **New folder**. To make one inside another folder, open that folder first. Folders nest up to **10 levels** deep, and a project can hold up to 200 folders in all. Anyone who can edit the project can make, rename, move and delete its folders.
+
+### Move things into folders
+
+Use **Move to folder** on any item in the project, or pick a folder in **Move to project**. You can also drag items and folders onto a folder. A folder can move inside another folder of the same project, but not into itself or one of its own folders, and not to another project.
+
+Moving an item to another project, or out of projects, takes it out of its folder.
+
+### Delete a folder
+
+Choose **Delete folder**. Only the folder is deleted: its items and its sub-folders move up one level, into the folder it was in or the project's top level. Nothing inside is deleted.
+
+### Sharing and publishing
+
+Folders have no sharing, link or publishing of their own. They share and publish with their project: everyone with access to the project sees every folder and everything inside, and publishing the project publishes every folder in it. On the published page, readers can open each folder.
+
+### From the CLI and assistants
+
+The `octonote` CLI has `octonote folder list|create|rename|move|delete`, and `--folder` on every create and on `move`. Name a folder by its id (`fld_…`) or its path inside the project, like `"Q1/Research"`:
+
+```bash
+octonote folder create "Q1/Research" --project "Course"
+octonote note create "Plan" --file plan.md --project "Course" --folder "Q1/Research"
+octonote move pag_… --folder "Q1"
+```
+
+Assistant apps (Claude, ChatGPT) have `create_folder`, `rename_folder` and `delete_folder`, and take `folder` the same way.
+
 ## Delete a project
 
-Only the project is deleted. Everything inside moves back to the top level. Only the owner can delete a project.
+Only the project is deleted. Everything inside moves back to the top level, and its folders go. Only the owner can delete a project.
 
 ## Grid or table
 

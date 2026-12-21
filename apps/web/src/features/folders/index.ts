@@ -7,3 +7,6 @@ export { DeleteFolderDialog } from "./components/delete-folder-dialog";
 export { MoveFolderDialog } from "./components/move-folder-dialog";
 export { FolderTreeOptions } from "./components/folder-tree-options";
 export { canMoveFolderTo, canNestUnder, depthOf } from "./lib/tree";
+export { FolderDnd, dropClasses, isDragKeyUp, useFolderDraggable, useFolderDroppable, type DragData, type DropData } from "./components/folder-dnd";
+export { planDrop, OTHER_PROJECT, withOrder, type DropPlan } from "./lib/dnd";
+export { moveFolderClientApi, reorderFoldersClientApi } from "./api/folders-client-api";

@@ -7,6 +7,7 @@
  */
 import { Option, type Command } from "commander";
 import { resolveProject, type Ctx } from "../core/context.js";
+import { flatten, folderOut, folderTree, renderFolderTree, type FolderRow } from "../core/folders.js";
 import { emit, table, warn } from "../core/output.js";
 import { describeItem, item, type Item } from "../core/resources.js";
 import { action } from "../core/run.js";
@@ -26,6 +27,8 @@ interface Entry {
   id: string;
   title?: string;
   name?: string;
+  projectId?: string | null;
+  folderId?: string | null;
   updatedAt?: string;
   publishedAt?: string | null;
 }
@@ -36,6 +39,8 @@ interface Contents {
   canvases: Entry[];
   stacks: Entry[];
   decks?: Entry[];
+  /** Flat (parent, then position); older APIs leave it out. */
+  folders?: FolderRow[];
 }
 
 /** Options of the old `project create` (now `stack create`), in the order they're named in the warning. */
@@ -147,9 +152,12 @@ async function showFolder(ctx: Ctx, ref: string) {
       ...item(ctx, kind, r),
       published: Boolean(r.publishedAt ?? c.project.publishedAt),
     }));
+  const folders = c.folders ?? [];
   emit(
     {
       ...item(ctx, "project", c.project),
+      // Depth first, each with its path; items carry their folderId.
+      folders: flatten(folderTree(folders)).map((f) => folderOut(ctx, f, folders)),
       items: [
         ...inside("page", c.notes),
         ...inside("canvas", c.canvases),
@@ -157,7 +165,14 @@ async function showFolder(ctx: Ctx, ref: string) {
         ...inside("deck", c.decks ?? []),
       ],
     },
-    (d) => `${renderProject(d.title, d.items)}\n\n${dimUrl(d.url)}`,
+    (d) =>
+      [
+        renderProject(d.title, d.items),
+        d.folders.length ? `Folders\n\n${renderFolderTree(folders, d.items)}` : "",
+        dimUrl(d.url),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
   );
 }
 

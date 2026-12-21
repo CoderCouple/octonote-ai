@@ -21,3 +21,8 @@ export function projectRef(opts: {
 }): string | undefined {
   return opts.project ?? opts.notebook;
 }
+
+/** A folder inside the project: id (fld_…), or path ("Q1/Research") with --project. */
+export function folderOption(description = 'put it in a folder of the project: id (fld_…) or path like "Q1/Research" (with --project)'): Option {
+  return new Option("--folder <folder>", description);
+}

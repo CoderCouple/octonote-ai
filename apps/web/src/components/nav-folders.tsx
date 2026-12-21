@@ -2,7 +2,7 @@
 
 import { buildFolderTree, type FolderTreeNode } from "@octonote/shared";
 import type { FolderDto } from "@octonote/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronRight,
   Columns2,
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -43,11 +43,22 @@ import { listStacksClientApi } from "@/features/stacks/api/stacks-client-api";
 import { stackKeys } from "@/features/stacks/constants";
 import { studioApi, studioKeys } from "@/features/studio/api";
 import { KIND_ICON as STUDIO_KIND_ICON } from "@/features/studio/kinds";
-import { useWorkspaceFolders } from "@/features/folders/hooks/use-folder-tree";
-import { createResource } from "@/features/library/operations";
+import { invalidateItemLists, useInvalidateFolders, useWorkspaceFolders } from "@/features/folders/hooks/use-folder-tree";
+import { moveFolderClientApi, reorderFoldersClientApi } from "@/features/folders/api/folders-client-api";
+import {
+  dropClasses,
+  FolderDnd,
+  isDragKeyUp,
+  useFolderDraggable,
+  useFolderDroppable,
+  type DragData,
+} from "@/features/folders/components/folder-dnd";
+import type { DropPlan } from "@/features/folders/lib/dnd";
+import { createResource, moveLibraryItem } from "@/features/library/operations";
 import { cn } from "@/lib/utils";
 
 interface Entry {
+  kind: "page" | "canvas" | "deck" | "stack" | "studio";
   id: string;
   title: string;
   href: string;
@@ -130,11 +141,12 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
 
   const byFolder = useMemo(() => {
     const entries: Entry[] = [
-      ...(notes.data ?? []).map((n) => ({ id: n.id, title: n.title, href: `/n/${n.id}`, icon: FileText, projectId: n.projectId, folderId: n.folderId ?? null })),
-      ...(canvases.data ?? []).map((c) => ({ id: c.id, title: c.title, href: `/c/${c.id}`, icon: LayoutGrid, projectId: c.projectId, folderId: c.folderId ?? null })),
-      ...(decks.data ?? []).map((d) => ({ id: d.id, title: d.title, href: `/d/${d.id}`, icon: Presentation, projectId: d.projectId, folderId: d.folderId ?? null })),
-      ...(stacks.data ?? []).map((s) => ({ id: s.id, title: s.name, href: `/stack/${s.id}`, icon: Columns2, projectId: s.projectId, folderId: s.folderId ?? null })),
+      ...(notes.data ?? []).map((n) => ({ kind: "page" as const, id: n.id, title: n.title, href: `/n/${n.id}`, icon: FileText, projectId: n.projectId, folderId: n.folderId ?? null })),
+      ...(canvases.data ?? []).map((c) => ({ kind: "canvas" as const, id: c.id, title: c.title, href: `/c/${c.id}`, icon: LayoutGrid, projectId: c.projectId, folderId: c.folderId ?? null })),
+      ...(decks.data ?? []).map((d) => ({ kind: "deck" as const, id: d.id, title: d.title, href: `/d/${d.id}`, icon: Presentation, projectId: d.projectId, folderId: d.folderId ?? null })),
+      ...(stacks.data ?? []).map((s) => ({ kind: "stack" as const, id: s.id, title: s.name, href: `/stack/${s.id}`, icon: Columns2, projectId: s.projectId, folderId: s.folderId ?? null })),
       ...(studio.data?.items ?? []).map((it) => ({
+        kind: "studio" as const,
         id: it.id,
         title: it.title,
         href: `/workspace/interactivity/${it.id}`,
@@ -171,42 +183,69 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
   const countIn = (id: string, nodes: readonly FolderTreeNode<FolderDto>[]): number =>
     (byFolder.get(id)?.length ?? 0) + nodes.reduce((sum, n) => sum + countIn(n.folder.id, n.children), 0);
 
+  const queryClient = useQueryClient();
+  const invalidateFolders = useInvalidateFolders();
+  // Opens a folder or project (never closes it): while dragging over it, and after dropping in.
+  const openWhileDragging = useCallback(
+    (id: string) =>
+      setOpen((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [...prev, id];
+        try {
+          localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+        } catch {
+          // Private mode: the tree just won't remember.
+        }
+        return next;
+      }),
+    [],
+  );
+  const treeFor = useCallback((projectId: string) => trees.get(projectId) ?? [], [trees]);
+
+  // Drag and drop inside one project; FolderDnd refuses drops on another project.
+  async function onDrop(drag: DragData, plan: Exclude<DropPlan, { kind: "none" | "refused" }>) {
+    if (plan.kind === "move-item") {
+      const entry = drag.payload as Entry;
+      await moveLibraryItem(entry.kind, entry.id, plan.projectId, plan.folderId);
+      toast.success(plan.folderId ? "Moved to folder." : "Moved to the project's top level.");
+      await invalidateItemLists(queryClient);
+      router.refresh();
+      return;
+    }
+    if (drag.subject.type !== "folder") return;
+    const { folderId, projectId } = drag.subject;
+    try {
+      if (plan.move) await moveFolderClientApi(folderId, plan.parentId);
+      if (plan.order) await reorderFoldersClientApi(projectId, plan.order);
+    } finally {
+      void invalidateFolders();
+    }
+    if (plan.move) toast.success(plan.parentId ? "Moved to folder." : "Moved to the project's top level.");
+    if (plan.parentId) openWhileDragging(plan.parentId);
+  }
+
   const itemRows = (items: Entry[]) =>
     items.map((e) => (
-      <SidebarMenuSubItem key={e.id}>
-        <SidebarMenuSubButton asChild isActive={pathname === e.href || pathname.startsWith(`${e.href}/`)}>
-          <Link href={e.href} title={e.title || "Untitled"}>
-            <e.icon strokeWidth={1.8} />
-            <span>{e.title || "Untitled"}</span>
-          </Link>
-        </SidebarMenuSubButton>
-      </SidebarMenuSubItem>
+      <EntryRow key={e.id} entry={e} active={pathname === e.href || pathname.startsWith(`${e.href}/`)} />
     ));
 
   /** A folder inside a project: click opens or closes it here, double-click opens it on the project page. */
   const folderBranch = (projectId: string, node: FolderTreeNode<FolderDto>): React.ReactNode => {
-    const { id, name } = node.folder;
+    const { id } = node.folder;
     const isOpen = open.includes(id);
-    const Icon = isOpen ? FolderOpen : Folder;
     const items = byFolder.get(id) ?? [];
     const count = countIn(id, node.children);
     return (
       <SidebarMenuSubItem key={id}>
-        <SidebarMenuSubButton asChild>
-          <button
-            type="button"
-            onClick={() => toggle(id)}
-            onDoubleClick={() => router.push(`/project/${projectId}?folder=${id}`)}
-            title="Double-click to open"
-            aria-expanded={isOpen}
-            className="w-full"
-          >
-            <ChevronRight className={cn("text-muted-foreground transition-transform", isOpen && "rotate-90")} />
-            <Icon strokeWidth={1.8} />
-            <span className="min-w-0 flex-1 truncate text-left">{name}</span>
-            <span className="text-muted-foreground ml-auto text-xs tabular-nums">{count || ""}</span>
-          </button>
-        </SidebarMenuSubButton>
+        <FolderRowButton
+          projectId={projectId}
+          folder={node.folder}
+          isOpen={isOpen}
+          count={count}
+          onToggle={() => toggle(id)}
+          onOpenPage={() => router.push(`/project/${projectId}?folder=${id}`)}
+          onDragHold={() => openWhileDragging(id)}
+        />
         {isOpen ? (
           // Each level indents a little less than the project's own list, so deep trees still fit.
           <SidebarMenuSub className="mr-0 ml-2 pr-0 pl-1.5">
@@ -231,25 +270,22 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
     tree: readonly FolderTreeNode<FolderDto>[] = [],
   ) => {
     const isOpen = open.includes(id);
-    const Icon = isOpen ? openIcon : icon;
     const active = href !== null && pathname === href;
     const count = items.length + tree.reduce((sum, n) => sum + countIn(n.folder.id, n.children), 0);
     return (
       <SidebarMenuItem key={id}>
-        <SidebarMenuButton
-          isActive={active}
-          onClick={() => toggle(id)}
-          // Double-click opens the project (the two clicks toggle it back as it was).
-          onDoubleClick={href ? () => router.push(href) : undefined}
-          title={href ? "Double-click to open" : undefined}
-          aria-expanded={isOpen}
-          className="h-8 gap-2 rounded-md px-2 text-sm [&>svg]:size-4"
-        >
-          <ChevronRight className={cn("text-muted-foreground transition-transform", isOpen && "rotate-90")} />
-          <Icon strokeWidth={1.8} />
-          <span className="truncate">{name}</span>
-          <span className="text-muted-foreground ml-auto text-xs tabular-nums">{count || ""}</span>
-        </SidebarMenuButton>
+        <ProjectRowButton
+          // "Not in a project" is a drop target too, so dropping there shows it's not allowed.
+          projectId={id === LOOSE ? null : id}
+          name={name}
+          icon={isOpen ? openIcon : icon}
+          isOpen={isOpen}
+          active={active}
+          count={count}
+          onToggle={() => toggle(id)}
+          onOpenPage={href ? () => router.push(href) : undefined}
+          onDragHold={() => openWhileDragging(id)}
+        />
         {isOpen ? (
           <SidebarMenuSub className="mr-0 pr-0">
             {tree.map((n) => folderBranch(id, n))}
@@ -265,26 +301,165 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
 
   return (
     <SidebarGroup aria-label="Projects" className="px-3 pt-2">
-      <SidebarMenu className="gap-0.5">
-        {loading ? (
-          Array.from({ length: 4 }, (_, i) => (
-            <SidebarMenuItem key={i}>
-              <SidebarMenuSkeleton showIcon />
-            </SidebarMenuItem>
-          ))
-        ) : (
-          <>
-            {sortedProjects.map((p) =>
-              branch(p.id, p.name, `/project/${p.id}`, Folder, FolderOpen, byFolder.get(p.id) ?? [], trees.get(p.id)),
-            )}
-            {sortedProjects.length === 0 ? (
-              <li className="text-muted-foreground px-2.5 py-1 text-xs">No projects yet</li>
-            ) : null}
-            {loose.length ? branch(LOOSE, "Not in a project", null, Inbox, Inbox, loose) : null}
-            <NewProjectRow workspaceId={workspaceId} />
-          </>
-        )}
-      </SidebarMenu>
+      <FolderDnd treeFor={treeFor} onDrop={onDrop}>
+        <SidebarMenu className="gap-0.5">
+          {loading ? (
+            Array.from({ length: 4 }, (_, i) => (
+              <SidebarMenuItem key={i}>
+                <SidebarMenuSkeleton showIcon />
+              </SidebarMenuItem>
+            ))
+          ) : (
+            <>
+              {sortedProjects.map((p) =>
+                branch(p.id, p.name, `/project/${p.id}`, Folder, FolderOpen, byFolder.get(p.id) ?? [], trees.get(p.id)),
+              )}
+              {sortedProjects.length === 0 ? (
+                <li className="text-muted-foreground px-2.5 py-1 text-xs">No projects yet</li>
+              ) : null}
+              {loose.length ? branch(LOOSE, "Not in a project", null, Inbox, Inbox, loose) : null}
+              <NewProjectRow workspaceId={workspaceId} />
+            </>
+          )}
+        </SidebarMenu>
+      </FolderDnd>
     </SidebarGroup>
+  );
+}
+
+/** While something is held over a closed folder or project, it opens after a moment. */
+function useOpenOnHold(holding: boolean, open: () => void) {
+  const latest = useRef(open);
+  latest.current = open;
+  useEffect(() => {
+    if (!holding) return;
+    const t = setTimeout(() => latest.current(), 600);
+    return () => clearTimeout(t);
+  }, [holding]);
+}
+
+/** An item in the tree; it drags to folders of its own project (items in no project don't drag). */
+function EntryRow({ entry, active }: { entry: Entry; active: boolean }) {
+  const drag = useFolderDraggable(
+    `nav-item:${entry.kind}:${entry.id}`,
+    {
+      subject: { type: "item", projectId: entry.projectId, folderId: entry.folderId },
+      label: entry.title || "Untitled",
+      icon: entry.icon,
+      payload: entry,
+    },
+    !entry.projectId,
+  );
+  return (
+    <SidebarMenuSubItem ref={drag.setNodeRef} {...drag.pointer} className={cn(drag.isDragging && "opacity-40")}>
+      <SidebarMenuSubButton asChild isActive={active}>
+        <Link href={entry.href} title={entry.title || "Untitled"} draggable={false} {...drag.handle}>
+          <entry.icon strokeWidth={1.8} />
+          <span>{entry.title || "Untitled"}</span>
+        </Link>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
+}
+
+function FolderRowButton({
+  projectId,
+  folder,
+  isOpen,
+  count,
+  onToggle,
+  onOpenPage,
+  onDragHold,
+}: {
+  projectId: string;
+  folder: FolderDto;
+  isOpen: boolean;
+  count: number;
+  onToggle: () => void;
+  onOpenPage: () => void;
+  onDragHold: () => void;
+}) {
+  const Icon = isOpen ? FolderOpen : Folder;
+  const drag = useFolderDraggable(`nav-folder:${folder.id}`, {
+    subject: { type: "folder", projectId, folderId: folder.id },
+    label: folder.name,
+    icon: Folder,
+  });
+  const drop = useFolderDroppable(`nav-into:${folder.id}`, {
+    target: { projectId, folderId: folder.id },
+    label: folder.name,
+    edges: "y",
+  });
+  useOpenOnHold(drop.zone === "into" && !isOpen, onDragHold);
+  return (
+    <SidebarMenuSubButton asChild className={cn(drag.isDragging && "opacity-40", dropClasses(drop.zone))}>
+      <button
+        ref={(node) => {
+          drag.setNodeRef(node);
+          drop.setNodeRef(node);
+        }}
+        type="button"
+        {...drag.pointer}
+        {...drag.handle}
+        onClick={onToggle}
+        onDoubleClick={onOpenPage}
+        // Space picks it up to drag; the keyup that follows isn't a click.
+        onKeyUp={(e) => isDragKeyUp(e) && e.preventDefault()}
+        title="Double-click to open"
+        aria-expanded={isOpen}
+        className="w-full"
+      >
+        <ChevronRight className={cn("text-muted-foreground transition-transform", isOpen && "rotate-90")} />
+        <Icon strokeWidth={1.8} />
+        <span className="min-w-0 flex-1 truncate text-left">{folder.name}</span>
+        <span className="text-muted-foreground ml-auto text-xs tabular-nums">{count || ""}</span>
+      </button>
+    </SidebarMenuSubButton>
+  );
+}
+
+/** A project's row: things dropped on it go to its top level (from inside that project only). */
+function ProjectRowButton({
+  projectId,
+  name,
+  icon: Icon,
+  isOpen,
+  active,
+  count,
+  onToggle,
+  onOpenPage,
+  onDragHold,
+}: {
+  projectId: string | null;
+  name: string;
+  icon: LucideIcon;
+  isOpen: boolean;
+  active: boolean;
+  count: number;
+  onToggle: () => void;
+  onOpenPage?: () => void;
+  onDragHold: () => void;
+}) {
+  const drop = useFolderDroppable(`nav-root:${projectId ?? LOOSE}`, {
+    target: { projectId, folderId: null },
+    label: name,
+  });
+  useOpenOnHold(drop.zone === "into" && !isOpen, onDragHold);
+  return (
+    <SidebarMenuButton
+      ref={drop.setNodeRef}
+      isActive={active}
+      onClick={onToggle}
+      // Double-click opens the project (the two clicks toggle it back as it was).
+      onDoubleClick={onOpenPage}
+      title={onOpenPage ? "Double-click to open" : undefined}
+      aria-expanded={isOpen}
+      className={cn("h-8 gap-2 rounded-md px-2 text-sm [&>svg]:size-4", dropClasses(drop.zone))}
+    >
+      <ChevronRight className={cn("text-muted-foreground transition-transform", isOpen && "rotate-90")} />
+      <Icon strokeWidth={1.8} />
+      <span className="truncate">{name}</span>
+      <span className="text-muted-foreground ml-auto text-xs tabular-nums">{count || ""}</span>
+    </SidebarMenuButton>
   );
 }

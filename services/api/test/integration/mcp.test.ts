@@ -40,6 +40,7 @@ beforeEach(async () => {
     h.figures,
     undefined,
     h.decks,
+    h.folders,
   );
   const controller = new McpController(h.oauth, tools, h.activity, h.noteComments, new ComposeAiService(), {} as never);
   app = Fastify();
@@ -348,6 +349,86 @@ describe("mcp server", () => {
 
     const missing = await call(client, "create_note", { title: "x", project: "Nope" });
     expect(missing.json.message).toMatch(/No project named "Nope"/);
+    await client.close();
+  });
+
+  it("makes folders inside a project and puts items in them by id or path", async () => {
+    const client = await connect(await tokenFor(alice.id));
+    const { tools } = await client.listTools();
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    for (const name of ["create_folder", "rename_folder", "delete_folder"]) expect(byName[name], name).toBeTruthy();
+    expect(byName.delete_folder!.annotations?.destructiveHint).toBe(true);
+    for (const name of ["create_note", "create_canvas", "create_stack", "create_deck", "move", "list_items"])
+      expect(Object.keys(byName[name]!.inputSchema.properties ?? {}), name).toContain("folder");
+
+    const project = (await call(client, "create_project", { name: "Course" })).json;
+    const q1 = (await call(client, "create_folder", { project: "Course", name: "Q1" })).json;
+    expect(q1).toMatchObject({ kind: "folder", name: "Q1", projectId: project.id, parentId: null, path: "Q1" });
+    expect(q1.id).toMatch(/^fld_/);
+    expect(q1.url).toContain(`/project/${project.id}?folder=${q1.id}`);
+    const research = (await call(client, "create_folder", { project: project.id, name: "Research", parent: "Q1" })).json;
+    expect(research).toMatchObject({ parentId: q1.id, path: "Q1/Research" });
+
+    // By path (with the project), by id alone (which picks the project), and "/" for the top level.
+    const note = (await call(client, "create_note", { title: "Plan", markdown: "Steps.", project: "Course", folder: "q1/research" })).json;
+    expect(note).toMatchObject({ projectId: project.id, folderId: research.id });
+    const canvas = (await call(client, "create_canvas", { title: "Map", mermaid: "graph TD\n  A-->B", folder: q1.id })).json;
+    expect(canvas).toMatchObject({ projectId: project.id, folderId: q1.id });
+    const stack = (await call(client, "create_stack", { title: "Auth", project: "Course", folder: "Q1" })).json;
+    expect(stack).toMatchObject({ projectId: project.id, folderId: q1.id });
+    const deck = (await call(client, "create_deck", { title: "Slides", markdown: "# One", project: "Course", folder: "/" })).json;
+    expect(deck).toMatchObject({ projectId: project.id, folderId: null });
+
+    const noProject = await call(client, "create_note", { title: "x", folder: "Q1" });
+    expect(noProject.isError).toBe(true);
+    expect(noProject.json.message).toMatch(/needs its project/);
+    const wrongPath = await call(client, "create_note", { title: "x", project: "Course", folder: "Q1/Nope" });
+    expect(wrongPath.json.message).toMatch(/No folder named "Nope" in "Q1"/);
+
+    // fetch shows the tree; list_items filters by folder.
+    const tree = (await call(client, "fetch", { id: project.id })).json.text;
+    expect(tree).toContain("holds 4 item(s) in 2 folder(s)");
+    expect(tree).toContain(`- folder ${q1.id}: Q1/\n  - folder ${research.id}: Research/\n    - note ${note.id}: Plan`);
+    expect(tree).toContain(`\n- deck ${deck.id}: Slides`);
+    const inQ1 = (await call(client, "list_items", { project: "Course", folder: "Q1" })).json;
+    expect(inQ1.map((i: { id: string }) => i.id).sort()).toEqual([canvas.id, stack.id].sort());
+    expect((await call(client, "list_items", { folder: research.id })).json.map((i: { id: string }) => i.id)).toEqual([note.id]);
+    expect((await call(client, "list_items", { project: "Course", folder: "/" })).json.map((i: { id: string }) => i.id)).toEqual([deck.id]);
+
+    // move: a path alone means a folder of the item's own project; "/" is its top level.
+    expect((await call(client, "move", { id: deck.id, folder: "Q1/Research" })).json).toMatchObject({ projectId: project.id, folderId: research.id });
+    expect((await call(client, "move", { id: deck.id, folder: "/" })).json).toMatchObject({ projectId: project.id, folderId: null });
+    expect((await call(client, "move", { id: note.id, project: null })).json).toMatchObject({ projectId: null, folderId: null });
+    expect((await call(client, "move", { id: note.id, folder: "Q1" })).json.message).toMatch(/isn't in a project yet/);
+    expect((await call(client, "move", { id: note.id, folder: q1.id })).json).toMatchObject({ projectId: project.id, folderId: q1.id });
+
+    // Folders move, rename and delete (what's inside moves up a level).
+    expect((await call(client, "move", { id: research.id, folder: "/" })).json).toMatchObject({ parentId: null, path: "Research" });
+    expect((await call(client, "move", { id: q1.id, folder: "Research" })).json).toMatchObject({ parentId: research.id, path: "Research/Q1" });
+    expect((await call(client, "move", { id: research.id, folder: "Research/Q1" })).json.message).toMatch(/can't go inside itself/);
+    expect((await call(client, "rename_folder", { project: "Course", folder: "Research/Q1", name: "Spring" })).json.path).toBe("Research/Spring");
+    expect((await call(client, "rename", { id: research.id, name: "Notes" })).json.name).toBe("Notes");
+    const gone = (await call(client, "delete_folder", { folder: q1.id })).json;
+    expect(gone).toMatchObject({ id: q1.id, deleted: true });
+    const after = await h.projects.getContents(project.id, alice.id);
+    expect(after.folders.map((f) => f.id)).toEqual([research.id]);
+    expect(after.canvases[0]!.folderId).toBe(research.id);
+    expect(after.notes.map((n) => n.folderId)).toEqual([research.id]);
+
+    // Folders follow the project's access: a stranger learns nothing, a viewer can read but not change them.
+    const other = await connect(await tokenFor(bob.id));
+    const stranger = await call(other, "create_folder", { project: project.id, name: "Mine" });
+    expect(stranger.isError).toBe(true);
+    expect(stranger.json.message).toBe("Resource not found.");
+    expect((await call(other, "list_items", { folder: research.id })).isError).toBe(true);
+    await h.shares.add({ resourceKind: "project", resourceId: project.id, email: bob.email, role: "viewer" }, alice);
+    expect((await call(other, "list_items", { folder: research.id })).json.map((i: { id: string }) => i.id).sort()).toEqual(
+      [canvas.id, note.id, stack.id].sort(),
+    );
+    expect((await call(other, "rename_folder", { folder: research.id, name: "Bob's" })).isError).toBe(true);
+    expect((await call(other, "delete", { id: research.id })).isError).toBe(true);
+    expect((await h.folders.list(project.id, alice.id)).map((f) => f.name)).toEqual(["Notes"]);
+    await other.close();
     await client.close();
   });
 

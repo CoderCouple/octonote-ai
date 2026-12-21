@@ -25,6 +25,7 @@ octonote deck create [title] [options]
 | <code>-f, --file &lt;path&gt;</code> | slide markdown file ("-" for stdin) |
 | <code>--stdin</code> | read slide markdown from stdin |
 | <code>-p, --project &lt;project&gt;</code> | put it in a project (id or exact name) |
+| <code>--folder &lt;folder&gt;</code> | put it in a folder of the project: id (fld_…) or path like "Q1/Research" (with --project) |
 | <code>--publish</code> | publish it to the web and print the public URL |
 
 ## deck from
@@ -44,6 +45,7 @@ octonote deck from <source> [options]
 | <code>--ai</code> | let AI design it: short points, the presenter notes, the blocks kept (uses the AI allowance; takes about half a minute) |
 | <code>-t, --title &lt;title&gt;</code> | title (default: the source's) |
 | <code>-p, --project &lt;project&gt;</code> | put it in a project (default: the source's) |
+| <code>--folder &lt;folder&gt;</code> | put it in a folder of the project: id (fld_…) or path (with --project); default: the source's folder |
 | <code>--publish</code> | publish it to the web and print the public URL |
 
 ## deck show

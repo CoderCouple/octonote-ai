@@ -105,3 +105,20 @@ describe("API address", () => {
     );
   });
 });
+
+describe("folder tree", () => {
+  it("never loops, keeps orphans, and renders items under their folders", async () => {
+    const { folderTree, flatten, folderPath, renderFolderTree, pathParts } = await import("./folders.js");
+    const f = (id: string, parentId: string | null, name: string, position = 0) => ({ id, projectId: "ntb_x", parentId, name, position });
+    const all = [f("a", null, "A"), f("b", "a", "B"), f("c", "d", "C"), f("d", "c", "D"), f("e", "missing", "E", 5)];
+    expect(flatten(folderTree(all)).map((x) => x.id).sort()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(folderPath("b", all)).toBe("A/B");
+    expect(pathParts(" Q1 / Research/ ")).toEqual(["Q1", "Research"]);
+    expect(pathParts("/")).toEqual([]);
+    const text = renderFolderTree([f("a", null, "A"), f("b", "a", "B")], [
+      { kind: "note", id: "pag_1", title: "N", folderId: "b" },
+      { kind: "canvas", id: "cnv_1", title: "C", folderId: null },
+    ]);
+    expect(text.split("\n")).toEqual(["▸ A/  a", "  ▸ B/  b", "    note N  pag_1", "canvas C  cnv_1"]);
+  });
+});

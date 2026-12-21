@@ -13,8 +13,10 @@ import { WorkspaceMembersRepository } from "../db/repository/workspace-members.r
 import type { ResourceKind } from "../model/sharing.model";
 import { CanvasDiagramService } from "./canvas-diagram.service";
 import { CanvasesService } from "./canvases.service";
-import { figureApiId } from "@octonote/shared";
+import { buildFolderTree, figureApiId, type FolderTreeNode } from "@octonote/shared";
 import { FiguresService } from "./figures.service";
+import { FoldersService } from "./folders.service";
+import type { Folder } from "../model/folder.model";
 import { canvasOutline, type CanvasOutline } from "./lib/canvas-outline";
 import { resourceUrl } from "./lib/resource-url";
 import { ProjectsService } from "./projects.service";
@@ -42,7 +44,28 @@ export interface ItemRef {
   title: string;
   url: string;
   projectId?: string | null;
+  /** The folder of its project it sits in (null at the project's top level). */
+  folderId?: string | null;
   updatedAt?: string;
+}
+
+/** A folder inside a project, as tools return it. */
+export interface FolderRef {
+  kind: "folder";
+  id: string;
+  name: string;
+  projectId: string;
+  parentId: string | null;
+  /** Its path inside the project, e.g. "Q1/Research". */
+  path: string;
+  /** The project page opened at this folder. */
+  url: string;
+}
+
+/** Where an item goes: a project, and maybe one of its folders. */
+interface Placement {
+  projectId?: string;
+  folderId?: string;
 }
 
 /** Kind by id prefix. Stacks made before 2026-12-20 have prj_ ids, newer ones stk_. */
@@ -144,7 +167,7 @@ const BLOCK_NAME: Record<string, string> = {
 export function kindOf(id: string): ResourceKind {
   const kind = KIND_BY_PREFIX[id.slice(0, 3)];
   if (!kind || id[3] !== "_") {
-    throw BadRequest(`"${id}" isn't an Octonote id. Ids look like pag_… (note), cnv_… (canvas), stk_… or prj_… (stack), ntb_… (project) or dck_… (deck).`);
+    throw BadRequest(`"${id}" isn't an Octonote id. Ids look like pag_… (note), cnv_… (canvas), stk_… or prj_… (stack), ntb_… (project), dck_… (deck) or fld_… (folder).`);
   }
   return kind;
 }
@@ -172,7 +195,14 @@ export class McpToolsService {
     private readonly figures: FiguresService,
     @Optional() private readonly videos?: VideosService,
     @Optional() private readonly decksService?: DecksService,
+    @Optional() private readonly foldersService?: FoldersService,
   ) {}
+
+  /** Folders; absent only in tests that don't wire them. */
+  private get folders(): FoldersService {
+    if (!this.foldersService) throw BadRequest("Folders aren't available here.");
+    return this.foldersService;
+  }
 
   /** Decks; absent only in tests that don't wire them. */
   private get decks(): DecksService {
@@ -268,17 +298,124 @@ export class McpToolsService {
     throw BadRequest(`More than one project is named "${nameOrId}"; use its id.`);
   }
 
+  /**
+   * A folder by id (fld_…) or by its path inside a project ("Q1/Research",
+   * names matched exactly, else ignoring case). "/" or "" is the project's
+   * top level (folder null). A path needs its project; an id finds its own.
+   * Reads go through FoldersService, so only people who can see the project
+   * learn anything about its folders.
+   */
+  async resolveFolder(
+    userId: string,
+    ref: string,
+    project?: string,
+    workspaceId?: string,
+  ): Promise<{ projectId: string; folder: Folder | null; folders: Folder[] }> {
+    const wanted = project ? await this.resolveProject(userId, project, workspaceId) : undefined;
+    if (ref.startsWith("fld_")) {
+      const folder = await this.folders.get(ref, userId);
+      if (wanted && folder.projectId !== wanted) throw BadRequest("That folder is in a different project.");
+      return { projectId: folder.projectId, folder, folders: await this.folders.list(folder.projectId, userId) };
+    }
+    if (!wanted) throw BadRequest(`A folder path ("${ref}") needs its project: pass project too, or use the folder's id (fld_…).`);
+    const folders = await this.folders.list(wanted, userId);
+    const parts = folderPathParts(ref);
+    let parent: Folder | null = null;
+    for (const [i, part] of parts.entries()) {
+      const siblings = folders.filter((f) => f.parentId === (parent?.id ?? null));
+      const exact = siblings.filter((f) => f.name === part);
+      const loose = exact.length ? exact : siblings.filter((f) => f.name.toLowerCase() === part.toLowerCase());
+      const where = i === 0 ? "at the project's top level" : `in "${parts.slice(0, i).join("/")}"`;
+      if (!loose.length) throw NotFound(`No folder named "${part}" ${where}. fetch the project to see its folders.`);
+      if (loose.length > 1) throw BadRequest(`More than one folder is named "${part}" ${where}; use its id.`);
+      parent = loose[0]!;
+    }
+    return { projectId: wanted, folder: parent, folders };
+  }
+
+  /** The project (and folder) a new item goes in, from `project` and/or `folder`. */
+  private async placement(userId: string, input: { project?: string; folder?: string; workspaceId?: string }): Promise<Placement> {
+    if (input.folder !== undefined && input.folder !== null) {
+      const { projectId, folder } = await this.resolveFolder(userId, input.folder, input.project, input.workspaceId);
+      return { projectId, ...(folder ? { folderId: folder.id } : {}) };
+    }
+    return input.project ? { projectId: await this.resolveProject(userId, input.project, input.workspaceId) } : {};
+  }
+
+  private folderRef(folder: Folder, all: Folder[]): FolderRef {
+    return {
+      kind: "folder",
+      id: folder.id,
+      name: folder.name,
+      projectId: folder.projectId,
+      parentId: folder.parentId,
+      path: pathOf(folder.id, all),
+      url: `${resourceUrl("project", folder.projectId)}?folder=${folder.id}`,
+    };
+  }
+
+  // --- Folders ---------------------------------------------------------------
+
+  /** A folder in a project, at its top level or inside `parent` (id or path). */
+  async createFolder(userId: string, input: { project: string; name: string; parent?: string | null; workspaceId?: string }): Promise<FolderRef> {
+    const projectId = await this.resolveProject(userId, input.project, input.workspaceId);
+    const parent = input.parent ? (await this.resolveFolder(userId, input.parent, projectId)).folder : null;
+    const folder = await this.folders.create(projectId, { name: input.name.slice(0, 120), parentId: parent?.id ?? null }, userId);
+    return this.folderRef(folder, await this.folders.list(projectId, userId));
+  }
+
+  async renameFolder(userId: string, input: { folder: string; name: string; project?: string }): Promise<FolderRef> {
+    const { folder } = await this.resolveFolder(userId, input.folder, input.project);
+    if (!folder) throw BadRequest("Name a folder, not the project's top level.");
+    const renamed = await this.folders.rename(folder.id, { name: input.name.slice(0, 120) }, userId);
+    return this.folderRef(renamed, await this.folders.list(renamed.projectId, userId));
+  }
+
+  /** Under another folder of the same project (id or path), or to its top level with "/". */
+  async moveFolder(userId: string, input: { folder: string; to: string; project?: string }): Promise<FolderRef> {
+    const { projectId, folder } = await this.resolveFolder(userId, input.folder, input.project);
+    if (!folder) throw BadRequest("Name a folder, not the project's top level.");
+    const parent = (await this.resolveFolder(userId, input.to, projectId)).folder;
+    const moved = await this.folders.move(folder.id, { parentId: parent?.id ?? null }, userId);
+    return this.folderRef(moved, await this.folders.list(projectId, userId));
+  }
+
+  /** Deletes only the folder: what's inside moves up a level. */
+  async deleteFolder(userId: string, input: { folder: string; project?: string }) {
+    const { folder } = await this.resolveFolder(userId, input.folder, input.project);
+    if (!folder) throw BadRequest("Name a folder, not the project's top level.");
+    await this.folders.delete(folder.id, userId);
+    return {
+      id: folder.id,
+      deleted: true,
+      note: "Its items and sub-folders moved up a level; nothing inside was deleted.",
+    };
+  }
+
   // --- Find ------------------------------------------------------------------
 
-  async list(userId: string, opts: { kind?: ItemRef["kind"]; project?: string; workspaceId?: string } = {}): Promise<ItemRef[]> {
-    if (opts.project) {
-      const c = await this.projects.getContents(await this.resolveProject(userId, opts.project, opts.workspaceId), userId);
+  /**
+   * The user's items, or one project's (each with its folderId). With
+   * `folder` (id or path), only the items directly in that folder ("/" for
+   * the project's top level).
+   */
+  async list(userId: string, opts: { kind?: ItemRef["kind"]; project?: string; folder?: string; workspaceId?: string } = {}): Promise<ItemRef[]> {
+    if (opts.project || opts.folder) {
+      const where = opts.folder
+        ? await this.resolveFolder(userId, opts.folder, opts.project, opts.workspaceId)
+        : { projectId: await this.resolveProject(userId, opts.project!, opts.workspaceId), folder: undefined };
+      const c = await this.projects.getContents(where.projectId, userId);
+      const at = (r: { projectId: string | null; folderId: string | null; updatedAt: Date }) => ({
+        projectId: r.projectId,
+        folderId: r.folderId,
+        updatedAt: r.updatedAt.toISOString(),
+      });
       const items = [
-        ...c.notes.map((n) => ref("page", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
-        ...c.canvases.map((n) => ref("canvas", n.id, n.title, { projectId: n.projectId, updatedAt: n.updatedAt.toISOString() })),
-        ...c.stacks.map((p) => ref("stack", p.id, p.name, { projectId: p.projectId, updatedAt: p.updatedAt.toISOString() })),
-        ...c.decks.map((d) => ref("deck", d.id, d.title, { projectId: d.projectId, updatedAt: d.updatedAt.toISOString() })),
-      ];
+        ...c.notes.map((n) => ref("page", n.id, n.title, at(n))),
+        ...c.canvases.map((n) => ref("canvas", n.id, n.title, at(n))),
+        ...c.stacks.map((p) => ref("stack", p.id, p.name, at(p))),
+        ...c.decks.map((d) => ref("deck", d.id, d.title, at(d))),
+      ].filter((i) => where.folder === undefined || i.folderId === (where.folder?.id ?? null));
       return opts.kind ? items.filter((i) => i.kind === opts.kind) : items;
     }
     const ws = await this.workspaceId(userId, opts.workspaceId);
@@ -353,15 +490,17 @@ export class McpToolsService {
       return { ...ref("deck", id, deck.title), text: deckText(deck.title, deck.document) };
     }
     const c = await this.projects.getContents(id, userId);
-    const lines = [
-      ...c.notes.map((n) => `- note ${n.id}: ${n.title}`),
-      ...c.canvases.map((n) => `- canvas ${n.id}: ${n.title}`),
-      ...c.stacks.map((p) => `- stack ${p.id}: ${p.name}`),
-      ...c.decks.map((d) => `- deck ${d.id}: ${d.title}`),
+    const items = [
+      ...c.notes.map((n) => ({ line: `note ${n.id}: ${n.title}`, folderId: n.folderId })),
+      ...c.canvases.map((n) => ({ line: `canvas ${n.id}: ${n.title}`, folderId: n.folderId })),
+      ...c.stacks.map((p) => ({ line: `stack ${p.id}: ${p.name}`, folderId: p.folderId })),
+      ...c.decks.map((d) => ({ line: `deck ${d.id}: ${d.title}`, folderId: d.folderId })),
     ];
+    const tree = projectTreeText(c.folders, items);
+    const folders = c.folders.length ? ` in ${c.folders.length} folder(s)` : "";
     return {
       ...ref("project", id, c.project.name),
-      text: `Project "${c.project.name}" holds ${lines.length} item(s):\n${lines.join("\n") || "(empty)"}`,
+      text: `Project "${c.project.name}" holds ${items.length} item(s)${folders}:\n${tree || "(empty)"}`,
     };
   }
 
@@ -461,14 +600,14 @@ export class McpToolsService {
 
   // --- Write -----------------------------------------------------------------
 
-  async createNote(userId: string, input: { title: string; markdown?: string; project?: string; workspaceId?: string }) {
-    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
+  async createNote(userId: string, input: { title: string; markdown?: string; project?: string; folder?: string; workspaceId?: string }) {
+    const place = await this.placement(userId, input);
     const page = await this.noteMarkdown.create(
       await this.workspaceId(userId, input.workspaceId),
-      { title: input.title.slice(0, 120) || "Untitled", ...(projectId ? { projectId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
+      { title: input.title.slice(0, 120) || "Untitled", ...place, ...(input.markdown ? { markdown: input.markdown } : {}) },
       userId,
     );
-    return ref("page", page.id, page.title);
+    return ref("page", page.id, page.title, placed(page));
   }
 
   async updateNote(userId: string, input: { id: string; markdown: string; mode?: "replace" | "append"; title?: string }) {
@@ -480,23 +619,23 @@ export class McpToolsService {
     return ref("page", page.id, page.title);
   }
 
-  async createCanvas(userId: string, input: { title: string; mermaid?: string; diagram?: string; project?: string; workspaceId?: string }) {
-    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
+  async createCanvas(userId: string, input: { title: string; mermaid?: string; diagram?: string; project?: string; folder?: string; workspaceId?: string }) {
+    const place = await this.placement(userId, input);
     if (input.diagram?.trim()) {
       const canvas = await this.diagrams.createFromDiagram(
         await this.workspaceId(userId, input.workspaceId),
-        { title: input.title.slice(0, 120) || "Untitled canvas", ...(projectId ? { projectId } : {}) },
+        { title: input.title.slice(0, 120) || "Untitled canvas", ...place },
         input.diagram,
         userId,
       );
-      return ref("canvas", canvas.id, canvas.title);
+      return ref("canvas", canvas.id, canvas.title, placed(canvas));
     }
     const canvas = await this.diagrams.create(
       await this.workspaceId(userId, input.workspaceId),
-      { title: input.title.slice(0, 120) || "Untitled canvas", ...(projectId ? { projectId } : {}), ...(input.mermaid ? { mermaid: input.mermaid } : {}) },
+      { title: input.title.slice(0, 120) || "Untitled canvas", ...place, ...(input.mermaid ? { mermaid: input.mermaid } : {}) },
       userId,
     );
-    return ref("canvas", canvas.id, canvas.title);
+    return ref("canvas", canvas.id, canvas.title, placed(canvas));
   }
 
   async redrawCanvas(userId: string, input: { id: string; mermaid?: string; diagram?: string; title?: string }) {
@@ -515,12 +654,12 @@ export class McpToolsService {
   /** A stack with its note and canvas filled in — removed again if filling fails. */
   async createStack(
     userId: string,
-    input: { title: string; noteMarkdown?: string; canvasDiagram?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; project?: string },
+    input: { title: string; noteMarkdown?: string; canvasDiagram?: string; canvasMermaid?: string; view?: keyof typeof VIEWS; project?: string; folder?: string },
   ) {
-    const projectId = input.project ? await this.resolveProject(userId, input.project) : undefined;
+    const place = await this.placement(userId, input);
     const { stack, noteId, canvasId } = await this.stacks.create(
       await this.workspaceId(userId),
-      { name: input.title.slice(0, 120) || "Untitled stack", ...(projectId ? { projectId } : {}) },
+      { name: input.title.slice(0, 120) || "Untitled stack", ...place },
       userId,
     );
     try {
@@ -532,7 +671,7 @@ export class McpToolsService {
       await this.stacks.archive(stack.id, userId).catch(() => {});
       throw err;
     }
-    return { ...ref("stack", stack.id, stack.name), noteId, canvasId };
+    return { ...ref("stack", stack.id, stack.name, placed(stack)), noteId, canvasId };
   }
 
   /**
@@ -542,10 +681,10 @@ export class McpToolsService {
    */
   async createDeck(
     userId: string,
-    input: { title?: string; markdown?: string; from?: string; split?: "heading" | "divider"; design?: "rules" | "ai"; project?: string; workspaceId?: string },
+    input: { title?: string; markdown?: string; from?: string; split?: "heading" | "divider"; design?: "rules" | "ai"; project?: string; folder?: string; workspaceId?: string },
   ) {
     const ws = await this.workspaceId(userId, input.workspaceId);
-    const projectId = input.project ? await this.resolveProject(userId, input.project, input.workspaceId) : undefined;
+    const place = await this.placement(userId, input);
     if (input.from) {
       const kind = kindOf(input.from);
       if (kind !== "page" && kind !== "stack" && kind !== "project") throw BadRequest("A deck is made from a note, stack or project.");
@@ -557,18 +696,18 @@ export class McpToolsService {
           onePerSlide: true,
           design: input.design ?? "rules",
           ...(input.title ? { title: input.title.slice(0, 120) } : {}),
-          ...(projectId ? { projectId } : {}),
+          ...place,
         },
         userId,
       );
-      return { ...ref("deck", deck.id, deck.title), slides: slideCount(deck.document) };
+      return { ...ref("deck", deck.id, deck.title, placed(deck)), slides: slideCount(deck.document) };
     }
     const deck = await this.decks.create(
       ws,
-      { title: input.title?.slice(0, 120) || "Untitled deck", ...(projectId ? { projectId } : {}), ...(input.markdown ? { markdown: input.markdown } : {}) },
+      { title: input.title?.slice(0, 120) || "Untitled deck", ...place, ...(input.markdown ? { markdown: input.markdown } : {}) },
       userId,
     );
-    return { ...ref("deck", deck.id, deck.title), slides: slideCount(deck.document) };
+    return { ...ref("deck", deck.id, deck.title, placed(deck)), slides: slideCount(deck.document) };
   }
 
   async createProject(userId: string, input: { name: string }) {
@@ -576,7 +715,8 @@ export class McpToolsService {
     return ref("project", nb.id, nb.name);
   }
 
-  async rename(userId: string, input: { id: string; name: string }) {
+  async rename(userId: string, input: { id: string; name: string }): Promise<ItemRef | FolderRef> {
+    if (input.id.startsWith("fld_")) return this.renameFolder(userId, { folder: input.id, name: input.name });
     const kind = kindOf(input.id);
     const name = input.name.slice(0, 120);
     if (kind === "page") return ref(kind, input.id, (await this.pages.update(input.id, { title: name }, userId)).title);
@@ -586,24 +726,53 @@ export class McpToolsService {
     return ref(kind, input.id, (await this.projects.update(input.id, { name }, userId)).name);
   }
 
-  async move(userId: string, input: { id: string; project: string | null }) {
+  /**
+   * Moves a note, canvas, stack or deck into a project (project: null takes
+   * it out), and/or into one of its folders (`folder`: id or path, "/" for
+   * the top level). With only `folder`, the project is the folder's (for a
+   * path, the item's own). A folder id moves that folder instead, under
+   * `folder` in the same project.
+   */
+  async move(userId: string, input: { id: string; project?: string | null; folder?: string | null }): Promise<ItemRef | FolderRef> {
+    if (input.id.startsWith("fld_")) {
+      if (input.project === null) throw BadRequest("Folders stay in their project.");
+      if (input.folder === undefined || input.folder === null) throw BadRequest('Where to? Pass folder: a folder id or path, or "/" for the top level.');
+      return this.moveFolder(userId, { folder: input.id, to: input.folder, project: input.project });
+    }
     const kind = kindOf(input.id);
     if (kind === "project") throw BadRequest("Projects can't go inside projects.");
-    const projectId = input.project ? await this.resolveProject(userId, input.project) : null;
-    if (kind === "page") {
-      const p = await this.pages.moveToProject(input.id, projectId, userId);
-      return ref(kind, p.id, p.title, { projectId: p.projectId });
+    const folderRef = input.folder ?? undefined;
+    if (input.project === null && folderRef !== undefined) throw BadRequest("A folder needs its project: leave project out, or pass the project's id or name.");
+    let projectId: string | null;
+    let folderId: string | null | undefined;
+    if (folderRef !== undefined) {
+      // A path without a project is a folder of the item's own project.
+      const project = input.project ?? (folderRef.startsWith("fld_") ? undefined : await this.currentProject(kind, input.id, userId));
+      const where = await this.resolveFolder(userId, folderRef, project ?? undefined);
+      projectId = where.projectId;
+      folderId = where.folder?.id ?? null;
+    } else {
+      if (input.project === undefined) throw BadRequest("Where to? Pass project (id or exact name, null takes it out) and/or folder.");
+      projectId = input.project ? await this.resolveProject(userId, input.project) : null;
     }
-    if (kind === "canvas") {
-      const c = await this.canvases.moveToProject(input.id, projectId, userId);
-      return ref(kind, c.id, c.title, { projectId: c.projectId });
-    }
-    if (kind === "deck") {
-      const d = await this.decks.moveToProject(input.id, projectId, userId);
-      return ref(kind, d.id, d.title, { projectId: d.projectId });
-    }
-    const p = await this.stacks.moveToProject(input.id, projectId, userId);
-    return ref(kind, p.id, p.name, { projectId: p.projectId });
+    if (kind === "page") return moved(kind, await this.pages.moveToProject(input.id, projectId, userId, folderId));
+    if (kind === "canvas") return moved(kind, await this.canvases.moveToProject(input.id, projectId, userId, folderId));
+    if (kind === "deck") return moved(kind, await this.decks.moveToProject(input.id, projectId, userId, folderId));
+    return moved(kind, await this.stacks.moveToProject(input.id, projectId, userId, folderId));
+  }
+
+  /** The project an item is in now; a path names a folder of it. */
+  private async currentProject(kind: ResourceKind, id: string, userId: string): Promise<string> {
+    const projectId =
+      kind === "page"
+        ? (await this.pages.getOne(id, userId)).page.projectId
+        : kind === "canvas"
+          ? (await this.canvases.getOne(id, userId)).canvas.projectId
+          : kind === "deck"
+            ? (await this.decks.getOne(id, userId)).deck.projectId
+            : (await this.stacks.getOne(id, userId)).stack.projectId;
+    if (!projectId) throw BadRequest("It isn't in a project yet: pass project too, or use the folder's id (fld_…).");
+    return projectId;
   }
 
   // --- Publish, share, delete (only when the person asked) -------------------
@@ -636,6 +805,7 @@ export class McpToolsService {
   }
 
   async remove(userId: string, input: { id: string }) {
+    if (input.id.startsWith("fld_")) return this.deleteFolder(userId, { folder: input.id });
     const kind = kindOf(input.id);
     if (kind === "page") await this.pages.softDelete(input.id, userId);
     else if (kind === "canvas") await this.canvases.softDelete(input.id, userId);
@@ -683,4 +853,55 @@ function deckHtml(document: unknown): string {
     .map((s) => `<li>${escapeHtml(slideHeading(s) || "Untitled slide")}</li>`)
     .join("");
   return `<ol>${items}</ol>`;
+}
+
+/** Where an item sits, for ItemRef. */
+const placed = (row: { projectId: string | null; folderId: string | null }) => ({ projectId: row.projectId, folderId: row.folderId });
+
+/** A moved item as ItemRef. */
+function moved(kind: ResourceKind, row: { id: string; title?: string; name?: string; projectId: string | null; folderId: string | null }): ItemRef {
+  return ref(kind, row.id, row.title ?? row.name ?? "", placed(row));
+}
+
+/** "Q1 / Research/" → ["Q1", "Research"]; "/" and "" → [] (the top level). */
+function folderPathParts(path: string): string[] {
+  return path
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+/** A folder's path inside its project, e.g. "Q1/Research". */
+function pathOf(id: string, all: Folder[]): string {
+  const byId = new Map(all.map((f) => [f.id, f]));
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let cursor = byId.get(id);
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id);
+    names.unshift(cursor.name);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return names.join("/");
+}
+
+/** A project's folders and items as an indented list: each folder, then what's in it; top-level items last. */
+function projectTreeText(folders: Folder[], items: { line: string; folderId: string | null }[]): string {
+  const known = new Set(folders.map((f) => f.id));
+  const inFolder = new Map<string | null, string[]>();
+  for (const it of items) {
+    const key = it.folderId && known.has(it.folderId) ? it.folderId : null;
+    inFolder.set(key, [...(inFolder.get(key) ?? []), it.line]);
+  }
+  const lines: string[] = [];
+  const walk = (nodes: FolderTreeNode<Folder>[], indent: string) => {
+    for (const n of nodes) {
+      lines.push(`${indent}- folder ${n.folder.id}: ${n.folder.name}/`);
+      walk(n.children, `${indent}  `);
+      for (const line of inFolder.get(n.folder.id) ?? []) lines.push(`${indent}  - ${line}`);
+    }
+  };
+  walk(buildFolderTree(folders), "");
+  for (const line of inFolder.get(null) ?? []) lines.push(`- ${line}`);
+  return lines.join("\n");
 }

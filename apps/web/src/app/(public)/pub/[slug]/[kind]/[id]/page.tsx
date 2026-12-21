@@ -59,10 +59,18 @@ function projectFor(view: PublicView, root: PublicView | null): ProjectContext |
   return {
     slug: view.root.slug,
     name: root.resource.name,
-    items: root.resource.items.map(({ kind, id, title }) => ({
+    items: root.resource.items.map(({ kind, id, title, folderId }) => ({
       kind,
       id,
       title,
+      folderId: folderId ?? null,
+    })),
+    // Names and order only, from the published project itself (no extra fetch).
+    folders: (root.resource.folders ?? []).map(({ id, parentId, name, position }) => ({
+      id,
+      parentId,
+      name,
+      position,
     })),
     current: { kind: view.resource.kind, id: view.resource.id },
   };

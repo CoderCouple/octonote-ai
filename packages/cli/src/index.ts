@@ -15,6 +15,7 @@ import { registerCanvas } from "./commands/canvas.js";
 import { registerDeck } from "./commands/deck.js";
 import { registerCollection } from "./commands/collection.js";
 import { registerFigure } from "./commands/figure.js";
+import { registerFolder } from "./commands/folder.js";
 import { registerItems } from "./commands/items.js";
 import { registerNote } from "./commands/note.js";
 import { registerProject } from "./commands/project.js";
@@ -67,6 +68,7 @@ export function buildProgram() {
   registerDeck(program);
   registerStack(program);
   registerProject(program);
+  registerFolder(program);
   registerItems(program);
   registerSharing(program);
   registerCollection(program);

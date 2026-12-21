@@ -441,3 +441,121 @@ describe("stacks and projects (2026-12 names)", () => {
     expect(old.map((i: { id: string }) => i.id)).toEqual([NTB]);
   });
 });
+
+describe("folders inside projects", () => {
+  const FQ1 = `fld_${uuid(21)}`;
+  const FRS = `fld_${uuid(22)}`;
+  const FNEW = `fld_${uuid(23)}`;
+  const folders = () => [
+    { id: FQ1, projectId: NTB, parentId: null, name: "Q1", position: 0 },
+    { id: FRS, projectId: NTB, parentId: FQ1, name: "Research", position: 0 },
+  ];
+
+  beforeEach(() => {
+    routes[`GET /workspaces/${WS}/projects`] = () => [{ id: NTB, name: "Course", updatedAt: "" }];
+    routes[`GET /projects/${NTB}/folders`] = folders;
+    routes[`GET /workspaces/${WS}/folders`] = folders;
+  });
+
+  it("puts a new note in a folder by path (with --project) or by id alone", async () => {
+    routes[`POST /workspaces/${WS}/pages`] = () => ({ id: PAG, title: "A", projectId: NTB, folderId: FRS, updatedAt: "" });
+    const made = await run("note", "create", "A", "--project", "Course", "--folder", "q1/research");
+    expect(sent("POST", `/workspaces/${WS}/pages`)!.body).toEqual({ title: "A", projectId: NTB, folderId: FRS });
+    expect(made).toMatchObject({ kind: "note", projectId: NTB, folderId: FRS });
+    calls = [];
+    out = "";
+    routes[`POST /workspaces/${WS}/canvases`] = () => ({ id: CNV, title: "C", projectId: NTB, folderId: FQ1, updatedAt: "" });
+    await run("canvas", "create", "C", "--folder", FQ1);
+    expect(sent("POST", `/workspaces/${WS}/canvases`)!.body).toEqual({ title: "C", projectId: NTB, folderId: FQ1 });
+    calls = [];
+    out = "";
+    // "/" is the project's top level.
+    routes[`POST /workspaces/${WS}/decks`] = () => ({ id: DCK, title: "D", projectId: NTB, folderId: null, updatedAt: "", document: { slides: [] } });
+    await run("deck", "create", "D", "--project", "Course", "--folder", "/");
+    expect(sent("POST", `/workspaces/${WS}/decks`)!.body).toEqual({ title: "D", projectId: NTB });
+  });
+
+  it("refuses a folder path without a project, and names the missing folder", async () => {
+    let result = await run("note", "create", "A", "--folder", "Q1");
+    expect(result.error).toMatchObject({ code: "USAGE", message: 'Which project is the folder "Q1" in?' });
+    out = "";
+    result = await run("note", "create", "A", "--project", "Course", "--folder", "Q1/Nope");
+    expect(result.error).toMatchObject({ code: "NOT_FOUND", message: 'No folder called "Nope" in "Q1".' });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("folder create / rename / move / delete talk to the folder routes", async () => {
+    routes[`POST /projects/${NTB}/folders`] = (c) => ({ id: FNEW, projectId: NTB, position: 1, ...(c.body as object) });
+    const made = await run("folder", "create", "Drafts", "--project", "Course", "--parent", "Q1");
+    expect(sent("POST", `/projects/${NTB}/folders`)!.body).toEqual({ name: "Drafts", parentId: FQ1 });
+    expect(made).toMatchObject({ kind: "folder", id: FNEW, path: "Q1/Drafts", depth: 2, url: `https://app.test/project/${NTB}?folder=${FNEW}` });
+
+    calls = [];
+    out = "";
+    // A path makes the missing folders on the way and reuses existing ones.
+    await run("folder", "create", "Q1/Research/Notes", "--project", "Course");
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Notes", parentId: FRS }]);
+
+    out = "";
+    routes[`PATCH /folders/${FRS}`] = (c) => ({ ...folders()[1], ...(c.body as object) });
+    expect((await run("folder", "rename", "Q1/Research", "Reading", "--project", "Course")).name).toBe("Reading");
+    expect(sent("PATCH", `/folders/${FRS}`)!.body).toEqual({ name: "Reading" });
+
+    out = "";
+    routes[`POST /folders/${FRS}/move`] = () => ({ ...folders()[1], parentId: null });
+    expect((await run("folder", "move", FRS, "--top"))).toMatchObject({ id: FRS, parentId: null });
+    expect(sent("POST", `/folders/${FRS}/move`)!.body).toEqual({ parentId: null });
+
+    out = "";
+    let result = await run("folder", "delete", FRS);
+    expect(result.error.code).toBe("USAGE");
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    out = "";
+    routes[`DELETE /folders/${FRS}`] = () => new Response(null, { status: 204 });
+    result = await run("folder", "delete", FRS, "--yes");
+    expect(result).toEqual({ kind: "folder", id: FRS, projectId: NTB, deleted: true });
+  });
+
+  it("folder list prints the tree depth first", async () => {
+    const list = await run("folder", "list", "--project", "Course");
+    expect(list.map((f: { path: string; depth: number }) => [f.path, f.depth])).toEqual([["Q1", 1], ["Q1/Research", 2]]);
+  });
+
+  it("move --folder: by id, by path in the item's own project, and to the top level", async () => {
+    routes[`POST /pages/${PAG}/move`] = (c) => ({ id: PAG, title: "A", updatedAt: "", ...(c.body as object) });
+    await run("move", PAG, "--folder", FRS);
+    expect(sent("POST", `/pages/${PAG}/move`)!.body).toEqual({ projectId: NTB, folderId: FRS });
+    calls = [];
+    out = "";
+    routes[`GET /pages/${PAG}`] = () => ({ id: PAG, title: "A", projectId: NTB, folderId: FRS });
+    const moved = await run("move", PAG, "--folder", "Q1");
+    expect(sent("POST", `/pages/${PAG}/move`)!.body).toEqual({ projectId: NTB, folderId: FQ1 });
+    expect(moved).toMatchObject({ kind: "note", projectId: NTB, folderId: FQ1 });
+    calls = [];
+    out = "";
+    await run("move", PAG, "--folder", "/");
+    expect(sent("POST", `/pages/${PAG}/move`)!.body).toEqual({ projectId: NTB, folderId: null });
+    out = "";
+    expect((await run("move", PAG, "--out", "--folder", "Q1")).error.code).toBe("USAGE");
+    out = "";
+    expect((await run("move", FRS, "--folder", "Q1")).error.message).toBe("That's a folder.");
+  });
+
+  it("project show includes the folder tree, and list --folder filters", async () => {
+    routes[`GET /projects/${NTB}`] = () => ({
+      project: { id: NTB, name: "Course", updatedAt: "" },
+      notes: [{ id: PAG, title: "N", folderId: FRS, updatedAt: "" }],
+      canvases: [{ id: CNV, title: "C", folderId: null, updatedAt: "" }],
+      stacks: [],
+      decks: [],
+      folders: folders(),
+    });
+    const shown = await run("project", "show", "Course");
+    expect(shown.folders.map((f: { id: string; path: string }) => [f.id, f.path])).toEqual([[FQ1, "Q1"], [FRS, "Q1/Research"]]);
+    expect(shown.items.map((i: { id: string; folderId: string | null }) => [i.id, i.folderId])).toEqual([[PAG, FRS], [CNV, null]]);
+    out = "";
+    expect((await run("list", "--project", "Course", "--folder", "Q1/Research")).map((i: { id: string }) => i.id)).toEqual([PAG]);
+    out = "";
+    expect((await run("list", "--project", "Course", "--folder", "/")).map((i: { id: string }) => i.id)).toEqual([CNV]);
+  });
+});

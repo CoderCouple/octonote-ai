@@ -48,7 +48,21 @@ export interface PublicProject {
   id: string;
   name: string;
   items: PublicProjectItem[];
+  /**
+   * Its folders, flat. Names and order only: a folder has no page, link or
+   * access of its own; `?folder=` on the project page is view state.
+   * Optional for API versions from before folders.
+   */
+  folders?: PublicFolder[];
   updatedAt: string;
+}
+
+/** A folder inside a published project (see PublicProject.folders). */
+export interface PublicFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  position: number;
 }
 
 /** A project item, with what its grid card / list row shows. */
@@ -74,6 +88,8 @@ export interface PublicProjectItem {
   minutes: number | null;
   /** How many slides a presentation has. */
   slideCount?: number;
+  /** The project folder it sits in; null (or missing) at the top level. */
+  folderId?: string | null;
 }
 
 export type PublicResource =

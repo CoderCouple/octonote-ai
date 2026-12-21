@@ -9,6 +9,7 @@ import {
   type BillingSummary,
   type ResourceKind as AnyResourceKind,
 } from "@octonote/shared";
+import * as folderApi from "@octonote/api-client";
 import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useStoredWorkspaceId } from "@/lib/active-workspace";
@@ -29,6 +30,8 @@ export interface ListItem {
   access?: Access;
   /** Name of the project (folder) it's in, if any. */
   projectName?: string | null;
+  /** The folder inside its project (fld_…), null at the project's top level. */
+  folderId?: string | null;
   /** True when it's public only because its project is published. */
   publishedViaProject?: boolean;
   owner?: string | null;
@@ -90,6 +93,7 @@ type Row = Record<string, unknown> & {
   createdAt: string;
   updatedAt: string;
   projectId?: string | null;
+  folderId?: string | null;
   linkAccess: "restricted" | "anyone_with_link";
   publishedAt: string | null;
   sharedCount?: number;
@@ -136,6 +140,7 @@ function toItem(
     thumbnailUrl: (r.thumbnailUrl as string | null | undefined) ?? null,
     access: accessOf(r, parent),
     projectName: folder?.name ?? null,
+    folderId: r.folderId ?? null,
     publishedViaProject: !r.publishedAt && Boolean(folder?.publishedAt),
     owner: owner !== undefined ? owner : (creator?.name ?? null),
     sharedCount: r.sharedCount ?? 0,
@@ -215,6 +220,15 @@ export function useSharedWithMe() {
   });
 }
 
+/** A folder inside a project. Folders only arrange: access is the project's. */
+export interface ProjectFolder {
+  id: string;
+  projectId: string;
+  parentId: string | null;
+  name: string;
+  position: number;
+}
+
 export interface ProjectContents {
   project: {
     id: string;
@@ -224,6 +238,8 @@ export interface ProjectContents {
     myRole?: "viewer" | "editor" | "owner";
   };
   items: ListItem[];
+  /** All its folders, flat (parent, then position). */
+  folders: ProjectFolder[];
 }
 
 export function useProject(id: string) {
@@ -235,6 +251,7 @@ export function useProject(id: string) {
         notes: Row[];
         canvases: Row[];
         stacks: Row[];
+        folders?: ProjectFolder[];
       }>(`/projects/${id}`);
       const published = new Map([
         [
@@ -252,18 +269,22 @@ export function useProject(id: string) {
           ...c.canvases.map((r) => toItem("canvas", r, published)),
           ...c.stacks.map((r) => toItem("stack", r, published)),
         ],
+        folders: c.folders ?? [],
       };
     },
   });
 }
 
-/** Creates an "Untitled" resource (optionally in a project folder); returns its id. */
+/** Creates an "Untitled" resource (optionally in a project, and one of its folders); returns its id. */
 export async function createResource(
   kind: ResourceKind,
   workspaceId: string,
   projectId?: string,
+  folderId?: string | null,
 ): Promise<string> {
-  const placement = projectId ? { projectId } : {};
+  const placement = projectId
+    ? { projectId, ...(folderId ? { folderId } : {}) }
+    : {};
   const body =
     kind === "page"
       ? { title: "Untitled", ...placement }
@@ -277,6 +298,27 @@ export async function createResource(
     body,
   );
   return created.id;
+}
+
+/** A folder in a project, at its top level or inside `parentId`. */
+export function createFolder(
+  projectId: string,
+  name: string,
+  parentId: string | null,
+): Promise<ProjectFolder> {
+  return folderApi.createFolder(api, projectId, { name, parentId });
+}
+
+export function renameFolder(
+  folderId: string,
+  name: string,
+): Promise<ProjectFolder> {
+  return folderApi.renameFolder(api, folderId, name);
+}
+
+/** Deletes only the folder: its items and sub-folders move up a level. */
+export function deleteFolder(folderId: string): Promise<void> {
+  return folderApi.deleteFolder(api, folderId);
 }
 
 export async function deleteResource(

@@ -7,7 +7,7 @@
 /** Short pointer for CLAUDE.md / AGENTS.md (the full guide is one command away). */
 export const PROJECT_SECTION = `## Octonote (notes & canvases)
 
-The user keeps notes, diagrams (canvases), stacks (a note + a canvas side by side), projects (folders) and decks (slides) in Octonote. Use the \`octonote\` CLI to read and write them — never ask the user to copy-paste.
+The user keeps notes, diagrams (canvases), stacks (a note + a canvas side by side), projects (folders, with folders inside) and decks (slides) in Octonote. Use the \`octonote\` CLI to read and write them — never ask the user to copy-paste.
 
 - Run \`octonote guide\` once per session before using it; \`octonote <command> --help\` for details.
 - Write notes as markdown files (mermaid, \`$math$\`, code and tables work); draw diagrams in octodraw diagram code (\`--from-diagram\`, syntax: \`octonote canvas syntax\`) for polished canvases with icons, groups and colours; fall back to mermaid (\`--from-mermaid\`) only when diagram code can't express it.
@@ -20,7 +20,9 @@ export const AGENT_GUIDE = `# Octonote CLI — guide for agents
 Octonote holds the user's **notes** (markdown documents), **canvases** (diagrams),
 **stacks** (one note + one canvas, side by side), **projects** (folders that hold
 notes, canvases, stacks and decks) and **decks** (slides that hold any note
-block). A project is a folder; a stack is one note and one canvas side by side.
+block). A project is a folder, and can hold **folders** of its own (fld_…, up
+to 10 levels) to arrange what's inside; a stack is one note and one canvas side
+by side.
 (Stacks used to be called splits / projects, projects notebooks and decks
 presentations; old ids keep working.)
 The \`octonote\` CLI is how you read and write them on the user's behalf.
@@ -32,10 +34,12 @@ The \`octonote\` CLI is how you read and write them on the user's behalf.
 - Every result has \`id\`, \`url\` (app link) and, once published, \`publicUrl\`.
   Give the user the link at the end.
 - Ids carry their kind: pag_ note, cnv_ canvas, stk_ or prj_ stack (prj_ is
-  the older form), ntb_ project, dck_ deck. JSON \`kind\` says "note",
-  "canvas", "stack", "project" or "deck"; an item's folder is in
-  \`projectId\` (a project id, ntb_…).
-  Projects can also be named by exact name (--project "Architecture").
+  the older form), ntb_ project, dck_ deck, fld_ folder. JSON \`kind\` says
+  "note", "canvas", "stack", "project", "deck" or "folder"; an item's project
+  is in \`projectId\` (ntb_…) and its folder in \`folderId\` (fld_…, null at
+  the project's top level).
+  Projects can also be named by exact name (--project "Architecture"), folders
+  by their path inside the project (--folder "Q1/Research", "/" is the top level).
 - Publish, share, invite or delete only when the user asked for it.
   \`delete\` requires --yes.
 - Not signed in (code NOT_LOGGED_IN)? Ask the user to run \`octonote login\`
@@ -131,13 +135,22 @@ with a block is text-and-block, a block alone fills the slide.
                                           #   960×540) and animations (in|emphasis|out; click|with|after)
 Presenting is done in the app (Present, presenter view); give the user the link.
 
-## Organise in projects (folders)
-  octonote project list | create "Name" | show "Name"   # show lists what's inside
-  octonote list [--kind note|canvas|stack|project|deck] [--project "Name"]
+## Organise in projects and folders
+  octonote project list | create "Name" | show "Name"   # show lists what's inside, with the folder tree
+  octonote list [--kind note|canvas|stack|project|deck] [--project "Name" [--folder "Q1"]]
   octonote search <words>                 # by title
   octonote rename <id> "New name"         # any note, canvas, stack, project or deck
   octonote move <id> --project "Name"     # or --out
+  octonote move <id> --folder "Q1/Research"   # a folder of its project ("/" = top level; add --project to change project)
   octonote delete <id> --yes
+Folders inside a project (up to 10 levels; they only arrange — sharing and
+publishing stay on the project, and everything in its folders follows it):
+  octonote folder list --project "Name"
+  octonote folder create "Q1/Research" --project "Name"   # makes Q1 too if missing; or --parent <folder>
+  octonote folder rename <fld_…|path> "New name" [--project "Name"]
+  octonote folder move <fld_…|path> --parent <folder> | --top [--project "Name"]
+  octonote folder delete <fld_…|path> --yes    # what's inside moves up a level; nothing is deleted
+Every create (note, canvas, stack, deck) takes --folder too.
 
 ## Publish and share
   octonote publish <id>        # → publicUrl (a public, read-only page)

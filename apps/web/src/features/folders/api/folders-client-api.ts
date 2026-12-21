@@ -5,6 +5,7 @@ import {
   listWorkspaceFolders,
   moveFolder,
   renameFolder,
+  reorderFolders,
 } from "@octonote/api-client";
 import { clientApi } from "@/lib/api/client-fetch";
 
@@ -28,6 +29,11 @@ export function renameFolderClientApi(folderId: string, name: string) {
 /** Under another folder of the same project, or to its top level with null. */
 export function moveFolderClientApi(folderId: string, parentId: string | null) {
   return moveFolder(clientApi, folderId, parentId);
+}
+
+/** These folders (siblings) get positions 0, 1, 2… in this order. Returns the project's folders. */
+export function reorderFoldersClientApi(projectId: string, ids: string[]) {
+  return reorderFolders(clientApi, projectId, ids);
 }
 
 /** Its items and sub-folders move up a level; nothing inside is deleted. */

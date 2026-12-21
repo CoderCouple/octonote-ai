@@ -15,7 +15,8 @@ import {
   setPublished,
   type Item,
 } from "../core/resources.js";
-import { notebookAlias, projectOption, projectRef } from "../core/options.js";
+import { resolveFolder } from "../core/folders.js";
+import { folderOption, notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 
 interface Row {
@@ -23,6 +24,7 @@ interface Row {
   title?: string;
   name?: string;
   projectId?: string | null;
+  folderId?: string | null;
   updatedAt: string;
   publishedAt?: string | null;
 }
@@ -101,6 +103,17 @@ export const ROUTE: Record<Kind, string> = {
   deck: "decks",
 };
 
+/** The project an item is in now (for a folder path given without --project). */
+async function currentProject(ctx: Ctx, kind: Kind, id: string): Promise<string> {
+  const row = await ctx.api.get<{ projectId?: string | null }>(`/${ROUTE[kind]}/${id}`);
+  if (!row.projectId)
+    throw usage(
+      `That ${KIND_NAME[kind]} isn't in a project yet.`,
+      "Pass --project too, or use the folder's id (fld_…).",
+    );
+  return row.projectId;
+}
+
 export function registerItems(program: Command) {
   program
     .command("list")
@@ -111,9 +124,10 @@ export function registerItems(program: Command) {
       "only this kind: note | canvas | stack | project | deck",
     )
     .addOption(projectOption("only what's inside this project (id or exact name)"))
+    .addOption(folderOption('only what\'s directly in this folder of the project: id (fld_…) or path (with --project; "/" is its top level)'))
     .addOption(notebookAlias())
     .action(
-      action(async (ctx, opts: { kind?: string; project?: string; notebook?: string }) => {
+      action(async (ctx, opts: { kind?: string; project?: string; folder?: string; notebook?: string }) => {
         const only = opts.kind
           ? KIND_ALIASES[opts.kind.toLowerCase()]
           : undefined;
@@ -122,15 +136,18 @@ export function registerItems(program: Command) {
             `Unknown kind "${opts.kind}".`,
             "Use note, canvas, stack, project or deck.",
           );
-        const folder = projectRef(opts);
-        if (folder) {
-          const folderRow = await resolveProject(ctx, folder);
+        const project = projectRef(opts);
+        if (project || opts.folder !== undefined) {
+          const where =
+            opts.folder !== undefined
+              ? await resolveFolder(ctx, opts.folder, { project })
+              : { projectId: (await resolveProject(ctx, project!)).id, folder: undefined };
           const c = await ctx.api.get<{
             notes: Row[];
             canvases: Row[];
             stacks: Row[];
             decks?: Row[];
-          }>(`/projects/${folderRow.id}`);
+          }>(`/projects/${where.projectId}`);
           const items = [
             ...c.notes.map((r) => ({
               ...item(ctx, "page", r),
@@ -148,7 +165,9 @@ export function registerItems(program: Command) {
               ...item(ctx, "deck", r),
               published: Boolean(r.publishedAt),
             })),
-          ].filter((i) => !only || i.kind === KIND_NAME[only]);
+          ]
+            .filter((i) => !only || i.kind === KIND_NAME[only])
+            .filter((i) => where.folder === undefined || (i.folderId ?? null) === (where.folder?.id ?? null));
           return emit(items, listTable);
         }
         emit(
@@ -206,10 +225,15 @@ export function registerItems(program: Command) {
   program
     .command("move")
     .description(
-      "Move a note, canvas, stack or deck into a project (or out with --out)",
+      "Move a note, canvas, stack or deck into a project and/or one of its folders (or out with --out)",
     )
     .argument("<id>", "note, canvas, stack or deck id")
     .addOption(projectOption("target project (id or exact name)"))
+    .addOption(
+      folderOption(
+        'target folder: id (fld_…) or path like "Q1/Research" (in --project, else the item\'s own project); "/" is the project\'s top level',
+      ),
+    )
     .addOption(notebookAlias())
     .option("--out", "take it out of its project")
     .action(
@@ -217,20 +241,30 @@ export function registerItems(program: Command) {
         async (
           ctx,
           ref: string,
-          opts: { project?: string; notebook?: string; out?: boolean },
+          opts: { project?: string; folder?: string; notebook?: string; out?: boolean },
         ) => {
+          if (ref.trim().startsWith("fld_"))
+            throw usage("That's a folder.", "Use `octonote folder move <folder> --parent <folder|/>`.");
           const { kind, id } = parseRef(ref);
           if (kind === "project")
             throw usage("Projects can't go inside projects.");
-          const folder = projectRef(opts);
-          if (!folder && !opts.out)
-            throw usage("Where to?", "Pass --project <name|id> or --out.");
-          const projectId = opts.out
-            ? null
-            : (await resolveProject(ctx, folder!)).id;
-          const row = await ctx.api.post<Row>(`/${ROUTE[kind]}/${id}/move`, {
-            projectId,
-          });
+          const project = projectRef(opts);
+          if (opts.out && (project || opts.folder !== undefined))
+            throw usage("--out takes it out of its project: don't combine it with --project or --folder.");
+          if (!project && !opts.out && opts.folder === undefined)
+            throw usage("Where to?", "Pass --project <name|id>, --folder <id|path> or --out.");
+          let body: { projectId: string | null; folderId?: string | null };
+          if (opts.out) body = { projectId: null };
+          else if (opts.folder !== undefined) {
+            // A path without --project is a folder of the item's own project.
+            const projectId =
+              project || opts.folder.trim().startsWith("fld_")
+                ? undefined
+                : await currentProject(ctx, kind, id);
+            const where = await resolveFolder(ctx, opts.folder, { project, projectId });
+            body = { projectId: where.projectId, folderId: where.folder?.id ?? null };
+          } else body = { projectId: (await resolveProject(ctx, project!)).id };
+          const row = await ctx.api.post<Row>(`/${ROUTE[kind]}/${id}/move`, body);
           emit(item(ctx, kind, row), (i) => `Moved ${describeItem(i)}`);
         },
       ),

@@ -38,6 +38,14 @@ export class FoldersService {
     return (await this.foldersRepo.listByProject(projectId)).map(toFolder);
   }
 
+  /** One folder, for anyone who can view its project (404 for everyone else). */
+  async get(folderId: string, actorUserId: string | null): Promise<Folder> {
+    const folder = await this.foldersRepo.findById(folderId);
+    if (!folder) throw NotFound("Folder not found.");
+    await this.permissions.require(actorUserId, { kind: "project", id: folder.projectId }, "view");
+    return toFolder(folder);
+  }
+
   /** Every folder in the workspace (the side menu's tree), for its members. */
   async listForWorkspace(workspaceId: string, actorUserId: string): Promise<Folder[]> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);

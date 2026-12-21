@@ -1,13 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import type { Command } from "commander";
-import { resolveProject } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { parseFrontMatter, withFrontMatter } from "../core/frontmatter.js";
 import { readContent } from "../core/input.js";
 import { emit } from "../core/output.js";
 import { parseRef } from "../core/refs.js";
 import { describeItem, item, setPublished } from "../core/resources.js";
-import { notebookAlias, projectOption, projectRef } from "../core/options.js";
+import { placement } from "../core/folders.js";
+import { folderOption, notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 import { renderNote } from "../core/terminal-items.js";
 import { dimUrl } from "../core/terminal-markdown.js";
@@ -39,6 +39,7 @@ export function registerNote(program: Command) {
       ),
   )
     .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(folderOption())
     .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(
@@ -50,6 +51,7 @@ export function registerNote(program: Command) {
             file?: string;
             stdin?: boolean;
             project?: string;
+            folder?: string;
             notebook?: string;
             publish?: boolean;
           },
@@ -64,14 +66,11 @@ export function registerNote(program: Command) {
           )
             .trim()
             .slice(0, 120);
-          const folder = projectRef(opts);
-          const projectId = folder
-            ? (await resolveProject(ctx, folder)).id
-            : undefined;
+          const place = await placement(ctx, { project: projectRef(opts), folder: opts.folder });
           const ws = await ctx.workspaceId();
           const page = await ctx.api.post<Page>(`/workspaces/${ws}/pages`, {
             title,
-            ...(projectId ? { projectId } : {}),
+            ...place,
             ...(body.trim() ? { markdown: body } : {}),
           });
           const out = item(ctx, "page", page);

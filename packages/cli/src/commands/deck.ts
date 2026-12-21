@@ -1,12 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import type { Command } from "commander";
-import { resolveProject } from "../core/context.js";
 import { usage } from "../core/errors.js";
 import { readContent } from "../core/input.js";
 import { emit } from "../core/output.js";
 import { KIND_NAME, parseRef } from "../core/refs.js";
 import { describeItem, item, setPublished } from "../core/resources.js";
-import { notebookAlias, projectOption, projectRef } from "../core/options.js";
+import { placement } from "../core/folders.js";
+import { folderOption, notebookAlias, projectOption, projectRef } from "../core/options.js";
 import { action } from "../core/run.js";
 import { dimUrl } from "../core/terminal-markdown.js";
 
@@ -129,18 +129,18 @@ function addDeckCommands(deck: Command) {
     .option("-f, --file <path>", 'slide markdown file ("-" for stdin)')
     .option("--stdin", "read slide markdown from stdin")
     .addOption(projectOption("put it in a project (id or exact name)"))
+    .addOption(folderOption())
     .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(
-      action(async (ctx, title: string, opts: { file?: string; stdin?: boolean; project?: string; notebook?: string; publish?: boolean }) => {
+      action(async (ctx, title: string, opts: { file?: string; stdin?: boolean; project?: string; folder?: string; notebook?: string; publish?: boolean }) => {
         const markdown = await readContent({ file: opts.file, stdin: opts.stdin });
         if (markdown !== null && !markdown.trim()) throw usage("The slide markdown is empty.");
-        const folder = projectRef(opts);
-        const projectId = folder ? (await resolveProject(ctx, folder)).id : undefined;
+        const place = await placement(ctx, { project: projectRef(opts), folder: opts.folder });
         const ws = await ctx.workspaceId();
         const row = await ctx.api.post<Deck>(`/workspaces/${ws}/decks`, {
           title: title.slice(0, 120),
-          ...(projectId ? { projectId } : {}),
+          ...place,
           ...(markdown ? { markdown } : {}),
         });
         const out = { ...item(ctx, "deck", row), slides: deckOutline(row.document).slides.length };
@@ -159,6 +159,7 @@ function addDeckCommands(deck: Command) {
     .option("--ai", "let AI design it: short points, the presenter notes, the blocks kept (uses the AI allowance; takes about half a minute)")
     .option("-t, --title <title>", "title (default: the source's)")
     .addOption(projectOption("put it in a project (default: the source's)"))
+    .addOption(folderOption("put it in a folder of the project: id (fld_…) or path (with --project); default: the source's folder"))
     .addOption(notebookAlias())
     .option("--publish", "publish it to the web and print the public URL")
     .action(
@@ -166,13 +167,12 @@ function addDeckCommands(deck: Command) {
         async (
           ctx,
           ref: string,
-          opts: { split: string; keepText?: boolean; groupBlocks?: boolean; ai?: boolean; title?: string; project?: string; notebook?: string; publish?: boolean },
+          opts: { split: string; keepText?: boolean; groupBlocks?: boolean; ai?: boolean; title?: string; project?: string; folder?: string; notebook?: string; publish?: boolean },
         ) => {
           const { kind, id } = parseRef(ref);
           if (kind !== "page" && kind !== "stack" && kind !== "project") throw usage(`A deck is made from a note, stack or project, not a ${KIND_NAME[kind]}.`);
           if (!SPLIT.has(opts.split)) throw usage(`Unknown --split "${opts.split}".`, "Use heading or divider.");
-          const folder = projectRef(opts);
-          const projectId = folder ? (await resolveProject(ctx, folder)).id : undefined;
+          const place = await placement(ctx, { project: projectRef(opts), folder: opts.folder });
           const ws = await ctx.workspaceId();
           // An AI design takes a while: allow it the time a model needs.
           const row = await ctx.api.post<Deck>(`/workspaces/${ws}/decks/from`, {
@@ -181,7 +181,7 @@ function addDeckCommands(deck: Command) {
             onePerSlide: !opts.groupBlocks,
             ...(opts.ai ? { design: "ai" } : {}),
             ...(opts.title ? { title: opts.title } : {}),
-            ...(projectId ? { projectId } : {}),
+            ...place,
           }, opts.ai ? { timeoutMs: 180_000 } : undefined);
           const out = { ...item(ctx, "deck", row), slides: deckOutline(row.document).slides.length };
           if (opts.publish) out.publicUrl = (await setPublished(ctx, "deck", row.id, true)).publicUrl;

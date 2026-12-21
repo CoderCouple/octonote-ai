@@ -9,6 +9,8 @@ export interface Item {
   url: string;
   publicUrl?: string | null;
   projectId?: string | null;
+  /** The folder of its project it sits in (null at the project's top level). */
+  folderId?: string | null;
   updatedAt?: string;
 }
 
@@ -20,6 +22,7 @@ export function item(
     title?: string;
     name?: string;
     projectId?: string | null;
+    folderId?: string | null;
     updatedAt?: string;
   },
 ): Item {
@@ -29,6 +32,7 @@ export function item(
     title: row.title ?? row.name ?? "",
     url: appUrl(ctx.config.webUrl, kind, row.id),
     ...(row.projectId !== undefined ? { projectId: row.projectId } : {}),
+    ...(row.folderId !== undefined ? { folderId: row.folderId } : {}),
     ...(row.updatedAt ? { updatedAt: row.updatedAt } : {}),
   };
 }

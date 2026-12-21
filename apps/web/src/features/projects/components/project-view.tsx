@@ -8,9 +8,10 @@ import {
   type StudioKind,
 } from "@octonote/shared";
 import type { FolderDto } from "@octonote/api-client";
-import { Folder, FolderInput, Pencil, Trash2 } from "lucide-react";
+import { Folder, FolderInput, FolderPlus, Pencil, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { EditableTitle } from "@/components/editable-title";
@@ -20,15 +21,26 @@ import {
   canNestUnder,
   DeleteFolderDialog,
   FolderBreadcrumbs,
+  FolderDnd,
+  folderKeys,
+  invalidateItemLists,
+  moveFolderClientApi,
   MoveFolderDialog,
   NewFolderDialog,
   RenameFolderDialog,
+  reorderFoldersClientApi,
   useFolderTree,
+  useInvalidateFolders,
+  withOrder,
+  type DragData,
+  type DropPlan,
 } from "@/features/folders";
 import {
   accessOf,
   CreateMenu,
   LibraryTable,
+  moveLibraryItem,
+  type LibraryDnd,
   type LibraryFolder,
   type LibraryRow,
 } from "@/features/library";
@@ -83,8 +95,15 @@ export function ProjectView({
   );
   // Which dialog is open for which folder.
   const [folderDialog, setFolderDialog] = useState<
-    { mode: "new" } | { mode: "rename" | "move" | "delete"; node: FolderTreeNode<FolderDto> } | null
+    | { mode: "new" }
+    | { mode: "new-inside" | "rename" | "move" | "delete"; node: FolderTreeNode<FolderDto> }
+    | null
   >(null);
+  const queryClient = useQueryClient();
+  const invalidateFolders = useInvalidateFolders();
+  // Items dragged to another folder show there at once, until the refreshed contents arrive.
+  const [dropped, setDropped] = useState<Record<string, string | null>>({});
+  useEffect(() => setDropped({}), [contents]);
 
   async function rename(next: string) {
     const prev = name;
@@ -189,7 +208,11 @@ export function ProjectView({
     })),
   ];
   // An item whose folder we don't know (e.g. not loaded yet) shows at the top level, never nowhere.
-  const levelOf = (r: LibraryRow) => (r.folderId && nodeById.has(r.folderId) ? r.folderId : null);
+  const levelOf = (r: LibraryRow) => {
+    const key = `${r.kind}:${r.id}`;
+    const folderId = key in dropped ? dropped[key] : r.folderId;
+    return folderId && nodeById.has(folderId) ? folderId : null;
+  };
   const levelRows = rows.filter((r) => levelOf(r) === current);
   const itemsIn = new Map<string, number>();
   for (const r of rows) {
@@ -215,6 +238,13 @@ export function ProjectView({
           <Folder className="size-4" />
           Open
         </DropdownMenuItem>
+        {/* Hidden at the deepest level a folder can be. */}
+        {canNestUnder(tree, f.id) ? (
+          <DropdownMenuItem onSelect={() => setFolderDialog({ mode: "new-inside", node })}>
+            <FolderPlus className="size-4" />
+            New folder inside
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => setFolderDialog({ mode: "rename", node })}>
           <Pencil className="size-4" />
           Rename
@@ -235,6 +265,52 @@ export function ProjectView({
     );
   };
   const levelName = currentNode?.folder.name ?? (name || "Untitled project");
+
+  // Drag and drop: items onto folders and breadcrumbs, folders into and next to folders.
+  const dnd: LibraryDnd = {
+    projectId: project.id,
+    canDragRow: (r) => editable && !r.noActions && r.kind !== "project",
+    canDragFolders: editable,
+  };
+  const treeFor = useCallback(() => tree, [tree]);
+  async function onDrop(drag: DragData, plan: Exclude<DropPlan, { kind: "none" | "refused" }>) {
+    if (plan.kind === "move-item") {
+      const row = drag.payload as LibraryRow;
+      if (row.kind === "project") return;
+      const key = `${row.kind}:${row.id}`;
+      setDropped((d) => ({ ...d, [key]: plan.folderId }));
+      try {
+        await moveLibraryItem(row.kind, row.id, project.id, plan.folderId);
+      } catch (err) {
+        setDropped(({ [key]: _, ...rest }) => rest);
+        throw err;
+      }
+      toast.success(plan.folderId ? "Moved to folder." : "Moved to the project's top level.");
+      void invalidateItemLists(queryClient);
+      router.refresh();
+      return;
+    }
+    if (drag.subject.type !== "folder") return;
+    const id = drag.subject.folderId;
+    const key = folderKeys.project(project.id);
+    const before = queryClient.getQueryData<FolderDto[]>(key);
+    // Show it at once; the server's answer replaces it.
+    queryClient.setQueryData<FolderDto[]>(key, (list) => {
+      if (!list) return list;
+      const moved = list.map((f) => (f.id === id ? { ...f, parentId: plan.parentId, position: Number.MAX_SAFE_INTEGER } : f));
+      return plan.order ? withOrder(moved, plan.parentId, plan.order) : moved;
+    });
+    try {
+      if (plan.move) await moveFolderClientApi(id, plan.parentId);
+      if (plan.order) await reorderFoldersClientApi(project.id, plan.order);
+    } catch (err) {
+      queryClient.setQueryData(key, before);
+      throw err;
+    } finally {
+      void invalidateFolders();
+    }
+    if (plan.move) toast.success(plan.parentId ? "Moved to folder." : "Moved to the project's top level.");
+  }
 
   const lastUpdated = rows.reduce(
     (max, r) => (r.updatedAt > max ? r.updatedAt : max),
@@ -272,7 +348,9 @@ export function ProjectView({
         />
       </FocusHeader>
       <div className="flex-1 overflow-auto">
+        <FolderDnd treeFor={treeFor} onDrop={onDrop}>
         <LibraryTable
+          dnd={editable ? dnd : undefined}
           workspaceId={ws}
           rows={levelRows}
           folders={levelFolders}
@@ -305,7 +383,14 @@ export function ProjectView({
           }
           header={
             <div className="flex flex-col gap-3">
-              {current ? <FolderBreadcrumbs projectName={name} path={path} onOpen={openFolder} /> : null}
+              {current ? (
+                <FolderBreadcrumbs
+                  projectName={name}
+                  path={path}
+                  onOpen={openFolder}
+                  dropProjectId={editable ? project.id : undefined}
+                />
+              ) : null}
               <div className="flex items-start gap-4">
                 <span className="bg-muted grid size-12 shrink-0 place-items-center rounded-lg border">
                   <Folder className="text-foreground-strong size-5" />
@@ -335,6 +420,7 @@ export function ProjectView({
             </div>
           }
         />
+        </FolderDnd>
       </div>
       {editable ? (
         <NewItemDialog
@@ -355,7 +441,16 @@ export function ProjectView({
           parentName={currentNode?.folder.name}
         />
       ) : null}
-      {editable && folderDialog && folderDialog.mode !== "new" ? (
+      {editable && folderDialog?.mode === "new-inside" ? (
+        <NewFolderDialog
+          open
+          onOpenChange={(o) => !o && setFolderDialog(null)}
+          projectId={project.id}
+          parentId={folderDialog.node.folder.id}
+          parentName={folderDialog.node.folder.name}
+        />
+      ) : null}
+      {editable && folderDialog && folderDialog.mode !== "new" && folderDialog.mode !== "new-inside" ? (
         folderDialog.mode === "rename" ? (
           <RenameFolderDialog
             open

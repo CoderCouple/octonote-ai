@@ -23,6 +23,7 @@ import {
 } from "@/features/stacks";
 import { createDeckClientApi, deleteDeckClientApi, moveDeckClientApi } from "@/features/decks";
 import { RESOURCE_PATH, type ResourceKind } from "@/features/sharing";
+import { moveStudioItemClientApi } from "@/features/studio/api";
 
 /** Creates an "Untitled …" resource and returns the path to open it at. */
 export async function createResource(
@@ -105,4 +106,15 @@ export async function moveResource(
   else if (kind === "canvas") await moveCanvasClientApi(id, projectId, folderId);
   else if (kind === "deck") await moveDeckClientApi(id, projectId, folderId);
   else await moveStackClientApi(id, projectId, folderId);
+}
+
+/** Moves anything a project holds (an interactive component too) to a project and/or one of its folders. */
+export async function moveLibraryItem(
+  kind: Exclude<ResourceKind, "project"> | "studio",
+  id: string,
+  projectId: string | null,
+  folderId: string | null,
+): Promise<void> {
+  if (kind === "studio") await moveStudioItemClientApi(id, projectId, folderId);
+  else await moveResource(kind, id, projectId, folderId);
 }
