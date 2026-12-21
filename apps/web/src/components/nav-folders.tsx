@@ -9,12 +9,15 @@ import {
   FolderOpen,
   Inbox,
   LayoutGrid,
+  Loader2,
   type LucideIcon,
+  Plus,
   Presentation,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
 import {
   SidebarGroup,
@@ -26,6 +29,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
+import { handlePlanLimit } from "@/features/billing";
 import { canvasKeys } from "@/features/canvas/constants";
 import { listCanvasesClientApi } from "@/features/canvas/api/canvases-client-api";
 import { listDecksClientApi } from "@/features/decks/api/decks-client-api";
@@ -37,6 +41,7 @@ import { listStacksClientApi } from "@/features/stacks/api/stacks-client-api";
 import { stackKeys } from "@/features/stacks/constants";
 import { studioApi, studioKeys } from "@/features/studio/api";
 import { KIND_ICON as STUDIO_KIND_ICON } from "@/features/studio/kinds";
+import { createResource } from "@/features/library/operations";
 import { cn } from "@/lib/utils";
 
 interface Entry {
@@ -67,6 +72,32 @@ function readOpen(): string[] {
  * decks, stacks and interactive components in it, then everything
  * that's in no project.
  */
+/** "+ New project" at the end of the tree: makes an untitled project and opens it to be named. */
+function NewProjectRow({ workspaceId }: { workspaceId: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  async function create() {
+    setPending(true);
+    try {
+      router.push(await createResource("project", workspaceId));
+    } catch (err) {
+      // Free limit reached → the upgrade dialog instead of an error.
+      if (!handlePlanLimit(err)) toast.error(err instanceof Error ? err.message : "Couldn't create the project.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton onClick={create} disabled={pending} className="text-muted-foreground hover:text-foreground h-8 gap-2 rounded-md px-2 text-sm [&>svg]:size-4">
+        <span className="size-4" aria-hidden />
+        {pending ? <Loader2 className="animate-spin" /> : <Plus strokeWidth={1.8} />}
+        <span>New project</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 export function NavFolders({ workspaceId }: { workspaceId: string }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -176,6 +207,7 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
               <li className="text-muted-foreground px-2.5 py-1 text-xs">No projects yet</li>
             ) : null}
             {loose.length ? branch(LOOSE, "Not in a project", null, Inbox, Inbox, loose) : null}
+            <NewProjectRow workspaceId={workspaceId} />
           </>
         )}
       </SidebarMenu>

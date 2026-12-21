@@ -1,6 +1,6 @@
 "use client";
 
-import { Columns2, FileText, LayoutGrid, Loader2, Plus, Presentation, type LucideIcon } from "lucide-react";
+import { Columns2, FileText, Folder, LayoutGrid, Loader2, Plus, Presentation, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -18,17 +18,19 @@ import { createResource } from "@/features/library/operations";
 import type { ResourceKind } from "@/features/sharing";
 import { cn } from "@/lib/utils";
 
-type CreateKind = Extract<ResourceKind, "page" | "canvas" | "stack" | "deck">;
+type CreateKind = Extract<ResourceKind, "page" | "canvas" | "stack" | "deck" | "project">;
 
 const CHOICES: { kind: CreateKind; title: string; body: string; icon: LucideIcon }[] = [
   { kind: "page", title: "Note", body: "A document: text, maths, code, diagrams.", icon: FileText },
   { kind: "canvas", title: "Canvas", body: "An infinite board to draw on.", icon: LayoutGrid },
   { kind: "stack", title: "Stack", body: "A note and a canvas side by side.", icon: Columns2 },
   { kind: "deck", title: "Deck", body: "Slides you can present.", icon: Presentation },
+  // Fifth tile, full width: a project holds the other four.
+  { kind: "project", title: "Project", body: "A folder for notes, canvases, stacks and decks. Share or publish them together.", icon: Folder },
 ];
 
 /**
- * The top bar's Create button (next to Ask AI): a dialog with the four things
+ * The top bar's Create button (next to Ask AI): a dialog with the five things
  * you can make. Each creates an "Untitled" item (same calls as the lists' New
  * buttons) and opens it.
  */
@@ -54,7 +56,7 @@ export function CreateButton({ workspaceId }: { workspaceId: string }) {
 
   return (
     <>
-      <Button size="sm" className="h-8 gap-1.5" onClick={() => setOpen(true)} title="Create a note, canvas, stack or deck">
+      <Button size="sm" className="h-8 gap-1.5" onClick={() => setOpen(true)} title="Create a note, canvas, stack, deck or project">
         <Plus className="size-4" />
         <span className="max-sm:hidden">Create</span>
       </Button>
@@ -74,6 +76,7 @@ export function CreateButton({ workspaceId }: { workspaceId: string }) {
                 className={cn(
                   "hover:bg-accent focus-visible:ring-ring flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60",
                   pending === kind && "bg-accent",
+                  kind === "project" && "col-span-2",
                 )}
               >
                 {pending === kind ? (
