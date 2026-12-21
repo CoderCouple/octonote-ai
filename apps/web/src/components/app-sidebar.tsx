@@ -29,14 +29,14 @@ import { cn } from "@/lib/utils";
 type NavView = "type" | "folders";
 const VIEW_KEY = "octonote:sidebar-view";
 
-/** By type (Notes, Canvases…) or Folders (each project with what's in it); each person's choice is remembered. */
+/** Type (Notes, Canvases…) or Project (each project with what's in it); each person's choice is remembered. */
 function useNavView() {
   const [view, setView] = React.useState<NavView>("type");
   React.useEffect(() => {
     try {
       if (localStorage.getItem(VIEW_KEY) === "folders") setView("folders");
     } catch {
-      // Storage blocked: stay on By type.
+      // Storage blocked: stay on Type.
     }
   }, []);
   const choose = (next: NavView) => {
@@ -55,8 +55,8 @@ function ViewToggle({ view, onChange }: { view: NavView; onChange: (v: NavView) 
     <div role="radiogroup" aria-label="Sidebar view" className="bg-muted mx-3 mb-2 grid grid-cols-2 rounded-md p-0.5 text-xs group-data-[collapsible=icon]:hidden">
       {(
         [
-          ["type", "By type"],
-          ["folders", "Folders"],
+          ["type", "Type"],
+          ["folders", "Project"],
         ] as const
       ).map(([value, label]) => (
         <button
@@ -89,7 +89,7 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   };
 }
 
-/** The links that stay above the tree in the Folders view. */
+/** The links that stay above the tree in the Project view. */
 const FOLDER_VIEW_LINKS = new Set(["/workspace/home", "/workspace/shared"]);
 
 export function AppSidebar({
@@ -102,7 +102,7 @@ export function AppSidebar({
   const { state } = useSidebar();
   // Collapsed to icons, the tree has no room: show the type links.
   const folders = view === "folders" && state === "expanded";
-  // By type. Projects show in the Folders view; the Projects, Interactivity and
+  // Type view. Projects show in the Project view; the Projects, Interactivity and
   // Collections pages still work, they just have no menu entry.
   const navMain = [
     { title: "Home", url: "/workspace/home", icon: Home },
