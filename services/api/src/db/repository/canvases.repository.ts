@@ -14,6 +14,7 @@ export interface CanvasSummaryRow {
   stackId: string | null;
   stackName: string | null;
   projectId: string | null;
+  folderId: string | null;
   thumbnailUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -77,6 +78,7 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
         stackId: canvases.stackId,
         stackName: stacks.name,
         projectId: canvases.projectId,
+        folderId: canvases.folderId,
         thumbnailUrl: canvases.thumbnailUrl,
         createdAt: canvases.createdAt,
         updatedAt: canvases.updatedAt,
@@ -99,6 +101,7 @@ export class CanvasesRepository extends BaseRepository<typeof canvases> {
       stackId: r.stackId,
       stackName: r.stackName,
       projectId: r.projectId,
+      folderId: r.folderId,
       thumbnailUrl: r.thumbnailUrl,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

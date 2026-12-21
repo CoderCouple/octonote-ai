@@ -27,6 +27,8 @@ export type DeckSource = z.infer<typeof DeckSourceSchema>;
 export const DeckCreateSchema = z.object({
   title: z.string().trim().min(1).max(120).default("Untitled deck"),
   projectId: id(ID_PREFIXES.project).optional(),
+  /** A folder of the project; on its own it also picks the project. */
+  folderId: id(ID_PREFIXES.folder).optional(),
   /** The slides to start with (made in the app from a note); an empty deck when left out. */
   document: z.unknown().optional(),
   /** What it was made from, for "Update from source". The caller must be able to view it. */
@@ -43,6 +45,8 @@ export const DeckFromSourceSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   /** Defaults to the source's project (a project's own deck goes inside it). */
   projectId: id(ID_PREFIXES.project).optional(),
+  /** Defaults to the source's folder when the deck goes in the source's project. */
+  folderId: id(ID_PREFIXES.folder).optional(),
   /** Paragraphs go to the presenter notes; slides keep the points. */
   textToNotes: z.boolean().default(true),
   /** Each block (quiz, video, app…) on its own slide. */

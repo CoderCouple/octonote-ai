@@ -19,6 +19,7 @@ import {
   type ProjectDto,
 } from "../response/project.response";
 import { stackToDto } from "../response/stack.response";
+import { folderToDto } from "../response/folder.response";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
 
@@ -47,7 +48,7 @@ export class ProjectsController {
     return projectToDto(await this.projects.create(workspaceId, body, req.user.id), "owner");
   }
 
-  /** Project + its notes, canvases, stacks, decks and interactive components (studio items). Optional auth for link sharing. */
+  /** Project + its folders, notes, canvases, stacks, decks and interactive components (studio items). Optional auth for link sharing. */
   @Get(["projects/:id", "notebooks/:id"])
   @UseGuards(OptionalSupabaseAuthGuard)
   async getContents(
@@ -70,6 +71,7 @@ export class ProjectsController {
       stacks: c.stacks.map((p) => stackToDto(p)),
       decks: c.decks.map(deckSummaryToDto),
       studio: c.studio,
+      folders: c.folders.map(folderToDto),
     };
   }
 
@@ -83,7 +85,7 @@ export class ProjectsController {
     return projectToDto(await this.projects.update(id, body, req.user.id));
   }
 
-  /** Contents move back to the top level; nothing inside is deleted. */
+  /** Contents move back to the top level and its folders go; nothing inside is deleted. */
   @Delete(["projects/:id", "notebooks/:id"])
   @HttpCode(204)
   @UseGuards(SupabaseAuthGuard)

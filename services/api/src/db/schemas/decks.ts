@@ -1,5 +1,7 @@
-import { index, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { generateId } from "@octonote/shared";
+import { folders } from "./folders";
 import { projects } from "./projects";
 import { sharingColumns } from "./sharing-columns";
 import { users } from "./users";
@@ -20,6 +22,8 @@ export const decks = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** A folder of the same project (composite FK below); null at the top level. */
+    folderId: text("folder_id"),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -35,5 +39,12 @@ export const decks = pgTable(
     workspaceIdx: index("decks_workspace_id_idx").on(table.workspaceId),
     projectIdx: index("decks_project_id_idx").on(table.projectId),
     createdByIdx: index("decks_created_by_user_id_idx").on(table.createdByUserId),
+    folderIdx: index("decks_folder_id_idx").on(table.folderId),
+    folderInProject: foreignKey({
+      name: "decks_folder_in_project_fk",
+      columns: [table.folderId, table.projectId],
+      foreignColumns: [folders.id, folders.projectId],
+    }),
+    folderNeedsProject: check("decks_folder_needs_project", sql`${table.folderId} IS NULL OR ${table.projectId} IS NOT NULL`),
   }),
 );

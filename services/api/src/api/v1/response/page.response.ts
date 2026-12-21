@@ -7,6 +7,7 @@ export interface PageDto extends SharingDto {
   workspaceId: string;
   stackId: string | null;
   projectId: string | null;
+  folderId: string | null;
   title: string;
   document: unknown;
   contentMd: string;
@@ -20,6 +21,7 @@ export interface PageSummaryDto {
   id: string;
   title: string;
   projectId: string | null;
+  folderId: string | null;
   contentMd: string;
   updatedAt: string;
   createdAt: string;
@@ -35,6 +37,7 @@ export function pageToDto(page: Page, myRole?: Role): PageDto {
     workspaceId: page.workspaceId,
     stackId: page.stackId,
     projectId: page.projectId,
+    folderId: page.folderId,
     title: page.title,
     document: page.document,
     contentMd: page.contentMd,

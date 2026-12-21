@@ -84,6 +84,43 @@ describe("delete account", () => {
     expect(events.some((e) => e.userId === null)).toBe(true);
   });
 
+  it("hands folders you made in someone else's workspace to its owner", async () => {
+    await h.db.insert(schema.workspaceMembers).values({ workspaceId: bob.workspaceId, userId: alice.id, role: "MEMBER" });
+    const course = await h.projects.create(bob.workspaceId, { name: "Course" }, bob.id);
+    const week = await h.folders.create(course.id, { name: "Week 1" }, alice.id);
+    const inner = await h.folders.create(course.id, { name: "Readings", parentId: week.id }, alice.id);
+    const note = await h.pages.create(bob.workspaceId, { title: "Notes", folderId: inner.id }, alice.id);
+
+    await h.account.deleteAccount(alice.id, alice.email, alice.email);
+
+    const rows = await h.db.select().from(schema.folders).where(eq(schema.folders.projectId, course.id));
+    expect(rows.map((r) => [r.name, r.createdByUserId]).sort()).toEqual([["Readings", bob.id], ["Week 1", bob.id]]);
+    const [kept] = await h.db.select().from(schema.pages).where(eq(schema.pages.id, note.id));
+    expect(kept).toMatchObject({ folderId: inner.id, createdByUserId: bob.id });
+  });
+
+  it("hands decks you made in someone else's workspace to its owner", async () => {
+    await h.db.insert(schema.workspaceMembers).values({ workspaceId: bob.workspaceId, userId: alice.id, role: "MEMBER" });
+    const deck = await h.decks.create(bob.workspaceId, { title: "Slides" }, alice.id);
+
+    await h.account.deleteAccount(alice.id, alice.email, alice.email);
+
+    const [kept] = await h.db.select().from(schema.decks).where(eq(schema.decks.id, deck.id));
+    expect(kept).toMatchObject({ createdByUserId: bob.id });
+  });
+
+  it("removes your folders with your workspace", async () => {
+    const course = await h.projects.create(alice.workspaceId, { name: "Course" }, alice.id);
+    const week = await h.folders.create(course.id, { name: "Week 1" }, alice.id);
+    await h.pages.create(alice.workspaceId, { title: "Notes", folderId: week.id }, alice.id);
+    await h.decks.create(alice.workspaceId, { title: "Slides", folderId: week.id }, alice.id);
+
+    await h.account.deleteAccount(alice.id, alice.email, alice.email);
+
+    expect(await h.db.select().from(schema.folders).where(eq(schema.folders.workspaceId, alice.workspaceId))).toEqual([]);
+    expect(await workspaceCount(alice.workspaceId)).toBe(0);
+  });
+
   it("refuses when you're the only owner of a workspace other people use", async () => {
     await h.db
       .insert(schema.workspaceMembers)

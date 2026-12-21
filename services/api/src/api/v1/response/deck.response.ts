@@ -7,6 +7,7 @@ export interface DeckDto extends SharingDto {
   id: string;
   workspaceId: string;
   projectId: string | null;
+  folderId: string | null;
   title: string;
   document: unknown;
   source: DeckSourceRef | null;
@@ -19,6 +20,7 @@ export interface DeckSummaryDto {
   id: string;
   title: string;
   projectId: string | null;
+  folderId: string | null;
   slideCount: number;
   createdAt: string;
   updatedAt: string;
@@ -33,6 +35,7 @@ export function deckToDto(deck: Deck, myRole?: Role): DeckDto {
     id: deck.id,
     workspaceId: deck.workspaceId,
     projectId: deck.projectId,
+    folderId: deck.folderId,
     title: deck.title,
     document: deck.document,
     source: deck.source,

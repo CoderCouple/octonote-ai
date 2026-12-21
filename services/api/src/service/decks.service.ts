@@ -6,19 +6,20 @@
  */
 import { Injectable, Optional } from "@nestjs/common";
 import { markdownToNoteDocument } from "@octonote/content/server";
-import { kindOfId } from "@octonote/shared";
+import { buildFolderTree, flattenFolderTree, kindOfId } from "@octonote/shared";
 import type { DeckCreate, DeckFromSource, DeckUpdate } from "../api/v1/request/deck.request";
 import { ChangeEventsService } from "../common/change-events.service";
 import { BadRequest, NotFound } from "../common/error/error-factory";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository, type DeckSummaryRow } from "../db/repository/decks.repository";
+import { FoldersRepository } from "../db/repository/folders.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
 import { PagesRepository } from "../db/repository/pages.repository";
 import { StacksRepository } from "../db/repository/stacks.repository";
 import { toDeck, type Deck } from "../model/deck.model";
 import { ComposeAiService } from "./compose-ai.service";
-import { ProjectPlacement } from "./lib/project-placement";
+import { ProjectPlacement, projectChanged } from "./lib/project-placement";
 import { WorkspacesService } from "./workspaces.service";
 
 const MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
@@ -43,6 +44,7 @@ export class DecksService {
     private readonly canvasesRepo: CanvasesRepository,
     private readonly stacksRepo: StacksRepository,
     private readonly projectsRepo: ProjectsRepository,
+    private readonly foldersRepo: FoldersRepository,
     /** Checks quizzes, widgets and other blocks written as markdown; absent in some tests. */
     @Optional() private readonly interactive?: ComposeAiService,
   ) {}
@@ -63,7 +65,7 @@ export class DecksService {
 
   async create(workspaceId: string, input: DeckCreate, actorUserId: string): Promise<Deck> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
-    if (input.projectId) await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
+    const place = await this.placement.placeNew(input, workspaceId, actorUserId);
     if (input.source) input = { ...input, source: sourceByIdPrefix(input.source) };
     if (input.source) {
       // Recording a source reveals nothing, but only something you can open may be one.
@@ -79,7 +81,7 @@ export class DecksService {
           : await this.checked(input.document);
     const row = await this.decksRepo.insert({
       workspaceId,
-      projectId: input.projectId ?? null,
+      ...place,
       createdByUserId: actorUserId,
       title: input.title,
       document,
@@ -91,7 +93,7 @@ export class DecksService {
       entityType: "deck",
       entityId: row.id,
       action: "deck.create",
-      after: { title: row.title, projectId: row.projectId, source: row.source },
+      after: { title: row.title, projectId: row.projectId, folderId: row.folderId, source: row.source },
     });
     return toDeck(row);
   }
@@ -116,12 +118,14 @@ export class DecksService {
     return toDeck(updated);
   }
 
-  async moveToProject(id: string, projectId: string | null, actorUserId: string): Promise<Deck> {
-    const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "manage");
+  /** Into or out of a project (`manage`), or between the folders of its project (`edit`). */
+  async moveToProject(id: string, projectId: string | null, actorUserId: string, folderId?: string | null): Promise<Deck> {
+    const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "edit");
     const existing = await this.decksRepo.findActiveById(id);
     if (!existing) throw NotFound("Deck not found.");
-    if (projectId) await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
-    const updated = await this.decksRepo.updateById(id, { projectId, updatedAt: new Date() });
+    if (projectChanged(existing, { projectId })) this.permissions.assert(access, "manage");
+    const place = await this.placement.placeMove(existing, { projectId, folderId }, access.workspaceId, actorUserId);
+    const updated = await this.decksRepo.updateById(id, { ...place, updatedAt: new Date() });
     if (!updated) throw NotFound("Deck not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
@@ -129,8 +133,8 @@ export class DecksService {
       entityType: "deck",
       entityId: id,
       action: "deck.move",
-      before: { projectId: existing.projectId },
-      after: { projectId },
+      before: { projectId: existing.projectId, folderId: existing.folderId },
+      after: place,
     });
     return toDeck(updated);
   }
@@ -175,33 +179,45 @@ export class DecksService {
     ];
     let title: string;
     let projectId: string | null;
+    // The source's folder, where the deck goes too unless it's put in another project.
+    let folderId: string | null = null;
     let document: unknown;
     if (source.kind === "page") {
       const note = await this.note(source.id);
       title = note.title;
       projectId = note.projectId;
+      folderId = note.folderId;
       document = slides.deckFromNote(note, options);
       designItems.push(asNote(note));
     } else if (source.kind === "stack") {
       const stack = await this.stack(source.id);
       title = stack.title;
       projectId = stack.projectId;
+      folderId = stack.folderId;
       document = slides.deckFromStack(stack, options);
       designItems.push(...ofStack(stack));
     } else {
       const project = await this.projectsRepo.findById(source.id);
       if (!project) throw NotFound("Project not found.");
-      const [notes, canvases, stacks] = await Promise.all([
+      const [notes, canvases, stacks, folders] = await Promise.all([
         this.pagesRepo.listByProject(source.id),
         this.canvasesRepo.listByProject(source.id),
         this.stacksRepo.listByProject(source.id),
+        this.foldersRepo.listByProject(source.id),
       ]);
-      // In the order the project lists them: by name, the way people number things.
+      // In the order the project shows them: the top level first, then each
+      // folder in the tree (depth first); inside each, by name, the way people number things.
+      const folderOrder = new Map(flattenFolderTree(buildFolderTree(folders)).map((n, i) => [n.folder.id, i + 1]));
+      const rank = (folderId: string | null) => (folderId ? (folderOrder.get(folderId) ?? 0) : 0);
       const refs = [
-        ...notes.map((n) => ({ kind: "page" as const, id: n.id, title: n.title })),
-        ...canvases.map((c) => ({ kind: "canvas" as const, id: c.id, title: c.title })),
-        ...stacks.map((p) => ({ kind: "stack" as const, id: p.id, title: p.name })),
-      ].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }));
+        ...notes.map((n) => ({ kind: "page" as const, id: n.id, title: n.title, folderId: n.folderId })),
+        ...canvases.map((c) => ({ kind: "canvas" as const, id: c.id, title: c.title, folderId: c.folderId })),
+        ...stacks.map((p) => ({ kind: "stack" as const, id: p.id, title: p.name, folderId: p.folderId })),
+      ].sort(
+        (a, b) =>
+          rank(a.folderId) - rank(b.folderId) ||
+          a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
+      );
       const items = await Promise.all(
         refs.map(async (ref) => {
           if (ref.kind === "page") return { kind: "page" as const, ...(await this.note(ref.id)) };
@@ -227,7 +243,10 @@ export class DecksService {
       workspaceId,
       {
         title: (input.title ?? title).trim().slice(0, 120) || "Untitled deck",
-        projectId: input.projectId ?? projectId ?? undefined,
+        // A folder given on its own picks the project; otherwise the deck goes in
+        // the source's project, and its folder while it stays in that project.
+        projectId: input.folderId && !input.projectId ? undefined : (input.projectId ?? projectId ?? undefined),
+        folderId: input.folderId ?? (!input.projectId || input.projectId === projectId ? folderId ?? undefined : undefined),
         document,
         source,
       },
@@ -239,7 +258,7 @@ export class DecksService {
     const row = await this.pagesRepo.findById(id);
     if (!row || row.deletedAt) throw NotFound("Note not found.");
     const blocks = (row.document as { blocks?: unknown[] } | null)?.blocks;
-    return { title: row.title, blocks: Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : [], projectId: row.projectId };
+    return { title: row.title, blocks: Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : [], projectId: row.projectId, folderId: row.folderId };
   }
 
   private async canvas(id: string) {
@@ -256,7 +275,7 @@ export class DecksService {
     const pictured = canvas ? await this.canvas(canvas.id) : null;
     // An empty canvas adds nothing to the talk.
     const hasCanvas = pictured && pictured.slides.length > 0;
-    return { title: row.name, projectId: row.projectId, note, canvas: hasCanvas ? { ...pictured, title: row.name } : null };
+    return { title: row.name, projectId: row.projectId, folderId: row.folderId, note, canvas: hasCanvas ? { ...pictured, title: row.name } : null };
   }
 
   /** Slide markdown (--- between slides, ??? before notes) → a deck, its blocks checked like a note's. */

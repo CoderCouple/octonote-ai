@@ -10,7 +10,6 @@ import * as schema from "../../src/db/schema";
 import { WorkspaceMembersRepository } from "../../src/db/repository/workspace-members.repository";
 import { ComposeAiService } from "../../src/service/compose-ai.service";
 import { ExtensionItemsService } from "../../src/service/extension-items.service";
-import { ProjectPlacement } from "../../src/service/lib/project-placement";
 import { htmlToText, readPdf } from "../../src/service/lib/studio-sources";
 import { McpToolsService } from "../../src/service/mcp-tools.service";
 import { StudioService, toMarkdown } from "../../src/service/studio.service";
@@ -79,7 +78,7 @@ beforeEach(async () => {
     h.figures,
   );
   ai = new FakeAi();
-  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, new ProjectPlacement(h.permissions));
+  studio = new StudioService(h.db, tools, ai, new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, h.placement);
 });
 
 const make = (kind: StudioKind = "infographic", text = SOURCE) =>
@@ -122,7 +121,7 @@ describe("making an item", () => {
     const saved = process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     try {
-      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, new ProjectPlacement(h.permissions));
+      const noKey = new StudioService(h.db, tools, new ComposeAiService(), new ExtensionItemsService(tools, h.projects, h.noteMarkdown, h.canvases, h.stacks), h.planLimits, h.placement);
       expect(await statusOf(noKey.create(alice.id, { workspaceId: alice.workspaceId, kind: "quiz", source: { type: "text", text: SOURCE } }))).toBe(503);
       expect((await studio.list(alice.id, alice.workspaceId)).items).toHaveLength(0);
     } finally {

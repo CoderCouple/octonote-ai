@@ -47,7 +47,7 @@ describe("list endpoints for grid cards", () => {
     await h.decks.softDelete(goneDeck.id, alice.id);
 
     const [row] = await h.projects.listForWorkspace(ws, alice.id);
-    expect(row!.counts).toEqual({ notes: 1, canvases: 1, stacks: 1, decks: 1, studio: 0 });
+    expect(row!.counts).toEqual({ notes: 1, canvases: 1, stacks: 1, decks: 1, studio: 0, folders: 0 });
   });
 });
 

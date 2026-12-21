@@ -82,7 +82,7 @@ export class PagesController {
     @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<PageDto> {
-    return pageToDto(await this.pages.moveToProject(id, body.projectId, req.user.id));
+    return pageToDto(await this.pages.moveToProject(id, body.projectId, req.user.id, body.folderId));
   }
 
   @Delete("pages/:id")

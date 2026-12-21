@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export * from "./ids";
+export * from "./folders";
 import { ID_PREFIXES, type IdPrefix } from "./ids";
+import { FolderIdSchema } from "./folders";
 import { CRM_LOG_KINDS, CRM_STATUSES, PARTNER_KINDS } from "./admin";
 
 // =============================================================================
@@ -178,9 +180,16 @@ export const ShareSchema = z.object({
   createdAt: z.string(),
 });
 
-/** Moves a standalone note/canvas or a stack in or out of a project. */
+/**
+ * Moves a standalone note/canvas, a stack or a deck in or out of a project,
+ * or between the folders of one project. `folderId` must be a folder of
+ * `projectId` (null = the project's top level). Left out, a move to another
+ * project (or out of one) lands at the top level and a move within the same
+ * project keeps the item's folder.
+ */
 export const MoveToProjectSchema = z.object({
   projectId: ProjectIdSchema.nullable(),
+  folderId: FolderIdSchema.nullable().optional(),
 });
 
 // =============================================================================
@@ -209,7 +218,7 @@ export const ProjectSchema = z.object({
   /** Live per-person grants; list endpoints only. */
   sharedCount: z.number().optional(),
   /** Live items inside, by kind (list endpoint only). */
-  counts: z.object({ notes: z.number(), canvases: z.number(), stacks: z.number(), decks: z.number().optional(), studio: z.number().optional() }).optional(),
+  counts: z.object({ notes: z.number(), canvases: z.number(), stacks: z.number(), decks: z.number().optional(), studio: z.number().optional(), folders: z.number().optional() }).optional(),
 });
 
 // =============================================================================
@@ -221,6 +230,8 @@ export const StackCreateSchema = z.object({
   description: z.string().max(2000).optional(),
   icon: z.string().max(50).optional(),
   projectId: ProjectIdSchema.optional(),
+  /** A folder of the project; on its own it also picks the project. */
+  folderId: FolderIdSchema.optional(),
 });
 
 export const StackUpdateSchema = z.object({
@@ -234,6 +245,8 @@ export const StackSchema = z.object({
   id: StackIdSchema,
   workspaceId: WorkspaceIdSchema,
   projectId: ProjectIdSchema.nullable(),
+  /** The folder of its project it sits in; null at the project's top level or outside projects. */
+  folderId: FolderIdSchema.nullable(),
   createdByUserId: UserIdSchema,
   name: z.string(),
   description: z.string().nullable(),
@@ -265,6 +278,8 @@ export const NoteMarkdownSchema = z.string().max(2_000_000);
 export const PageCreateSchema = z.object({
   title: z.string().min(1).max(120).default("Untitled"),
   projectId: ProjectIdSchema.optional(),
+  /** A folder of the project; on its own it also picks the project. */
+  folderId: FolderIdSchema.optional(),
   /** Optional starting content, converted to note blocks by the API. */
   markdown: NoteMarkdownSchema.optional(),
 });
@@ -288,6 +303,8 @@ export const PageSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   stackId: StackIdSchema.nullable(),
   projectId: ProjectIdSchema.nullable(),
+  /** The folder of its project it sits in; null at the project's top level or outside projects. */
+  folderId: FolderIdSchema.nullable(),
   title: z.string(),
   document: z.unknown(),
   contentMd: z.string(),
@@ -312,6 +329,8 @@ export const CanvasDiagramSourceSchema = z.string().min(1).max(20_000);
 export const CanvasCreateSchema = z.object({
   title: z.string().min(1).max(120).default("Untitled canvas"),
   projectId: ProjectIdSchema.optional(),
+  /** A folder of the project; on its own it also picks the project. */
+  folderId: FolderIdSchema.optional(),
   /** Optional starting diagram in octodraw diagram code (preferred). */
   diagram: CanvasDiagramSourceSchema.optional(),
   /** Optional starting diagram: a mermaid flowchart, drawn as real shapes (fallback). */
@@ -345,6 +364,8 @@ export const CanvasSchema = z.object({
   workspaceId: WorkspaceIdSchema,
   stackId: StackIdSchema.nullable(),
   projectId: ProjectIdSchema.nullable(),
+  /** The folder of its project it sits in; null at the project's top level or outside projects. */
+  folderId: FolderIdSchema.nullable(),
   title: z.string(),
   document: z.unknown(),
   /** PNG snapshot used by the notes `canvasReference` block; null until first save. */

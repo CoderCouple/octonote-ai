@@ -12,7 +12,7 @@ export interface Project extends SharingState {
   /** Live per-person grants; list endpoints only. */
   sharedCount?: number;
   /** Live items inside, by kind; list endpoints only. */
-  counts?: { notes: number; canvases: number; stacks: number; decks: number; studio: number };
+  counts?: { notes: number; canvases: number; stacks: number; decks: number; studio: number; folders: number };
 }
 
 export function toProject(
@@ -23,6 +23,7 @@ export function toProject(
     stackCount?: number;
     deckCount?: number;
     studioCount?: number;
+    folderCount?: number;
   },
 ): Project {
   return {
@@ -43,6 +44,7 @@ export function toProject(
             stacks: Number(row.stackCount ?? 0),
             decks: Number(row.deckCount ?? 0),
             studio: Number(row.studioCount ?? 0),
+            folders: Number(row.folderCount ?? 0),
           },
         }
       : {}),

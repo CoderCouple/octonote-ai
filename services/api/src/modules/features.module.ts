@@ -62,6 +62,7 @@ import { PromotionsService } from "../service/promotions.service";
 import { CanvasDiagramService } from "../service/canvas-diagram.service";
 import { ChangeEventsController } from "../api/v1/controller/change-events.controller";
 import { ProjectsController } from "../api/v1/controller/projects.controller";
+import { FoldersController } from "../api/v1/controller/folders.controller";
 import { PagesController } from "../api/v1/controller/pages.controller";
 import { StacksController } from "../api/v1/controller/stacks.controller";
 import { PublicController } from "../api/v1/controller/public.controller";
@@ -71,6 +72,7 @@ import { CanvasesService } from "../service/canvases.service";
 import { DecksService } from "../service/decks.service";
 import { ChangeEventsReaderService } from "../service/change-events-reader.service";
 import { ProjectsService } from "../service/projects.service";
+import { FoldersService } from "../service/folders.service";
 import { PagesService } from "../service/pages.service";
 import { StacksService } from "../service/stacks.service";
 import { PublicService } from "../service/public.service";
@@ -93,6 +95,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     VideosController,
     AdminFeedbackController,
     ProjectsController,
+    FoldersController,
     StacksController,
     PagesController,
     CanvasesController,
@@ -121,6 +124,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
   providers: [
     FeedbackService,
     ProjectsService,
+    FoldersService,
     StacksService,
     PagesService,
     AiKeysService,

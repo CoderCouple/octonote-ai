@@ -83,7 +83,7 @@ export class StacksController {
     @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<StackDto> {
-    return stackToDto(await this.stacks.moveToProject(id, body.projectId, req.user.id));
+    return stackToDto(await this.stacks.moveToProject(id, body.projectId, req.user.id, body.folderId));
   }
 
   @Delete("stacks/:id")

@@ -11,6 +11,8 @@ export interface Deck extends SharingState {
   id: string;
   workspaceId: string;
   projectId: string | null;
+  /** The folder of its project it sits in (null at the top level). */
+  folderId: string | null;
   createdByUserId: string;
   title: string;
   /** A @octonote/slides deck, repaired on save (see DecksService). */
@@ -26,6 +28,7 @@ export function toDeck(row: typeof decks.$inferSelect): Deck {
     id: row.id,
     workspaceId: row.workspaceId,
     projectId: row.projectId,
+    folderId: row.folderId,
     createdByUserId: row.createdByUserId,
     title: row.title,
     document: row.document,

@@ -11,6 +11,7 @@ export function toStudioSummary(row: StudioItemRow): StudioItemSummary {
     sourceType: row.sourceType as StudioSourceType,
     sourceLabel: row.sourceLabel,
     projectId: row.projectId,
+    folderId: row.folderId,
     published: !!row.publishedAt,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

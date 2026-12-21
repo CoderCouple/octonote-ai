@@ -309,6 +309,13 @@
       "when": 1796593011416,
       "tag": "0043_stacks_and_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797843545448,
+      "tag": "0044_project_folders",
+      "breakpoints": true
     }
   ]
 }

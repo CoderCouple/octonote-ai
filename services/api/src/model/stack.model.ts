@@ -11,6 +11,8 @@ export interface Stack extends SharingState {
   id: string;
   workspaceId: string;
   projectId: string | null;
+  /** The folder of its project it sits in (null at the top level). */
+  folderId: string | null;
   createdByUserId: string;
   name: string;
   description: string | null;
@@ -42,6 +44,7 @@ export function toStack(
     id: row.id,
     workspaceId: row.workspaceId,
     projectId: row.projectId,
+    folderId: row.folderId,
     createdByUserId: row.createdByUserId,
     name: row.name,
     description: row.description,

@@ -1,6 +1,7 @@
-import { check, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { generateId } from "@octonote/shared";
+import { folders } from "./folders";
 import { projects } from "./projects";
 import { stacks } from "./stacks";
 import { sharingColumns } from "./sharing-columns";
@@ -19,6 +20,8 @@ export const canvases = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     stackId: text("stack_id").references(() => stacks.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** A folder of the same project (composite FK below); null at the top level. */
+    folderId: text("folder_id"),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -44,5 +47,12 @@ export const canvases = pgTable(
       "canvases_stack_xor_project",
       sql`${table.stackId} IS NULL OR ${table.projectId} IS NULL`,
     ),
+    folderIdx: index("canvases_folder_id_idx").on(table.folderId),
+    folderInProject: foreignKey({
+      name: "canvases_folder_in_project_fk",
+      columns: [table.folderId, table.projectId],
+      foreignColumns: [folders.id, folders.projectId],
+    }),
+    folderNeedsProject: check("canvases_folder_needs_project", sql`${table.folderId} IS NULL OR ${table.projectId} IS NOT NULL`),
   }),
 );

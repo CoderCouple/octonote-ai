@@ -70,7 +70,7 @@ export class DecksController {
     @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<DeckDto> {
-    return deckToDto(await this.decks.moveToProject(id, body.projectId, req.user.id));
+    return deckToDto(await this.decks.moveToProject(id, body.projectId, req.user.id, body.folderId));
   }
 
   @Delete("decks/:id")

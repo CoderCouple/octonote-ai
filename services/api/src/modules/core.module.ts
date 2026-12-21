@@ -14,6 +14,7 @@ import { CliTokensRepository } from "../db/repository/cli-tokens.repository";
 import { OAuthRepository } from "../db/repository/oauth.repository";
 import { ChangeEventsRepository } from "../db/repository/change-events.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
+import { FoldersRepository } from "../db/repository/folders.repository";
 import { PagesRepository } from "../db/repository/pages.repository";
 import { StacksRepository } from "../db/repository/stacks.repository";
 import { SharingRepository } from "../db/repository/sharing.repository";
@@ -36,6 +37,7 @@ const providers = [
   CliTokensRepository,
   OAuthRepository,
   ProjectsRepository,
+  FoldersRepository,
   PagesRepository,
   StacksRepository,
   SharingRepository,

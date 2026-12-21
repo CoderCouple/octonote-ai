@@ -7,6 +7,7 @@ export interface CanvasDto extends SharingDto {
   workspaceId: string;
   stackId: string | null;
   projectId: string | null;
+  folderId: string | null;
   title: string;
   document: unknown;
   thumbnailUrl: string | null;
@@ -23,6 +24,7 @@ export interface CanvasSummaryDto {
   stackId: string | null;
   stackName: string | null;
   projectId: string | null;
+  folderId: string | null;
   thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -38,6 +40,7 @@ export function canvasToDto(canvas: Canvas, myRole?: Role): CanvasDto {
     workspaceId: canvas.workspaceId,
     stackId: canvas.stackId,
     projectId: canvas.projectId,
+    folderId: canvas.folderId,
     title: canvas.title,
     document: canvas.document,
     thumbnailUrl: canvas.thumbnailUrl,

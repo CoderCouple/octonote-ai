@@ -48,6 +48,8 @@ export const ID_PREFIXES = {
   extensionConnectCode: "xcc",
   studioItem: "stu",
   deck: "dck",
+  /** A folder inside a project (organisation only: never shared or published on its own). */
+  folder: "fld",
 } as const;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];

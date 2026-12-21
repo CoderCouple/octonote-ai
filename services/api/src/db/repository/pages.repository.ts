@@ -11,6 +11,7 @@ export interface PageSummaryRow {
   id: string;
   title: string;
   projectId: string | null;
+  folderId: string | null;
   contentMd: string;
   updatedAt: Date;
   createdAt: Date;
@@ -82,6 +83,7 @@ export class PagesRepository extends BaseRepository<typeof pages> {
         id: pages.id,
         title: pages.title,
         projectId: pages.projectId,
+        folderId: pages.folderId,
         contentMd: pages.contentMd,
         updatedAt: pages.updatedAt,
         createdAt: pages.createdAt,
@@ -101,6 +103,7 @@ export class PagesRepository extends BaseRepository<typeof pages> {
       id: r.id,
       title: r.title,
       projectId: r.projectId,
+      folderId: r.folderId,
       contentMd: r.contentMd,
       updatedAt: r.updatedAt,
       createdAt: r.createdAt,

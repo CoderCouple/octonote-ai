@@ -14,6 +14,7 @@ export interface DeckSummaryRow {
   id: string;
   title: string;
   projectId: string | null;
+  folderId: string | null;
   /** How many slides it has (hidden ones included). */
   slideCount: number;
   createdAt: Date;
@@ -60,6 +61,7 @@ export class DecksRepository extends BaseRepository<typeof decks> {
         id: decks.id,
         title: decks.title,
         projectId: decks.projectId,
+        folderId: decks.folderId,
         // Counted in the database: lists never load whole decks.
         slideCount: sqlSlideCount,
         createdAt: decks.createdAt,
@@ -79,6 +81,7 @@ export class DecksRepository extends BaseRepository<typeof decks> {
       id: r.id,
       title: r.title,
       projectId: r.projectId,
+      folderId: r.folderId,
       slideCount: Number(r.slideCount) || 0,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

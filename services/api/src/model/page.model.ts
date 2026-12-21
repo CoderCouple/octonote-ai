@@ -7,6 +7,8 @@ export interface Page extends SharingState {
   /** Set when the note belongs to a stack; then projectId is null. */
   stackId: string | null;
   projectId: string | null;
+  /** The folder of its project it sits in (null at the top level). */
+  folderId: string | null;
   createdByUserId: string;
   title: string;
   document: unknown;
@@ -23,6 +25,7 @@ export function toPage(row: typeof pages.$inferSelect): Page {
     workspaceId: row.workspaceId,
     stackId: row.stackId,
     projectId: row.projectId,
+    folderId: row.folderId,
     createdByUserId: row.createdByUserId,
     title: row.title,
     document: row.document,

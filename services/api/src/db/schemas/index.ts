@@ -2,6 +2,7 @@ export * from "./enums";
 export * from "./users";
 export * from "./workspaces";
 export * from "./projects";
+export * from "./folders";
 export * from "./stacks";
 export * from "./pages";
 export * from "./canvases";

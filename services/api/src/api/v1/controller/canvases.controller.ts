@@ -148,7 +148,7 @@ export class CanvasesController {
     @Body(new ZodValidationPipe(MoveToProjectSchema)) body: MoveToProject,
     @Req() req: AuthenticatedRequest,
   ): Promise<CanvasDto> {
-    return canvasToDto(await this.canvases.moveToProject(id, body.projectId, req.user.id));
+    return canvasToDto(await this.canvases.moveToProject(id, body.projectId, req.user.id, body.folderId));
   }
 
   @Delete("canvases/:id")

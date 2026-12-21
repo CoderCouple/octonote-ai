@@ -22,6 +22,8 @@ import { CanvasesRepository } from "../../src/db/repository/canvases.repository"
 import { DecksRepository } from "../../src/db/repository/decks.repository";
 import { DecksService } from "../../src/service/decks.service";
 import { ProjectsRepository } from "../../src/db/repository/projects.repository";
+import { FoldersRepository } from "../../src/db/repository/folders.repository";
+import { FoldersService } from "../../src/service/folders.service";
 import { PagesRepository } from "../../src/db/repository/pages.repository";
 import { StacksRepository } from "../../src/db/repository/stacks.repository";
 import { SharingRepository } from "../../src/db/repository/sharing.repository";
@@ -268,6 +270,7 @@ export async function createHarness() {
   const canvasesRepo = new CanvasesRepository(db);
   const stacksRepo = new StacksRepository(db);
   const projectsRepo = new ProjectsRepository(db);
+  const foldersRepo = new FoldersRepository(db);
   const decksRepo = new DecksRepository(db);
   const sharingRepo = new SharingRepository(db);
   const workspacesRepo = new WorkspacesRepository(db);
@@ -283,7 +286,7 @@ export async function createHarness() {
   });
   const changeEvents = new ChangeEventsService(db, productAnalytics);
   const permissions = new PermissionsService(db);
-  const placement = new ProjectPlacement(permissions);
+  const placement = new ProjectPlacement(permissions, foldersRepo);
   // Limits on, as in production once Stripe is configured.
   const planLimits = new PlanLimitsService(db, true);
   const workspaces = new WorkspacesService(db, workspacesRepo, membersRepo, changeEvents, planLimits);
@@ -296,6 +299,7 @@ export async function createHarness() {
     cliTokens: new CliTokensService(new CliTokensRepository(db), new UsersRepository(db), productAnalytics),
     oauth: new OAuthService(new OAuthRepository(db), new UsersRepository(db), productAnalytics),
     permissions,
+    placement,
     workspaces,
     pages: new PagesService(pagesRepo, permissions, placement, workspaces, changeEvents, planLimits, figures, new ComposeAiService()),
     canvases: new CanvasesService(
@@ -328,8 +332,10 @@ export async function createHarness() {
       planLimits,
       decksRepo,
       new StudioRepository(db),
+      foldersRepo,
     ),
-    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, stacksRepo, projectsRepo, new ComposeAiService()),
+    folders: new FoldersService(foldersRepo, permissions, workspaces, changeEvents),
+    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, stacksRepo, projectsRepo, foldersRepo, new ComposeAiService()),
     shares: new SharesService(
       sharingRepo,
       permissions,
@@ -347,6 +353,7 @@ export async function createHarness() {
       new UsersRepository(db),
       decksRepo,
       planLimits,
+      foldersRepo,
     ),
     me: new MeService(db, productAnalytics),
     get votes() {

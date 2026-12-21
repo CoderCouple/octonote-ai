@@ -12,6 +12,7 @@ export interface StackDto extends SharingDto {
   id: string;
   workspaceId: string;
   projectId: string | null;
+  folderId: string | null;
   createdByUserId: string;
   name: string;
   description: string | null;
@@ -33,6 +34,7 @@ export function stackToDto(stack: Stack, myRole?: Role): StackDto {
     id: stack.id,
     workspaceId: stack.workspaceId,
     projectId: stack.projectId,
+    folderId: stack.folderId,
     createdByUserId: stack.createdByUserId,
     name: stack.name,
     description: stack.description,

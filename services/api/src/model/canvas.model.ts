@@ -8,6 +8,8 @@ export interface Canvas extends SharingState {
   /** Set when the canvas belongs to a stack; then projectId is null. */
   stackId: string | null;
   projectId: string | null;
+  /** The folder of its project it sits in (null at the top level). */
+  folderId: string | null;
   createdByUserId: string;
   title: string;
   /** An octodraw document (`{ version: 1, items }`). */
@@ -25,6 +27,7 @@ export function toCanvas(row: typeof canvases.$inferSelect): Canvas {
     workspaceId: row.workspaceId,
     stackId: row.stackId,
     projectId: row.projectId,
+    folderId: row.folderId,
     createdByUserId: row.createdByUserId,
     title: row.title,
     document: toOctodrawDocument(row.document),

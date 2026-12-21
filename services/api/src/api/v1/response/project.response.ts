@@ -6,6 +6,7 @@ import type { CanvasSummaryDto } from "./canvas.response";
 import type { PageSummaryDto } from "./page.response";
 import type { StackDto } from "./stack.response";
 import { sharingToDto, type SharingDto } from "./sharing.response";
+import type { FolderDto } from "./folder.response";
 
 export interface ProjectDto extends SharingDto {
   id: string;
@@ -17,7 +18,7 @@ export interface ProjectDto extends SharingDto {
   updatedAt: string;
   sharedCount?: number;
   /** Live items inside, by kind (list endpoint only). */
-  counts?: { notes: number; canvases: number; stacks: number; decks: number; studio: number };
+  counts?: { notes: number; canvases: number; stacks: number; decks: number; studio: number; folders: number };
 }
 
 export interface ProjectContentsDto {
@@ -28,6 +29,8 @@ export interface ProjectContentsDto {
   decks: DeckSummaryDto[];
   /** Interactive components (studio items) in it that the viewer can see: their own and published ones. */
   studio: ProjectStudioItem[];
+  /** Its folders, flat (parent, then position); build the tree with buildFolderTree. */
+  folders: FolderDto[];
 }
 
 export function projectToDto(project: Project, myRole?: Role): ProjectDto {

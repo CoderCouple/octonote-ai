@@ -47,7 +47,7 @@ export class StudioController {
   @Post(":id/move")
   @UseGuards(SupabaseAuthGuard)
   move(@Param("id", IdParam) id: string, @Body(new ZodValidationPipe(MoveStudioItemSchema)) body: MoveStudioItemInput, @Req() req: AuthenticatedRequest) {
-    return this.studio.moveToProject(req.user.id, id, body.projectId);
+    return this.studio.moveToProject(req.user.id, id, body.projectId, body.folderId);
   }
 
   @Delete(":id")

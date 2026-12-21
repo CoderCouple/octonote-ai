@@ -71,7 +71,7 @@ export class StudioService {
   /** Reads the source now (so problems are reported at once), saves the item as running, and starts the AI. */
   async create(userId: string, input: CreateStudioItemInput): Promise<StudioItem> {
     const workspaceId = await this.tools.workspaceId(userId, input.workspaceId);
-    if (input.projectId) await this.placement.assertCanPlaceIn(input.projectId, workspaceId, userId);
+    const place = await this.placement.placeNew(input, workspaceId, userId);
     const [{ total } = { total: 0 }] = await this.db.select({ total: count() }).from(studioItems).where(eq(studioItems.userId, userId));
     if (Number(total) >= STUDIO_LIMITS.items) throw BadRequest(`You can keep up to ${STUDIO_LIMITS.items} Studio items. Delete some to make more.`);
     await this.expireStale(userId);
@@ -91,7 +91,7 @@ export class StudioService {
       .values({
         workspaceId,
         userId,
-        projectId: input.projectId ?? null,
+        ...place,
         kind: input.kind,
         title: (input.title?.trim() || `${label}: ${source.label}`).slice(0, STUDIO_LIMITS.title),
         status: "running",
@@ -127,15 +127,16 @@ export class StudioService {
   }
 
   /**
-   * Puts the item in a project (folder), or takes it out with null. Only its
-   * maker can move it, into a project in the item's workspace they can edit.
+   * Puts the item in a project, or takes it out with null, or moves it between
+   * the folders of its project. Only its maker can move it, into a project in
+   * the item's workspace they can edit. `folderId` left out: see ProjectPlacement.placeMove.
    */
-  async moveToProject(userId: string, id: string, projectId: string | null): Promise<StudioItem> {
+  async moveToProject(userId: string, id: string, projectId: string | null, folderId?: string | null): Promise<StudioItem> {
     const row = await this.own(userId, id);
-    if (projectId) await this.placement.assertCanPlaceIn(projectId, row.workspaceId, userId);
+    const place = await this.placement.placeMove(row, { projectId, folderId }, row.workspaceId, userId);
     const [updated] = await this.db
       .update(studioItems)
-      .set({ projectId, updatedAt: new Date() })
+      .set({ ...place, updatedAt: new Date() })
       .where(eq(studioItems.id, id))
       .returning();
     return item(updated!, true);
@@ -301,6 +302,7 @@ function item(row: StudioItemRow, mine: boolean): StudioItem {
     ...toStudioSummary(row),
     // Where it's kept is the maker's business, like the workspace.
     projectId: mine ? row.projectId : null,
+    folderId: mine ? row.folderId : null,
     workspaceId: mine ? row.workspaceId : "",
     spec: row.spec ?? null,
     error: row.error,

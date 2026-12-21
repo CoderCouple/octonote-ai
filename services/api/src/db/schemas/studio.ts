@@ -1,5 +1,7 @@
 import { generateId } from "@octonote/shared";
 import {
+  check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -7,6 +9,8 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { folders } from "./folders";
 import { projects } from "./projects";
 import { users } from "./users";
 import { workspaces } from "./workspaces";
@@ -31,6 +35,8 @@ export const studioItems = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** A folder of the same project (composite FK below); null at the top level. */
+    folderId: text("folder_id"),
     title: text("title").notNull(),
     kind: text("kind").notNull(),
     status: text("status").notNull().default("running"),
@@ -56,6 +62,13 @@ export const studioItems = pgTable(
   (t) => [
     index("studio_items_user_idx").on(t.userId, t.workspaceId, t.updatedAt),
     index("studio_items_project_id_idx").on(t.projectId),
+    index("studio_items_folder_id_idx").on(t.folderId),
+    foreignKey({
+      name: "studio_items_folder_in_project_fk",
+      columns: [t.folderId, t.projectId],
+      foreignColumns: [folders.id, folders.projectId],
+    }),
+    check("studio_items_folder_needs_project", sql`${t.folderId} IS NULL OR ${t.projectId} IS NOT NULL`),
   ],
 );
 

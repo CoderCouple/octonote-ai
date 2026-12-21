@@ -10,7 +10,7 @@ import { BadRequest, NotFound } from "../common/error/error-factory";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { PagesRepository, type PageSummaryRow } from "../db/repository/pages.repository";
 import { toPage, type Page } from "../model/page.model";
-import { ProjectPlacement } from "./lib/project-placement";
+import { ProjectPlacement, projectChanged } from "./lib/project-placement";
 import { documentWithFigureLinks, withFigureLinks } from "./lib/figure-urls";
 import { ComposeAiService } from "./compose-ai.service";
 import { FiguresService } from "./figures.service";
@@ -59,12 +59,10 @@ export class PagesService {
   async create(workspaceId: string, input: PageCreate, actorUserId: string): Promise<Page> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "page");
-    if (input.projectId) {
-      await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
-    }
+    const place = await this.placement.placeNew(input, workspaceId, actorUserId);
     const row = await this.pagesRepo.insert({
       workspaceId,
-      projectId: input.projectId ?? null,
+      ...place,
       createdByUserId: actorUserId,
       title: input.title,
       document: {},
@@ -117,23 +115,27 @@ export class PagesService {
     return toPage(updated);
   }
 
+  /**
+   * Into or out of a project (`manage` on the note), or between the folders
+   * of its project (`edit`). `folderId` left out: see ProjectPlacement.placeMove.
+   */
   async moveToProject(
     pageId: string,
     projectId: string | null,
     actorUserId: string,
+    folderId?: string | null,
   ): Promise<Page> {
     const access = await this.permissions.require(
       actorUserId,
       { kind: "page", id: pageId },
-      "manage",
+      "edit",
     );
     const existing = await this.pagesRepo.findById(pageId);
     if (!existing) throw NotFound("Page not found.");
     if (existing.stackId) throw BadRequest("A stack's note moves with its stack.");
-    if (projectId) {
-      await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
-    }
-    const updated = await this.pagesRepo.updateById(pageId, { projectId, updatedAt: new Date() });
+    if (projectChanged(existing, { projectId })) this.permissions.assert(access, "manage");
+    const place = await this.placement.placeMove(existing, { projectId, folderId }, access.workspaceId, actorUserId);
+    const updated = await this.pagesRepo.updateById(pageId, { ...place, updatedAt: new Date() });
     if (!updated) throw NotFound("Page not found.");
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
@@ -141,8 +143,8 @@ export class PagesService {
       entityType: "page",
       entityId: pageId,
       action: "page.move",
-      before: { projectId: existing.projectId },
-      after: { projectId },
+      before: { projectId: existing.projectId, folderId: existing.folderId },
+      after: place,
     });
     return toPage(updated);
   }

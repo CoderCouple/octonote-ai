@@ -13,6 +13,7 @@ import { NotFound } from "../common/error/error-factory";
 import { PlanLimitsService } from "../common/plan-limits.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository } from "../db/repository/decks.repository";
+import { FoldersRepository } from "../db/repository/folders.repository";
 import { ProjectsRepository } from "../db/repository/projects.repository";
 import { PagesRepository } from "../db/repository/pages.repository";
 import { StacksRepository } from "../db/repository/stacks.repository";
@@ -64,8 +65,18 @@ export interface PublicProject {
   kind: "project";
   id: string;
   name: string;
+  /** Its folders, flat (parent, then position). Names and order only: a folder has no page of its own. */
+  folders: PublicFolder[];
   items: PublicProjectItem[];
   updatedAt: string;
+}
+
+/** A folder of a published project, as its reader sees it. */
+export interface PublicFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  position: number;
 }
 
 /** What a project's grid card / list row shows for each item. */
@@ -73,6 +84,8 @@ export interface PublicProjectItem {
   kind: ResourceKind;
   id: string;
   title: string;
+  /** The project folder it sits in; null at the top level. */
+  folderId: string | null;
   updatedAt: string;
   /** Canvas thumbnail (a stack's comes from its canvas, else its note's first image); a note's first image; or null. */
   thumbnailUrl: string | null;
@@ -113,6 +126,7 @@ export class PublicService {
     private readonly usersRepo: UsersRepository,
     private readonly decksRepo: DecksRepository,
     private readonly planLimits: PlanLimitsService,
+    private readonly foldersRepo: FoldersRepository,
   ) {}
 
   async getBySlug(slug: string): Promise<PublicView> {
@@ -280,11 +294,13 @@ export class PublicService {
   private async renderProject(id: string): Promise<PublicProject> {
     const row = await this.projectsRepo.findById(id);
     if (!row) throw NotFound("Not found.");
-    const [notes, canvases, stacks, decks] = await Promise.all([
+    // Always by project: what's listed is what's inside this (published) project.
+    const [notes, canvases, stacks, decks, folders] = await Promise.all([
       this.pagesRepo.listByProject(id),
       this.canvasesRepo.listByProject(id),
       this.stacksRepo.listByProject(id),
       this.decksRepo.listByProject(id),
+      this.foldersRepo.listByProject(id),
     ]);
     // A stack's card reads its own note (excerpt, reading time).
     const noteByStack = await this.pagesRepo.findActiveByStacks(stacks.map((p) => p.id));
@@ -296,11 +312,13 @@ export class PublicService {
       kind: "project",
       id: row.id,
       name: row.name,
+      folders: folders.map((f) => ({ id: f.id, parentId: f.parentId, name: f.name, position: f.position })),
       items: [
         ...notes.map((n) => ({
           kind: "page" as const,
           id: n.id,
           title: n.title,
+          folderId: n.folderId,
           updatedAt: n.updatedAt.toISOString(),
           // The note's first image, if it has one.
           thumbnailUrl: firstImageUrl(n.contentMd),
@@ -310,6 +328,7 @@ export class PublicService {
           kind: "canvas" as const,
           id: c.id,
           title: c.title,
+          folderId: c.folderId,
           updatedAt: c.updatedAt.toISOString(),
           thumbnailUrl: c.thumbnailUrl,
           excerpt: null,
@@ -321,6 +340,7 @@ export class PublicService {
             kind: "stack" as const,
             id: p.id,
             title: p.name,
+            folderId: p.folderId,
             updatedAt: p.updatedAt.toISOString(),
             // Its canvas's picture, else the first image in its note.
             thumbnailUrl: p.thumbnailUrl ?? (note ? firstImageUrl(note.contentMd) : null),
@@ -333,6 +353,7 @@ export class PublicService {
           kind: "deck" as const,
           id: d.id,
           title: d.title,
+          folderId: d.folderId,
           updatedAt: d.updatedAt.toISOString(),
           thumbnailUrl: null,
           excerpt: null,

@@ -4,6 +4,7 @@
  */
 export * from "./canvas.model";
 export * from "./change-event.model";
+export * from "./folder.model";
 export * from "./project.model";
 export * from "./page.model";
 export * from "./stack.model";

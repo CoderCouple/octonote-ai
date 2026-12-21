@@ -9,6 +9,8 @@ import { decks } from "../schemas/decks";
 import { studioItems } from "../schemas/studio";
 import { BaseRepository } from "./base.repository";
 import { liveShareCount } from "./share-count";
+import type { Tx } from "./folders.repository";
+import { folders } from "../schemas/folders";
 
 @Injectable()
 export class ProjectsRepository extends BaseRepository<typeof projects> {
@@ -31,15 +33,20 @@ export class ProjectsRepository extends BaseRepository<typeof projects> {
         studioCount: viewerId
           ? sql<number>`(select count(*)::int from ${studioItems} where ${studioItems.projectId} = "projects"."id" and (${studioItems.userId} = ${viewerId} or ${studioItems.publishedAt} is not null))`
           : sql<number>`(select count(*)::int from ${studioItems} where ${studioItems.projectId} = "projects"."id" and ${studioItems.publishedAt} is not null)`,
+        folderCount: sql<number>`(select count(*)::int from ${folders} where ${folders.projectId} = "projects"."id")`,
       })
       .from(projects)
       .where(eq(projects.workspaceId, workspaceId))
       .orderBy(desc(projects.updatedAt));
   }
 
-  /** Children are released to the top level by ON DELETE SET NULL. */
-  async hardDeleteById(id: string) {
-    const rows = await this.db.delete(projects).where(eq(projects.id, id)).returning();
+  /**
+   * Children are released to the top level by ON DELETE SET NULL; its
+   * folders cascade. Items must be out of their folders first
+   * (FoldersRepository.clearProject, in the same transaction).
+   */
+  async hardDeleteById(id: string, tx: Tx | Database = this.db) {
+    const rows = await tx.delete(projects).where(eq(projects.id, id)).returning();
     return rows[0] ?? null;
   }
 }

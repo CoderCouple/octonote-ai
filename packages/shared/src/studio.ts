@@ -10,6 +10,10 @@ const projectId = z
   .string()
   .regex(/^[a-z]+_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   .refine((v) => v.startsWith(`${ID_PREFIXES.project}_`), `Expected ${ID_PREFIXES.project}_<uuid> id`);
+const folderId = z
+  .string()
+  .regex(/^[a-z]+_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  .refine((v) => v.startsWith(`${ID_PREFIXES.folder}_`), `Expected ${ID_PREFIXES.folder}_<uuid> id`);
 
 /** What Studio can make; each is a note block kind ("text" is the summary). */
 export const STUDIO_KINDS = ["infographic", "mindmap", "flashcards", "quiz", "mcq", "matching", "text", "widget"] as const;
@@ -81,12 +85,16 @@ export const CreateStudioItemSchema = z.object({
   source: StudioSourceSchema,
   /** The project to put it in; it must be in the same workspace and editable by the maker. */
   projectId: projectId.optional(),
+  /** A folder of that project; on its own it also picks the project. */
+  folderId: folderId.optional(),
 });
 export type CreateStudioItemInput = z.infer<typeof CreateStudioItemSchema>;
 
 /** POST /studio/:id/move — into a project, or out of one with null. */
 export const MoveStudioItemSchema = z.object({
   projectId: projectId.nullable(),
+  /** A folder of `projectId` (null = its top level); see MoveToProjectSchema. */
+  folderId: folderId.nullable().optional(),
 });
 export type MoveStudioItemInput = z.infer<typeof MoveStudioItemSchema>;
 
@@ -100,6 +108,8 @@ export interface StudioItemSummary {
   sourceLabel: string;
   /** The project it lives in, or null. */
   projectId: string | null;
+  /** The folder of that project it sits in, or null. */
+  folderId: string | null;
   published: boolean;
   createdAt: string;
   updatedAt: string;

@@ -11,7 +11,7 @@ import { PermissionsService, type ResolvedAccess } from "../common/permissions.s
 import { CanvasesRepository, type CanvasSummaryRow } from "../db/repository/canvases.repository";
 import { toCanvas, type Canvas } from "../model/canvas.model";
 import { emptyOctodrawDocument, isOctodrawDocument } from "@octonote/content/server";
-import { ProjectPlacement } from "./lib/project-placement";
+import { ProjectPlacement, projectChanged } from "./lib/project-placement";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
 import { FiguresService } from "./figures.service";
@@ -87,12 +87,10 @@ export class CanvasesService {
   async create(workspaceId: string, input: CanvasCreate, actorUserId: string): Promise<Canvas> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "canvas");
-    if (input.projectId) {
-      await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
-    }
+    const place = await this.placement.placeNew(input, workspaceId, actorUserId);
     const row = await this.canvasesRepo.insert({
       workspaceId,
-      projectId: input.projectId ?? null,
+      ...place,
       createdByUserId: actorUserId,
       title: input.title,
       document: emptyOctodrawDocument(),
@@ -153,24 +151,28 @@ export class CanvasesService {
     return toCanvas(updated);
   }
 
+  /**
+   * Into or out of a project (`manage` on the canvas), or between the folders
+   * of its project (`edit`). `folderId` left out: see ProjectPlacement.placeMove.
+   */
   async moveToProject(
     canvasId: string,
     projectId: string | null,
     actorUserId: string,
+    folderId?: string | null,
   ): Promise<Canvas> {
     const access = await this.permissions.require(
       actorUserId,
       { kind: "canvas", id: canvasId },
-      "manage",
+      "edit",
     );
     const existing = await this.canvasesRepo.findById(canvasId);
     if (!existing) throw NotFound("Canvas not found.");
     if (existing.stackId) throw BadRequest("A stack's canvas moves with its stack.");
-    if (projectId) {
-      await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
-    }
+    if (projectChanged(existing, { projectId })) this.permissions.assert(access, "manage");
+    const place = await this.placement.placeMove(existing, { projectId, folderId }, access.workspaceId, actorUserId);
     const updated = await this.canvasesRepo.updateById(canvasId, {
-      projectId,
+      ...place,
       updatedAt: new Date(),
     });
     if (!updated) throw NotFound("Canvas not found.");
@@ -180,8 +182,8 @@ export class CanvasesService {
       entityType: "canvas",
       entityId: canvasId,
       action: "canvas.move",
-      before: { projectId: existing.projectId },
-      after: { projectId },
+      before: { projectId: existing.projectId, folderId: existing.folderId },
+      after: place,
     });
     return toCanvas(updated);
   }

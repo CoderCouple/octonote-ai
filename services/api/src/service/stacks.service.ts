@@ -13,7 +13,7 @@ import { PagesRepository } from "../db/repository/pages.repository";
 import { StacksRepository } from "../db/repository/stacks.repository";
 import { toStack, type Stack } from "../model/stack.model";
 import { emptyOctodrawDocument } from "@octonote/content/server";
-import { ProjectPlacement } from "./lib/project-placement";
+import { ProjectPlacement, projectChanged } from "./lib/project-placement";
 import { expectedChildTitle, isAutoTitle } from "./lib/stack-child-naming";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
@@ -73,13 +73,11 @@ export class StacksService {
   ): Promise<{ stack: Stack; noteId: string; canvasId: string }> {
     await this.workspacesService.requireRole(actorUserId, workspaceId, [...MEMBER_ROLES]);
     await this.planLimits.assertCanCreate(workspaceId, "stack");
-    if (input.projectId) {
-      await this.placement.assertCanPlaceIn(input.projectId, workspaceId, actorUserId);
-    }
+    const place = await this.placement.placeNew(input, workspaceId, actorUserId);
     const { stack, page, canvas } = await this.stacksRepo.insertWithPair({
       stack: {
         workspaceId,
-        projectId: input.projectId ?? null,
+        ...place,
         createdByUserId: actorUserId,
         name: input.name,
         description: input.description ?? null,
@@ -135,23 +133,28 @@ export class StacksService {
     return toStack(updated);
   }
 
+  /**
+   * Into or out of a project (`manage` on the stack), or between the folders
+   * of its project (`edit`). `folderId` left out: see ProjectPlacement.placeMove.
+   * Its note and canvas stay with it (they're never in a folder themselves).
+   */
   async moveToProject(
     stackId: string,
     projectId: string | null,
     actorUserId: string,
+    folderId?: string | null,
   ): Promise<Stack> {
     const access = await this.permissions.require(
       actorUserId,
       { kind: "stack", id: stackId },
-      "manage",
+      "edit",
     );
     const existing = await this.stacksRepo.findById(stackId);
     if (!existing) throw NotFound("Stack not found.");
-    if (projectId) {
-      await this.placement.assertCanPlaceIn(projectId, access.workspaceId, actorUserId);
-    }
+    if (projectChanged(existing, { projectId })) this.permissions.assert(access, "manage");
+    const place = await this.placement.placeMove(existing, { projectId, folderId }, access.workspaceId, actorUserId);
     const updated = await this.stacksRepo.updateById(stackId, {
-      projectId,
+      ...place,
       updatedAt: new Date(),
     });
     if (!updated) throw NotFound("Stack not found.");
@@ -161,8 +164,8 @@ export class StacksService {
       entityType: "stack",
       entityId: stackId,
       action: "stack.move",
-      before: { projectId: existing.projectId },
-      after: { projectId },
+      before: { projectId: existing.projectId, folderId: existing.folderId },
+      after: place,
     });
     return toStack(updated);
   }
