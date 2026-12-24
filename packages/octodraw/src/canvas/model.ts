@@ -197,6 +197,8 @@ export interface NeuralItem extends ItemBase {
   activation?: Activation;
   /** Overrides the piece's default title. */
   name?: string;
+  /** Drawn this many times its natural size (set by resizing; default 1). `w`/`h` are the scaled box. */
+  scale?: number;
   /** Matrix rows / vector entries / an input layer's x, when written (null: not typed yet). */
   values?: (number | null)[] | (number | null)[][];
   /** Layers this layer feeds, every neuron to every neuron (besides the one it's snapped to). */
@@ -729,12 +731,35 @@ export function resizeBox(box: Box, handle: Handle, dx: number, dy: number, keep
   return { x, y, w, h };
 }
 
+/** How far a neural piece can be zoomed by resizing. */
+export const NEURAL_SCALE = { min: 0.3, max: 5 } as const;
+
+/**
+ * A neural piece resized toward `box`: one even scale (from whichever side changed
+ * more), the corner opposite the dragged one kept in place.
+ */
+export function scaledPieceBox(item: NeuralItem, box: Box): { x: number; y: number; w: number; h: number; scale: number } {
+  const s0 = item.scale ?? 1;
+  const natW = item.w / s0;
+  const natH = item.h / s0;
+  const sw = box.w / natW;
+  const sh = box.h / natH;
+  const raw = Math.abs(sw - s0) >= Math.abs(sh - s0) ? sw : sh;
+  const scale = Math.round(Math.min(NEURAL_SCALE.max, Math.max(NEURAL_SCALE.min, raw)) * 100) / 100;
+  const w = Math.round(natW * scale);
+  const h = Math.round(natH * scale);
+  // The left/top edge moved: keep the right/bottom edge where it was.
+  const x = Math.round(box.x) !== Math.round(item.x) ? Math.round(box.x + box.w - w) : item.x;
+  const y = Math.round(box.y) !== Math.round(item.y) ? Math.round(box.y + box.h - h) : item.y;
+  return { x, y, w, h, scale };
+}
+
 /** Resizes an item to a new box; figures stop following the diagram's size. */
 export function resizeItem(doc: CanvasDocument, id: string, box: Box): CanvasDocument {
   const item = getItem(doc, id);
   if (!item || item.locked) return doc;
-  // Neural pieces size themselves from their contents.
-  if (item.type === 'neural') return doc;
+  // Neural pieces size themselves from their contents; resizing zooms them evenly.
+  if (item.type === 'neural') return updateItem(doc, id, scaledPieceBox(item, box));
   const patch: ItemPatch = { ...box };
   if (item.type === 'figure') patch.autoSize = false;
   if (item.type === 'text') patch.fontSize = Math.max(6, Math.round(item.fontSize * (box.h / Math.max(item.h, 1))));
@@ -816,7 +841,7 @@ function validItem(value: unknown): boolean {
   }
   if (item.type === 'neural') {
     const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 100_000;
-    return oneOf(['neuron', 'layer', 'matrix', 'vector', 'activation'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output']));
+    return oneOf(['neuron', 'layer', 'matrix', 'vector', 'activation'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output'])) && optional(item.scale, inRange(NEURAL_SCALE.min, NEURAL_SCALE.max));
   }
   if (item.type === 'line') {
     const end = (e: unknown) => !e || typeof e !== 'object' || optional((e as Endpoint).anchor, isPoint);
@@ -893,6 +918,14 @@ export function resizeItems(doc: CanvasDocument, ids: Iterable<string>, from: Bo
     if (!set.has(item.id) || item.locked) return item;
     // Scale about the centre so rotated items stay inside the new bounds.
     const center = map(centerOf(item));
+    if (item.type === 'neural') {
+      // Neural pieces zoom evenly, about their new centre.
+      const s0 = item.scale ?? 1;
+      const scale = Math.round(Math.min(NEURAL_SCALE.max, Math.max(NEURAL_SCALE.min, s0 * Math.min(sx, sy))) * 100) / 100;
+      const nw = Math.round((item.w / s0) * scale);
+      const nh = Math.round((item.h / s0) * scale);
+      return { ...item, scale, w: nw, h: nh, x: Math.round(center.x - nw / 2), y: Math.round(center.y - nh / 2) };
+    }
     const w = item.w * sx;
     const h = item.h * sy;
     const scaled = { ...item, x: center.x - w / 2, y: center.y - h / 2, w, h } as CanvasItem;

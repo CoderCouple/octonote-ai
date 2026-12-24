@@ -25,7 +25,14 @@ const ACT = { w: 214, h: 128, plotX: 26, plotY: 34, plotW: 104, plotH: 58, out: 
 /** Gap between a neuron and the activation snapped after it. */
 const ACT_GAP = 44;
 
-/** The size a piece draws at (pieces size themselves; they aren't resized by hand). */
+/** The box a piece takes on the canvas: its natural size times its `scale`. */
+export function pieceBox(item: Pick<NeuralItem, 'piece' | 'size' | 'cols' | 'scale'>): { w: number; h: number } {
+  const { w, h } = pieceSize(item);
+  const s = item.scale ?? 1;
+  return { w: Math.round(w * s), h: Math.round(h * s) };
+}
+
+/** The size a piece draws at before scaling (pieces size themselves from their contents). */
 export function pieceSize(item: Pick<NeuralItem, 'piece' | 'size'>): { w: number; h: number } {
   if (item.piece === 'layer') {
     const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
@@ -147,7 +154,8 @@ export function layerCentres(item: NeuralItem): { index: number; x: number; y: n
   const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
   return vis.indices.map((index, k) => {
     const slot = vis.gapAfter !== undefined && k > vis.gapAfter ? k + 1 : k;
-    return { index, x: item.x + LAYER_W / 2, y: item.y + HEAD + slot * PITCH + PITCH / 2 };
+    const s = item.scale ?? 1;
+    return { index, x: item.x + (LAYER_W / 2) * s, y: item.y + (HEAD + slot * PITCH + PITCH / 2) * s };
   });
 }
 
@@ -212,7 +220,8 @@ export function snapPieces(doc: CanvasDocument, moved: string[]): CanvasDocument
 /** Where a neuron's output z leaves it (canvas units). */
 export function neuronOut(n: NeuralItem): { x: number; y: number } {
   const { h } = pieceSize(n);
-  return { x: n.x + NEURON.out + NEURON.outR, y: n.y + 40 + (h - 56) / 2 };
+  const s = n.scale ?? 1;
+  return { x: n.x + (NEURON.out + NEURON.outR) * s, y: n.y + (40 + (h - 56) / 2) * s };
 }
 
 /** Which neuron each activation is snapped onto: just right of it, level with its output. */
@@ -272,7 +281,7 @@ export function pieceLinks(items: CanvasItem[]): PieceLink[] {
     if (!p || !q) return;
     // Left to right in either direction: leave from the side facing the other layer.
     const dir = q.x >= p.x ? 1 : -1;
-    out.push({ key: `${kind}|${a.id}|${i}|${b.id}|${j}`, from: a.id, i, to: b.id, j, x1: p.x + dir * R, y1: p.y, x2: q.x - dir * R, y2: q.y, dense, off: !!a.dropped?.includes(i) || !!b.dropped?.includes(j) });
+    out.push({ key: `${kind}|${a.id}|${i}|${b.id}|${j}`, from: a.id, i, to: b.id, j, x1: p.x + dir * R * (a.scale ?? 1), y1: p.y, x2: q.x - dir * R * (b.scale ?? 1), y2: q.y, dense, off: !!a.dropped?.includes(i) || !!b.dropped?.includes(j) });
   };
   for (const a of items.filter(isLayer)) {
     const targets = new Set([...(a.next ?? []), ...(chain.has(a.id) ? [chain.get(a.id)!] : [])]);
@@ -304,8 +313,8 @@ export function layerInputs(items: CanvasItem[]): Map<string, number> {
   return out;
 }
 
-/** Starting weights as the book makes them (0.01 · a normal sample, seeded) and zero biases. */
-export function randomParams(inputs: number, neurons: number, seed: number): { weights: number[][]; biases: number[] } {
+/** Seeded uniform [0, 1) and standard normal samples (mulberry32 + Box–Muller). */
+function seededRandom(seed: number): { uniform: () => number; normal: () => number } {
   let a = seed >>> 0 || 1;
   const uniform = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -314,7 +323,12 @@ export function randomParams(inputs: number, neurons: number, seed: number): { w
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296 || 1e-9;
   };
-  const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+  return { uniform, normal: () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform()) };
+}
+
+/** Starting weights as the book makes them (0.01 · a normal sample, seeded) and zero biases. */
+export function randomParams(inputs: number, neurons: number, seed: number): { weights: number[][]; biases: number[] } {
+  const { normal } = seededRandom(seed);
   const n = Math.min(inputs, 2048);
   const m = Math.min(neurons, 2048);
   return { weights: Array.from({ length: n }, () => Array.from({ length: m }, () => Number((0.01 * normal()).toFixed(4)))), biases: Array.from({ length: m }, () => 0) };
@@ -373,7 +387,8 @@ export function removeNeuron(doc: CanvasDocument, id: string, index: number): Ca
     const patch: Patch = {};
     if (item.id === id) {
       const size = item.size - 1;
-      Object.assign(patch, { size, ...pieceSize({ piece: 'layer', size }), y: Math.round(item.y + (item.h - pieceSize({ piece: 'layer', size }).h) / 2) });
+      const box = pieceBox({ piece: 'layer', size, scale: item.scale });
+      Object.assign(patch, { size, ...box, y: Math.round(item.y + (item.h - box.h) / 2) });
       if (item.dropped) patch.dropped = item.dropped.filter((d) => d !== index).map(shift);
     }
     const ownSide = item.id === id;
@@ -408,7 +423,13 @@ const SUB = '₀₁₂₃₄₅₆₇₈₉';
 const sub = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 
 /** A piece drawn in its own box (0,0 top-left). */
-export function PieceSvg({ item, theme, selectedNeuron, inputs }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
+export function PieceSvg(props: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
+  // Everything is drawn at natural size; a resized piece is zoomed as a whole.
+  const s = props.item.scale ?? 1;
+  return s === 1 ? <PieceBody {...props} /> : <g transform={`scale(${s})`}><PieceBody {...props} /></g>;
+}
+
+function PieceBody({ item, theme, selectedNeuron, inputs }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
   if (item.piece === 'matrix' || item.piece === 'vector') return <DataSvg item={item} theme={theme} />;
   if (item.piece === 'activation') return <ActivationSvg item={item} theme={theme} />;
   if (item.piece !== 'layer') return <NeuronSvg item={item} theme={theme} />;
@@ -423,7 +444,7 @@ export function PieceSvg({ item, theme, selectedNeuron, inputs }: { item: Neural
 function LayerSvg({ item, theme, selectedNeuron }: { item: NeuralItem; theme: Theme; selectedNeuron?: number }) {
   const role = item.role ?? 'hidden';
   const paint = neuralPaint(theme, role, item.color);
-  const local = layerCentres({ ...item, x: 0, y: 0 });
+  const local = layerCentres({ ...item, x: 0, y: 0, scale: 1 });
   const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
   const { h } = pieceSize(item);
   const unit = role === 'input' ? (item.size === 1 ? 'input' : 'inputs') : item.size === 1 ? 'neuron' : 'neurons';
@@ -519,10 +540,11 @@ const num = (v: number | null | undefined) => (v === null || v === undefined ? u
 /** The box a piece draws in, including a layer's parameters under it (for export bounds). */
 export function pieceBounds(item: NeuralItem, inputs?: number): { x: number; y: number; w: number; h: number } {
   if (item.piece !== 'layer') return item;
-  if (item.params === false) return { ...item, h: item.h + 34 };
-  const extra = item.role === 'input' ? 34 + miniSize(1, item.size).h : inputs ? 34 + miniSize(inputs, item.size).h + 30 + miniSize(1, item.size).h + 6 : 24;
-  const w = Math.max(LAYER_W, item.role === 'input' ? miniSize(1, item.size).w : inputs ? miniSize(inputs, item.size, item.weights ? WIDE : P.cell).w + 30 : 220);
-  return { x: item.x + LAYER_W / 2 - w / 2, y: item.y, w, h: item.h + extra };
+  if (item.params === false) return { ...item, h: item.h + 34 * (item.scale ?? 1) };
+  const s = item.scale ?? 1;
+  const extra = s * (item.role === 'input' ? 34 + miniSize(1, item.size).h : inputs ? 34 + miniSize(inputs, item.size).h + 30 + miniSize(1, item.size).h + 6 : 24);
+  const w = s * Math.max(LAYER_W, item.role === 'input' ? miniSize(1, item.size).w : inputs ? miniSize(inputs, item.size, item.weights ? WIDE : P.cell).w + 30 : 220);
+  return { x: item.x + (LAYER_W / 2) * s - w / 2, y: item.y, w, h: item.h + extra };
 }
 
 /** W and b under a hidden or output layer (book shapes: W is inputs × neurons, b is 1 × neurons; Wᵀ when transposed); x under an input layer. Minimized to one line when `params` is false. */
@@ -637,7 +659,66 @@ export function transposeMatrix(item: NeuralItem): Partial<NeuralItem> {
   const values = item.values as (number | null)[][] | undefined;
   const flipped = values ? Array.from({ length: cols }, (_, c) => Array.from({ length: item.size }, (_, r) => values[r]?.[c] ?? null)) : undefined;
   const next = { size: cols, cols: item.size, values: flipped };
-  return { ...next, ...pieceSize({ ...item, ...next }) };
+  return { ...next, ...pieceBox({ ...item, ...next }) };
+}
+
+/** Ways to fill a matrix or vector, named after the NumPy call that makes them. */
+export const FILLS = [
+  ['zeros', 'np.zeros', 'All 0'],
+  ['ones', 'np.ones', 'All 1'],
+  ['arange', 'np.arange', '0, 1, 2, … in reading order'],
+  ['integers', 'np.random.randint(0, 10)', 'Random whole numbers 0–9'],
+  ['rand', 'np.random.rand', 'Uniform random in [0, 1)'],
+  ['randn', 'np.random.randn', 'Normal random, mean 0, std 1'],
+  ['eye', 'np.eye', '1 on the diagonal, 0 elsewhere (matrices)'],
+] as const;
+export type Fill = (typeof FILLS)[number][0];
+
+const FILL_MAX = 2048;
+
+/** A matrix's or vector's values filled by `fill` (random ones seeded, rounded to 2 places so they fit a cell). */
+export function fillPiece(item: NeuralItem, fill: Fill, seed: number): Partial<NeuralItem> {
+  const { uniform, normal } = seededRandom(seed);
+  const rows = item.piece === 'vector' ? 1 : Math.min(item.size, FILL_MAX);
+  const cols = Math.min(item.piece === 'vector' ? item.size : (item.cols ?? 1), FILL_MAX);
+  const round = (n: number) => Math.round(n * 100) / 100 || 0;
+  const value = (r: number, c: number): number => {
+    switch (fill) {
+      case 'zeros': return 0;
+      case 'ones': return 1;
+      case 'arange': return r * cols + c;
+      case 'integers': return Math.floor(uniform() * 10);
+      case 'rand': return round(uniform());
+      case 'randn': return round(normal());
+      case 'eye': return r === c ? 1 : 0;
+    }
+  };
+  const grid = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => value(r, c)));
+  return { values: item.piece === 'vector' ? grid[0]! : grid };
+}
+
+/** A 1×n or n×1 matrix with the size-1 axis taken out: a vector of shape (n,) (np.squeeze). Undefined when no axis is 1. */
+export function squeezePiece(item: NeuralItem): Partial<NeuralItem> | undefined {
+  if (item.piece !== 'matrix') return undefined;
+  const rows = item.size;
+  const cols = item.cols ?? 1;
+  if (rows !== 1 && cols !== 1) return undefined;
+  const values = item.values as (number | null)[][] | undefined;
+  const flat = values ? (rows === 1 ? Array.from({ length: cols }, (_, c) => values[0]?.[c] ?? null) : Array.from({ length: rows }, (_, r) => values[r]?.[0] ?? null)) : undefined;
+  const next: Partial<NeuralItem> = { piece: 'vector', size: rows === 1 ? cols : rows, cols: undefined, values: flat };
+  return { ...next, ...pieceBox({ ...item, ...next } as NeuralItem) };
+}
+
+/** A vector of shape (n,) given a new axis of size 1: a 1×n row (`v[None, :]`, axis 0) or an n×1 column (`v[:, None]`, axis 1). */
+export function unsqueezePiece(item: NeuralItem, axis: 0 | 1): Partial<NeuralItem> | undefined {
+  if (item.piece !== 'vector') return undefined;
+  const values = item.values as (number | null)[] | undefined;
+  const n = item.size;
+  const next: Partial<NeuralItem> =
+    axis === 0
+      ? { piece: 'matrix', size: 1, cols: n, values: values ? [Array.from({ length: n }, (_, c) => values[c] ?? null)] : undefined }
+      : { piece: 'matrix', size: n, cols: 1, values: values ? Array.from({ length: n }, (_, r) => [values[r] ?? null]) : undefined };
+  return { ...next, ...pieceBox({ ...item, ...next } as NeuralItem) };
 }
 
 /** Samples of an activation over [-3, 3], for its little plot (softmax drawn as sigmoid: it needs a vector). */

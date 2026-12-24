@@ -91,7 +91,7 @@ import {
 } from './model';
 import { renderSourceSvg } from '../export/source';
 import { applyNeuralEdit, dropTileOnNeural } from '../neural/edit';
-import { activationAttachments, activationSlot, cellValue, connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceLinks, PieceLinks, pieceSize, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, setCell, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
+import { activationAttachments, activationSlot, cellValue, connectLayers, connectNeurons, forgetLayers, layerCentres, layerInputs, newPiece, pieceBox, pieceLinks, PieceLinks, PieceSvg, piecesToSource, removeLink, removeNeuron, ROLE_TITLE, setCell, slotAfter, snapPieces, toggleDropout } from '../neural/pieces';
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
@@ -2239,7 +2239,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
             const current = getItem(docRef.current, single.id);
             if (current?.type !== 'neural') return;
             const merged = { ...current, ...patch };
-            const size = pieceSize(merged);
+            const size = pieceBox(merged);
             // Grow or shrink about the middle, so a snapped layer stays in line.
             commit(updateItem(docRef.current, single.id, { ...patch, ...size, y: Math.round(current.y + (current.h - size.h) / 2) }));
           }}

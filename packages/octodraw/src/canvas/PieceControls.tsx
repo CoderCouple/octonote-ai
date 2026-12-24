@@ -1,7 +1,7 @@
 import { ACTIVATION_LABEL } from '../neural/math';
 import { ACTIVATIONS, type Activation } from '../neural/model';
 import type { NeuralItem } from './model';
-import { randomParams, transposeMatrix } from '../neural/pieces';
+import { FILLS, fillPiece, randomParams, squeezePiece, transposeMatrix, unsqueezePiece, type Fill } from '../neural/pieces';
 import { ActivationPicker, Stepper } from './NeuralControls';
 
 // Controls right under a selected neural piece: change it in place.
@@ -73,18 +73,84 @@ export function PieceControls({ item, left, top, inputs, onPatch }: { item: Neur
           <Stepper label="rows (sets)" value={item.size} onChange={(size) => onPatch({ size })} />
           <span className="occ-piece-label">×</span>
           <Stepper label="columns (inputs)" value={item.cols ?? 1} onChange={(cols) => onPatch({ cols })} />
-          <button type="button" className="occ-piece-btn" title="Transpose: rows become columns" onClick={() => onPatch(transposeMatrix(item))}>
+          <FillPicker item={item} onPatch={onPatch} />
+          <button type="button" className="occ-piece-btn" title="Transpose (.T): rows become columns" onClick={() => onPatch(transposeMatrix(item))}>
             Transpose
           </button>
+          <button
+            type="button"
+            className="occ-piece-btn"
+            disabled={!squeezePiece(item)}
+            title={squeezePiece(item) ? `np.squeeze: drop the axis of size 1, giving a vector of shape (${item.size === 1 ? (item.cols ?? 1) : item.size},)` : 'np.squeeze only drops an axis of size 1: make it 1 row or 1 column first'}
+            onClick={() => {
+              const next = squeezePiece(item);
+              if (next) onPatch(next);
+            }}
+          >
+            Squeeze
+          </button>
+          <ClearValues item={item} onPatch={onPatch} />
         </>
       )}
       {item.piece === 'vector' && (
         <>
           <span className="occ-piece-label">Length</span>
           <Stepper label="values" value={item.size} onChange={(size) => onPatch({ size })} />
+          <FillPicker item={item} onPatch={onPatch} />
+          <button type="button" className="occ-piece-btn" disabled title="A vector of shape (n,) has one axis, so v.T is the same vector. Unsqueeze it to a row or a column first, then transpose that.">
+            Transpose
+          </button>
+          <select
+            className="occ-nn-select"
+            aria-label="Unsqueeze"
+            title="Add an axis of size 1 (np.expand_dims)"
+            value=""
+            onChange={(e) => {
+              const next = unsqueezePiece(item, e.target.value === 'col' ? 1 : 0);
+              if (next) onPatch(next);
+            }}
+          >
+            <option value="" disabled>
+              Unsqueeze…
+            </option>
+            <option value="row">Row 1×{item.size} · v[None, :]</option>
+            <option value="col">Column {item.size}×1 · v[:, None]</option>
+          </select>
+          <ClearValues item={item} onPatch={onPatch} />
         </>
       )}
     </div>
+  );
+}
+
+/** Fills a matrix or vector the way a NumPy call would (random fills get a new seed each time). */
+function FillPicker({ item, onPatch }: { item: NeuralItem; onPatch: (patch: Partial<NeuralItem>) => void }) {
+  return (
+    <select
+      className="occ-nn-select"
+      aria-label="Fill values"
+      title="Fill the values"
+      value=""
+      onChange={(e) => onPatch(fillPiece(item, e.target.value as Fill, Date.now() % 100000))}
+    >
+      <option value="" disabled>
+        Fill…
+      </option>
+      {FILLS.filter(([fill]) => fill !== 'eye' || item.piece === 'matrix').map(([fill, call, hint]) => (
+        <option key={fill} value={fill} title={hint}>
+          {call}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function ClearValues({ item, onPatch }: { item: NeuralItem; onPatch: (patch: Partial<NeuralItem>) => void }) {
+  if (!item.values) return null;
+  return (
+    <button type="button" className="occ-piece-btn" title="Back to symbols (x₁, x₂…)" onClick={() => onPatch({ values: undefined })}>
+      Clear
+    </button>
   );
 }
 
@@ -110,6 +176,8 @@ export const PIECE_CONTROLS_CSS = `
 .occ-piece-btn { height: 26px; padding: 0 9px; border: 1px solid var(--od-color-border); border-radius: var(--od-radius-sm); background: var(--od-color-surface); color: var(--od-color-text); font: inherit; font-size: 12px; cursor: pointer; }
 .occ-piece-btn:hover { background: var(--od-color-hover); }
 .occ-piece-btn[aria-pressed="true"] { border-color: var(--od-color-accent); color: var(--od-color-accent); }
+.occ-piece-btn:disabled { opacity: 0.4; cursor: default; }
+.occ-piece-btn:disabled:hover { background: var(--od-color-surface); }
 .occ-piece-label { color: var(--od-color-text-muted); font-size: 12px; }
 .occ-piece-bar .occ-nn-select { width: 112px; }
 `;

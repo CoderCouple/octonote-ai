@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isCanvasDocument, type CanvasDocument } from '../src/canvas/model';
-import { activationAttachments, activationSlot, cellValue, setCell, transposeMatrix, connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
+import { isCanvasDocument, resizeItem, resizeItems, type CanvasDocument } from '../src/canvas/model';
+import { pieceBox, fillPiece, squeezePiece, unsqueezePiece, activationAttachments, activationSlot, layerCentres, cellValue, setCell, transposeMatrix, connectLayers, connectNeurons, forgetLayers, layerChain, layerInputs, pieceBounds, randomParams, LAYER_GAP, newPiece, pieceLinks, pieceSize, piecesToSource, removeLink, removeNeuron, slotAfter, snapPieces, toggleDropout } from '../src/neural/pieces';
 import { parseNeural } from '../src/neural/parse';
 
 const doc = (items: CanvasDocument['items']): CanvasDocument => ({ version: 1, items });
@@ -145,5 +145,60 @@ describe('neural pieces', () => {
     expect(parsed.diagnostics).toEqual([]);
     if (parsed.body?.component !== 'network') throw new Error('not a network');
     expect(parsed.body.layers[1]!.values!.map((v) => Number(v.toFixed(3)))).toEqual([4.8, 1.21, 2.385]);
+  });
+
+  it('fill a matrix or vector like NumPy', () => {
+    const m = { ...newPiece('m', 'matrix', undefined, { x: 0, y: 0 }), size: 2, cols: 3 };
+    expect(fillPiece(m, 'zeros', 1).values).toEqual([[0, 0, 0], [0, 0, 0]]);
+    expect(fillPiece(m, 'ones', 1).values).toEqual([[1, 1, 1], [1, 1, 1]]);
+    expect(fillPiece(m, 'arange', 1).values).toEqual([[0, 1, 2], [3, 4, 5]]);
+    expect(fillPiece(m, 'eye', 1).values).toEqual([[1, 0, 0], [0, 1, 0]]);
+    const ints = (fillPiece(m, 'integers', 7).values as number[][]).flat();
+    expect(ints.every((n) => Number.isInteger(n) && n >= 0 && n <= 9)).toBe(true);
+    const rand = (fillPiece(m, 'rand', 7).values as number[][]).flat();
+    expect(rand.every((n) => n >= 0 && n < 1)).toBe(true);
+    // Seeded: the same seed gives the same numbers.
+    expect(fillPiece(m, 'randn', 3).values).toEqual(fillPiece(m, 'randn', 3).values);
+    const v = { ...newPiece('v', 'vector', undefined, { x: 0, y: 0 }), size: 4 };
+    expect(fillPiece(v, 'arange', 1).values).toEqual([0, 1, 2, 3]);
+    expect(isCanvasDocument(doc([{ ...v, ...fillPiece(v, 'randn', 9) }]))).toBe(true);
+  });
+
+  it('unsqueeze a vector to a row or column and squeeze it back', () => {
+    const v = { ...newPiece('v', 'vector', undefined, { x: 0, y: 0 }), size: 3, values: [1, 2, 3] };
+    const row = { ...v, ...unsqueezePiece(v, 0) };
+    expect(row).toMatchObject({ piece: 'matrix', size: 1, cols: 3, values: [[1, 2, 3]] });
+    const col = { ...v, ...unsqueezePiece(v, 1) };
+    expect(col).toMatchObject({ piece: 'matrix', size: 3, cols: 1, values: [[1], [2], [3]] });
+    expect(isCanvasDocument(doc([row, col].map((i, k) => ({ ...i, id: `i${k}` }))))).toBe(true);
+    expect({ ...col, ...squeezePiece(col) }).toMatchObject({ piece: 'vector', size: 3, values: [1, 2, 3] });
+    expect({ ...row, ...squeezePiece(row) }).toMatchObject({ piece: 'vector', size: 3, values: [1, 2, 3] });
+    // Only an axis of size 1 can go.
+    expect(squeezePiece({ ...newPiece('m', 'matrix', undefined, { x: 0, y: 0 }), size: 2, cols: 3 })).toBeUndefined();
+    expect(unsqueezePiece(row, 0)).toBeUndefined();
+  });
+
+  it('resizing zooms a piece evenly and its neurons move with it', () => {
+    const layer = newPiece('a', 'layer', 'hidden', { x: 100, y: 100 });
+    // Drag the bottom-right corner to twice the width.
+    const big = resizeItem(doc([layer]), 'a', { x: layer.x, y: layer.y, w: layer.w * 2, h: layer.h * 1.2 }).items[0] as typeof layer;
+    expect(big.scale).toBe(2);
+    expect({ x: big.x, y: big.y, w: big.w, h: big.h }).toEqual({ x: layer.x, y: layer.y, ...pieceBox({ ...layer, scale: 2 }) });
+    const c0 = layerCentres(layer)[1]!;
+    const c1 = layerCentres(big)[1]!;
+    expect(c1.x - big.x).toBeCloseTo((c0.x - layer.x) * 2);
+    expect(c1.y - big.y).toBeCloseTo((c0.y - layer.y) * 2);
+    expect(isCanvasDocument(doc([big]))).toBe(true);
+    // Dragging the top-left corner keeps the bottom-right corner put.
+    const small = resizeItem(doc([layer]), 'a', { x: layer.x + layer.w / 2, y: layer.y + layer.h / 2, w: layer.w / 2, h: layer.h / 2 }).items[0]!;
+    expect(small.x + small.w).toBeCloseTo(layer.x + layer.w, -1);
+    expect(small.y + small.h).toBeCloseTo(layer.y + layer.h, -1);
+    // Changing the neuron count keeps the zoom.
+    const grown = { ...big, size: 6, ...pieceBox({ ...big, size: 6 }) };
+    expect(grown.h).toBe(Math.round(pieceSize({ piece: 'layer', size: 6 }).h * 2));
+    // Group resize zooms evenly too, never stretches.
+    const m = newPiece('m', 'matrix', undefined, { x: 0, y: 0 });
+    const out = resizeItems(doc([m]), ['m'], m, { x: m.x, y: m.y, w: m.w * 3, h: m.h * 1.5 }).items[0]!;
+    expect(out.w / m.w).toBeCloseTo(out.h / m.h, 1);
   });
 });
