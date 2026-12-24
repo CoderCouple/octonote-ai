@@ -910,7 +910,11 @@ export function OctoCanvas(props: OctoCanvasProps) {
           setTool('select');
         } else insert([small ? newShape(g.shape, { x: g.start.x - 80, y: g.start.y - 40, w: 160, h: 80 }) : (drawn as ShapeItem)].map((shape) => ({ ...shape, id: g.id })));
       } else if (g.kind === 'pen') {
-        if (g.points.length > 1) insert([penFromPoints(g.points)]);
+        // The pen stays picked and selects nothing, so stroke after stroke can be drawn (V or Escape to stop).
+        if (g.points.length > 1) {
+          commit(addItems(docRef.current, [penFromPoints(g.points)]));
+          setSelection([]);
+        }
       } else if (g.kind === 'line') {
         const p = toWorld(event.clientX, event.clientY);
         const draft = current ? (getItem(current, 'occ-line-draft') as LineItem | undefined) : undefined;
