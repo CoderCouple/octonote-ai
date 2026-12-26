@@ -160,13 +160,15 @@ export interface FigureItem extends ItemBase {
   placements?: unknown;
 }
 
-/** A neural network piece the canvas draws itself (neuron, layer, matrix, vector). */
+/** A neural network piece the canvas draws itself (neuron, layer, matrix, vector, activation, by-hand worksheet). */
 export interface NeuralItem extends ItemBase {
   type: "neural";
-  piece: "neuron" | "layer" | "matrix" | "vector" | "activation";
+  piece: "neuron" | "layer" | "matrix" | "vector" | "activation" | "sheet";
   role?: "input" | "hidden" | "output";
   size: number;
   cols?: number;
+  outs?: number;
+  scale?: number;
   activation?: string;
   name?: string;
   values?: (number | null)[] | (number | null)[][];
