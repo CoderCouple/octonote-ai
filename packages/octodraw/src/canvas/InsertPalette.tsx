@@ -85,6 +85,7 @@ const PIECES: { spec: string; label: string; hint: string; glyph: string }[] = [
   { spec: 'piece:layer:hidden', label: 'Hidden layer', hint: 'Place beside another layer to connect it', glyph: `${column(12)}M3 12h4M17 12h4` },
   { spec: 'piece:layer:output', label: 'Output layer', hint: 'The network’s answers', glyph: `${column(12)}M16 5h4M16 12h4M16 19h4` },
   { spec: 'piece:matrix', label: 'Matrix', hint: 'A batch: one row per set of inputs', glyph: 'M5 4H3v16h2M19 4h2v16h-2M7 8h2M11 8h2M15 8h2M7 12h2M11 12h2M15 12h2M7 16h2M11 16h2M15 16h2' },
+  { spec: 'piece:sheet', label: 'By-hand worksheet', hint: 'X·W + b → activation, worked cell by cell: step through it or practise', glyph: 'M3 3h18v18H3zM3 9h18M9 3v18M12 12h2M16 12h2M12 16h2M16 16h2' },
   { spec: 'piece:vector', label: 'Vector', hint: 'A list of values', glyph: 'M5 8H3v8h2M19 8h2v8h-2M7 12h1.5M11.25 12h1.5M15.5 12h1.5' },
 ];
 /** Figures written as code (open them to edit the code). */

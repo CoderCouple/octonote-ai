@@ -3,6 +3,7 @@ import { ACTIVATIONS, type Activation } from '../neural/model';
 import type { NeuralItem } from './model';
 import { FILLS, fillPiece, randomParams, squeezePiece, transposeMatrix, unsqueezePiece, type Fill } from '../neural/pieces';
 import { ActivationPicker, Stepper } from './NeuralControls';
+import { SHEET_MAX, sheetNumbers } from '../neural/sheet';
 
 // Controls right under a selected neural piece: change it in place.
 
@@ -90,6 +91,20 @@ export function PieceControls({ item, left, top, inputs, onPatch }: { item: Neur
             Squeeze
           </button>
           <ClearValues item={item} onPatch={onPatch} />
+        </>
+      )}
+      {item.piece === 'sheet' && (
+        <>
+          <span className="occ-piece-label">X</span>
+          <Stepper label="rows of X" value={item.size} onChange={(size) => onPatch({ size: Math.min(size, SHEET_MAX) })} />
+          <span className="occ-piece-label">×</span>
+          <Stepper label="inputs" value={item.cols ?? 3} onChange={(cols) => onPatch({ cols: Math.min(cols, SHEET_MAX) })} />
+          <span className="occ-piece-label">W ×</span>
+          <Stepper label="outputs" value={item.outs ?? 2} onChange={(outs) => onPatch({ outs: Math.min(outs, SHEET_MAX) })} />
+          <ActivationPicker label="Activation" value={item.activation && item.activation !== 'linear' ? item.activation : undefined} onChange={(a) => onPatch({ activation: a })} />
+          <button type="button" className="occ-piece-btn" title="New small whole numbers (−2…3) for X, W and b" onClick={() => onPatch(sheetNumbers(item, Date.now() % 100000))}>
+            New numbers
+          </button>
         </>
       )}
       {item.piece === 'vector' && (

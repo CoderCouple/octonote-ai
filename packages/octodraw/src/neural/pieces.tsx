@@ -3,6 +3,7 @@ import type { Theme } from '../theme/tokens';
 import { ACTIVATION_LABEL, formatNumber } from './math';
 import { visibleNeurons } from './layout';
 import { neuralPaint } from './NeuralSvg';
+import { SheetSvg, sheetDefaults, sheetSize, type SheetView } from './sheet';
 
 // Neural pieces: neurons and layers as their own canvas items (not code). A
 // layer placed just right of another snaps into line and connects to it, every
@@ -26,14 +27,15 @@ const ACT = { w: 214, h: 128, plotX: 26, plotY: 34, plotW: 104, plotH: 58, out: 
 const ACT_GAP = 44;
 
 /** The box a piece takes on the canvas: its natural size times its `scale`. */
-export function pieceBox(item: Pick<NeuralItem, 'piece' | 'size' | 'cols' | 'scale'>): { w: number; h: number } {
+export function pieceBox(item: Pick<NeuralItem, 'piece' | 'size' | 'cols' | 'outs' | 'activation' | 'scale'>): { w: number; h: number } {
   const { w, h } = pieceSize(item);
   const s = item.scale ?? 1;
   return { w: Math.round(w * s), h: Math.round(h * s) };
 }
 
 /** The size a piece draws at before scaling (pieces size themselves from their contents). */
-export function pieceSize(item: Pick<NeuralItem, 'piece' | 'size'>): { w: number; h: number } {
+export function pieceSize(item: Pick<NeuralItem, 'piece' | 'size'> & Partial<Pick<NeuralItem, 'cols' | 'outs' | 'activation'>>): { w: number; h: number } {
+  if (item.piece === 'sheet') return sheetSize(item);
   if (item.piece === 'layer') {
     const vis = visibleNeurons(Math.max(1, item.size), PIECE_MAX);
     const slots = vis.indices.length + (vis.gapAfter !== undefined ? 1 : 0);
@@ -144,7 +146,7 @@ function dataToSource(item: NeuralItem): string {
 
 /** A new piece at a point (its centre), sized. */
 export function newPiece(id: string, piece: NeuralItem['piece'], role: NeuralItem['role'], at: { x: number; y: number }): NeuralItem {
-  const item: NeuralItem = piece === 'matrix' ? { id, type: 'neural', piece, size: 3, cols: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'vector' ? { id, type: 'neural', piece, size: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'neuron' ? { id, type: 'neural', piece, size: 3, x: 0, y: 0, w: 0, h: 0 } : piece === 'activation' ? { id, type: 'neural', piece, size: 1, activation: 'relu', x: 0, y: 0, w: 0, h: 0 } : { id, type: 'neural', piece, role, size: role === 'output' ? 2 : role === 'input' ? 3 : 4, activation: role === 'input' ? undefined : role === 'output' ? 'softmax' : 'relu', x: 0, y: 0, w: 0, h: 0 };
+  const item: NeuralItem = piece === 'sheet' ? { id, type: 'neural', piece, size: 2, ...sheetDefaults(), x: 0, y: 0, w: 0, h: 0 } : piece === 'matrix' ? { id, type: 'neural', piece, size: 3, cols: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'vector' ? { id, type: 'neural', piece, size: 4, x: 0, y: 0, w: 0, h: 0 } : piece === 'neuron' ? { id, type: 'neural', piece, size: 3, x: 0, y: 0, w: 0, h: 0 } : piece === 'activation' ? { id, type: 'neural', piece, size: 1, activation: 'relu', x: 0, y: 0, w: 0, h: 0 } : { id, type: 'neural', piece, role, size: role === 'output' ? 2 : role === 'input' ? 3 : 4, activation: role === 'input' ? undefined : role === 'output' ? 'softmax' : 'relu', x: 0, y: 0, w: 0, h: 0 };
   const { w, h } = pieceSize(item);
   return { ...item, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h };
 }
@@ -423,13 +425,14 @@ const SUB = '₀₁₂₃₄₅₆₇₈₉';
 const sub = (n: number) => String(n).replace(/\d/g, (d) => SUB[Number(d)]!);
 
 /** A piece drawn in its own box (0,0 top-left). */
-export function PieceSvg(props: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
+export function PieceSvg(props: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number; sheetView?: SheetView; editable?: boolean }) {
   // Everything is drawn at natural size; a resized piece is zoomed as a whole.
   const s = props.item.scale ?? 1;
   return s === 1 ? <PieceBody {...props} /> : <g transform={`scale(${s})`}><PieceBody {...props} /></g>;
 }
 
-function PieceBody({ item, theme, selectedNeuron, inputs }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number }) {
+function PieceBody({ item, theme, selectedNeuron, inputs, sheetView, editable }: { item: NeuralItem; theme: Theme; selectedNeuron?: number; inputs?: number; sheetView?: SheetView; editable?: boolean }) {
+  if (item.piece === 'sheet') return <SheetSvg item={item} theme={theme} view={sheetView} editable={editable} />;
   if (item.piece === 'matrix' || item.piece === 'vector') return <DataSvg item={item} theme={theme} />;
   if (item.piece === 'activation') return <ActivationSvg item={item} theme={theme} />;
   if (item.piece !== 'layer') return <NeuronSvg item={item} theme={theme} />;

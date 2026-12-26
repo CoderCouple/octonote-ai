@@ -95,6 +95,7 @@ import { activationAttachments, activationSlot, cellValue, connectLayers, connec
 import { isNeuralSource } from '../neural/parse';
 import { NEURAL_CONTROLS_CSS } from './NeuralControls';
 import { PickBar, PIECE_CONTROLS_CSS, PieceControls } from './PieceControls';
+import { emptySheetView, sheetAction, sheetAnswer, type SheetView } from '../neural/sheet';
 import { NEURAL_TEMPLATES } from '../neural/templates';
 import { CANVAS_TEMPLATES, FIGURE_TEMPLATES, FIGURE_TITLE, figureLabel, figureTitle, type CanvasTemplate } from './templates';
 import type { CanvasChangeMeta } from './useCanvasHistory';
@@ -357,6 +358,9 @@ export function OctoCanvas(props: OctoCanvasProps) {
   const [nnDraft, setNnDraft] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   // A matrix / vector / W / b cell being typed into (screen box relative to the canvas).
   const [cellEdit, setCellEdit] = useState<{ key: string; left: number; top: number; width: number; height: number } | null>(null);
+  // How each reader uses a by-hand worksheet (mode, step, typed answers): theirs alone, never saved in the document.
+  const [sheetViews, setSheetViews] = useState<Record<string, SheetView>>({});
+  const [answerEdit, setAnswerEdit] = useState<{ id: string; key: string; left: number; top: number; width: number; height: number } | null>(null);
   const selection = props.selection ?? ownSelection;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
@@ -997,6 +1001,24 @@ export function OctoCanvas(props: OctoCanvasProps) {
     rootRef.current?.focus({ preventScroll: true });
     // The laser pointer only points.
     if (presenting !== null && laser && event.pointerType !== 'touch') return;
+    // A worksheet's buttons and answers work for every reader, read-only too.
+    const sheetHit = event.button === 0 && tool === 'select' && !spaceHeld.current ? target.closest('[data-nn-sheet]') : null;
+    const sheetKey = sheetHit?.getAttribute('data-nn-sheet');
+    if (sheetHit && sheetKey) {
+      event.preventDefault();
+      const [id, ...rest] = sheetKey.split('|');
+      const sheet = getItem(doc, id!);
+      if (sheet?.type === 'neural' && sheet.piece === 'sheet') {
+        const view = sheetViews[sheet.id] ?? emptySheetView();
+        const next = sheetAction(sheet, view, rest.join('|'));
+        if (next === 'answer') {
+          const box = sheetHit.getBoundingClientRect();
+          const root = rootRef.current!.getBoundingClientRect();
+          setAnswerEdit({ id: sheet.id, key: rest.join('|'), left: box.left - root.left, top: box.top - root.top, width: Math.max(56, box.width), height: Math.max(26, box.height) });
+        } else setSheetViews((all) => ({ ...all, [sheet.id]: next }));
+      }
+      return;
+    }
     if (event.button === 1 || (event.button === 0 && (tool === 'hand' || spaceHeld.current || readOnly))) {
       event.preventDefault();
       setPanning(true);
@@ -1994,7 +2016,7 @@ export function OctoCanvas(props: OctoCanvasProps) {
             case 'neural':
               return (
                 <svg key={item.id} data-item-id={item.id} className="occ-item" style={{ position: 'absolute', left: item.x, top: item.y, width: item.w, height: item.h, opacity: item.opacity, overflow: 'visible' }} width={item.w} height={item.h}>
-                  <PieceSvg item={item} theme={theme} selectedNeuron={neuronPick?.item === item.id ? neuronPick.index : undefined} inputs={layerInputCounts.get(item.id)} />
+                  <PieceSvg item={item} theme={theme} selectedNeuron={neuronPick?.item === item.id ? neuronPick.index : undefined} inputs={layerInputCounts.get(item.id)} sheetView={sheetViews[item.id]} editable={!readOnly && !item.locked} />
                 </svg>
               );
             case 'figure':
@@ -2189,6 +2211,31 @@ export function OctoCanvas(props: OctoCanvasProps) {
               if (cellValue(docRef.current, cellEdit.key) !== value) commit(next);
             }
             setCellEdit(null);
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      {answerEdit && (
+        <input
+          className="occ-nn-cell-editor occ-chrome"
+          autoFocus
+          inputMode="decimal"
+          aria-label="Your answer"
+          placeholder="?"
+          defaultValue={sheetViews[answerEdit.id]?.answers[answerEdit.key] ?? ''}
+          style={{ left: answerEdit.left, top: answerEdit.top, width: answerEdit.width, height: answerEdit.height }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setAnswerEdit(null);
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          onBlur={(e) => {
+            const text = e.currentTarget.value.trim().replace(/−/g, '-');
+            const value = text === '' ? undefined : Number(text);
+            const { id, key } = answerEdit;
+            if (value === undefined || Number.isFinite(value)) setSheetViews((all) => ({ ...all, [id]: sheetAnswer(all[id] ?? emptySheetView(), key, value) }));
+            setAnswerEdit(null);
             rootRef.current?.focus({ preventScroll: true });
           }}
         />

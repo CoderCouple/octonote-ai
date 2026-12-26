@@ -186,13 +186,15 @@ export interface FigureItem extends ItemBase {
  */
 export interface NeuralItem extends ItemBase {
   type: 'neural';
-  piece: 'neuron' | 'layer' | 'matrix' | 'vector' | 'activation';
+  piece: 'neuron' | 'layer' | 'matrix' | 'vector' | 'activation' | 'sheet';
   /** Layers: input, hidden or output. */
   role?: 'input' | 'hidden' | 'output';
   /** Neurons in a layer, inputs of a neuron, rows of a matrix, length of a vector. */
   size: number;
-  /** Matrix columns. */
+  /** Matrix columns; a worksheet's inputs (columns of X, rows of W). */
   cols?: number;
+  /** Worksheets: outputs (columns of W and of the answers). */
+  outs?: number;
   /** Neurons and hidden/output layers. */
   activation?: Activation;
   /** Overrides the piece's default title. */
@@ -841,7 +843,7 @@ function validItem(value: unknown): boolean {
   }
   if (item.type === 'neural') {
     const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 100_000;
-    return oneOf(['neuron', 'layer', 'matrix', 'vector', 'activation'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.role, oneOf(['input', 'hidden', 'output'])) && optional(item.scale, inRange(NEURAL_SCALE.min, NEURAL_SCALE.max));
+    return oneOf(['neuron', 'layer', 'matrix', 'vector', 'activation', 'sheet'])(item.piece) && count(item.size) && optional(item.cols, count) && optional(item.outs, count) && optional(item.role, oneOf(['input', 'hidden', 'output'])) && optional(item.scale, inRange(NEURAL_SCALE.min, NEURAL_SCALE.max));
   }
   if (item.type === 'line') {
     const end = (e: unknown) => !e || typeof e !== 'object' || optional((e as Endpoint).anchor, isPoint);
