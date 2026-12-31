@@ -79,15 +79,23 @@ function maxRole(a: Role | null, b: Role | null): Role | null {
 export class PermissionsService {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
 
-  /** `userId` null = anonymous visitor. */
-  async resolve(userId: string | null, locator: ResourceLocator): Promise<ResolvedAccess> {
+  /**
+   * `userId` null = anonymous visitor. `ignoreLink`: only what membership,
+   * authorship and per-person shares give (for things a link alone must not
+   * open, like version history's old content).
+   */
+  async resolve(
+    userId: string | null,
+    locator: ResourceLocator,
+    { ignoreLink = false }: { ignoreLink?: boolean } = {},
+  ): Promise<ResolvedAccess> {
     const chain = await this.loadChain(locator);
     const workspaceId = chain[0]!.workspaceId;
     let role: Role | null = null;
     let isWorkspaceMember = false;
 
     for (const node of chain) {
-      if (node.linkAccess === "anyone_with_link") {
+      if (!ignoreLink && node.linkAccess === "anyone_with_link") {
         role = maxRole(role, userId ? node.linkRole : "viewer");
       }
     }

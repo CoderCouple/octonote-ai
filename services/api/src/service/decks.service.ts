@@ -4,11 +4,12 @@
  * checked by @octonote/slides on every save: an invalid deck is refused with
  * the reason, a valid one is stored in its repaired, canonical form.
  */
-import { Injectable, Optional } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { markdownToNoteDocument } from "@octonote/content/server";
 import { buildFolderTree, flattenFolderTree, kindOfId } from "@octonote/shared";
 import type { DeckCreate, DeckFromSource, DeckUpdate } from "../api/v1/request/deck.request";
 import { ChangeEventsService } from "../common/change-events.service";
+import { RevisionSnapshotsService } from "../common/revision-snapshots.service";
 import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
 import { changedFields } from "./lib/changed-fields";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
@@ -48,6 +49,8 @@ export class DecksService {
     private readonly foldersRepo: FoldersRepository,
     /** Checks quizzes, widgets and other blocks written as markdown; absent in some tests. */
     @Optional() private readonly interactive?: ComposeAiService,
+    /** Version history; absent in some tests. */
+    @Optional() @Inject(RevisionSnapshotsService) private readonly snapshots?: RevisionSnapshotsService,
   ) {}
 
   async list(workspaceId: string, actorUserId: string): Promise<DeckSummaryRow[]> {
@@ -116,6 +119,7 @@ export class DecksService {
       if (now) throw StaleRevision("deck", now.revision);
       throw NotFound("Deck not found.");
     }
+    if (content) await this.snapshots?.afterSave("deck", updated, actorUserId);
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
