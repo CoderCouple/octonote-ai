@@ -203,6 +203,15 @@ shows its progress there; or add it yourself as \`\`\`video {"videoId":"vid_…"
   octonote recent                         # what the user edited lately
   octonote activity [--item <id>] [--limit 50]
 
+## Terminals from the browser
+\`octonote connect [--dir <path>]\` lets the user open terminals on this computer
+from octonote.ai (a shell, or claude / codex / gemini). It runs until Ctrl+C
+and only the user starts it: never run it yourself. Inside such a terminal
+OCTONOTE_TOKEN and OCTONOTE_API_URL are already set (no login needed),
+OCTONOTE_PROJECT holds the project it was opened from (ntb_…; pass it as
+--project "$OCTONOTE_PROJECT" so new notes land there) and OCTONOTE_AGENT
+names the agent.
+
 ## Account
   octonote whoami | workspace list | workspace use <name|id> | logout
   octonote account rename "Full Name"     # display name (author on published pages)

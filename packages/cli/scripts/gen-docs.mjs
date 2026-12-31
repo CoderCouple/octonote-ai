@@ -130,11 +130,14 @@ octonote figure download fig_… -o figure.png`,
   {
     slug: "agents",
     title: "Agent setup",
-    blurb: "Teach Claude Code or Codex to use Octonote.",
-    match: (n) => ["guide", "setup"].includes(n),
+    blurb:
+      "Teach Claude Code, Codex or Gemini CLI to use Octonote, and open terminals on this computer from the browser.",
+    match: (n) => ["guide", "setup", "connect"].includes(n),
     example: `octonote setup claude --skill
 octonote setup codex
-octonote guide`,
+octonote setup gemini
+octonote guide
+octonote connect --dir ~/code     # Ctrl+C stops it`,
   },
 ];
 

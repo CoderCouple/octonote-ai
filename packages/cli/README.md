@@ -40,8 +40,14 @@ octonote project list|create|show          # projects are folders
 octonote folder list|create|rename|move|delete   # folders inside a project (--folder "Q1/Research" on creates and move)
 octonote list | search | open | move | delete --yes
 octonote publish | unpublish | share --email … --role viewer|editor | share --link view|edit|off
-octonote guide | setup claude|codex [--global] [--skill]
+octonote guide | setup claude|codex|gemini [--global] [--skill]
+octonote connect [--dir ~/code]            # open terminals here from octonote.ai; Ctrl+C stops
 ```
+
+`octonote connect` needs `node-pty`, an optional dependency with prebuilt
+binaries for macOS and Windows (elsewhere it builds with a C++ toolchain).
+Without it every other command still works, and `connect` says
+`PTY_UNAVAILABLE`.
 
 ## Upgrading from 0.x
 

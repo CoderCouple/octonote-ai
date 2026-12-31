@@ -7,6 +7,7 @@
  *   OCTONOTE_WEB_URL    default https://octonote.ai
  *   OCTONOTE_WORKSPACE  workspace id to use
  */
+import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -94,4 +95,23 @@ export async function resolveConfig(
         DEFAULT_WEB_URL,
     ),
   };
+}
+
+/**
+ * This computer's id for `octonote connect` (hst_…): made once and kept in
+ * its own file, so signing in and out never changes it and the browser keeps
+ * seeing the same computer.
+ */
+export async function hostId(): Promise<string> {
+  const path = join(configDir(), "host-id");
+  try {
+    const id = (await readFile(path, "utf8")).trim();
+    if (/^hst_[\w-]{8,64}$/.test(id)) return id;
+  } catch {
+    // First run: made below.
+  }
+  const id = `hst_${randomUUID()}`;
+  await mkdir(configDir(), { recursive: true, mode: 0o700 });
+  await writeFile(path, `${id}\n`, { mode: 0o600 });
+  return id;
 }

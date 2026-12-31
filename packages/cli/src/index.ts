@@ -12,6 +12,7 @@ import { registerAgents } from "./commands/agents.js";
 import { registerAi } from "./commands/ai.js";
 import { registerAuth } from "./commands/auth.js";
 import { registerCanvas } from "./commands/canvas.js";
+import { registerConnect } from "./commands/connect.js";
 import { registerDeck } from "./commands/deck.js";
 import { registerCollection } from "./commands/collection.js";
 import { registerFigure } from "./commands/figure.js";
@@ -75,6 +76,7 @@ export function buildProgram() {
   registerAi(program);
   registerFigure(program);
   registerAgents(program);
+  registerConnect(program);
   program.addHelpText(
     "after",
     `\nGetting started (sign-in, Claude Code, Codex & Gemini CLI setup): run \`octonote\` on its own.\nAgents: \`octonote guide\`. Docs: ${DOCS_URL}`,
