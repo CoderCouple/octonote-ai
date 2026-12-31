@@ -5,6 +5,7 @@ import {
   FileText,
   Home,
   LayoutGrid,
+  PanelsTopLeft,
   Presentation,
   Settings,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useIdeMounted } from "@/features/ide/ide-store";
 import { cn } from "@/lib/utils";
 
 type NavView = "type" | "folders";
@@ -47,6 +49,11 @@ function useNavView() {
       // Storage blocked: the choice lasts until reload.
     }
   };
+  // The IDE uses the project tree as its file tree: switch to it there, without saving the choice.
+  const ide = useIdeMounted();
+  React.useEffect(() => {
+    if (ide) setView("folders");
+  }, [ide]);
   return [view, choose] as const;
 }
 
@@ -133,6 +140,8 @@ export function AppSidebar({
       <SidebarFooter className="gap-1 pb-3">
         <NavMain
           items={[
+            // Opt-in: items as tabs, side by side.
+            { title: "Open in IDE", url: "/ide", icon: PanelsTopLeft },
             { title: "Settings", url: "/workspace/settings", icon: Settings },
             // Octonote staff only (the admin API checks too).
             ...(user.isAdmin

@@ -60,6 +60,7 @@ import { CanvasReferenceContext } from "@/features/notes/blocks/canvas-reference
 import { NoteWorkspaceContext } from "@/features/notes/blocks/interactive-block";
 import { can, PublishedViaBadge, ShareDialog, type AccessRole } from "@/features/sharing";
 import { clientApi } from "@/lib/api/client-fetch";
+import { trackSave } from "@/lib/pending-saves";
 import { updateDeckClientApi } from "../api/decks-client-api";
 import { useHistory } from "../lib/history";
 import { useSlideRenderers } from "../lib/renderers";
@@ -79,6 +80,13 @@ export interface DeckEditorProps {
   deck: Deck;
   myRole: AccessRole;
   leading?: React.ReactNode;
+  /**
+   * False when another editor group has focus (the IDE shows two side by
+   * side): window shortcuts and the clipboard then belong to that group.
+   */
+  active?: boolean;
+  /** Called after a rename is saved (the IDE's tab follows it). */
+  onRename?: (title: string) => void;
 }
 
 /** Typing into a field or an object being edited: keys belong to it. */
@@ -92,7 +100,7 @@ const isTyping = (target: EventTarget | null) =>
  * Style, Animate and Slide panels on the right. Every change is one undo
  * step; the deck saves itself a moment after the last change.
  */
-export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) {
+export function DeckEditor({ deck: initial, myRole, leading, active = true, onRename }: DeckEditorProps) {
   const editable = can.edit(myRole);
   const history = useHistory<DeckDocument>(toDeckDocument(initial.document));
   const deck = history.value;
@@ -127,7 +135,8 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
     inFlight.current = true;
     setSaveState("saving");
     try {
-      await updateDeckClientApi(initial.id, { document });
+      // Tracked, so a view opening this deck next waits for it (lib/pending-saves).
+      await trackSave(initial.id, updateDeckClientApi(initial.id, { document }));
       setSaveState(pending.current ? "saving" : "saved");
     } catch (err) {
       console.error("Deck save failed", err);
@@ -245,13 +254,13 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
   }, [deck, index]);
 
   // ---- keyboard: PowerPoint's shortcuts ----
-  const keyState = useRef({ selection, editing, slide, editable });
-  keyState.current = { selection, editing, slide, editable };
+  const keyState = useRef({ selection, editing, slide, editable, active });
+  keyState.current = { selection, editing, slide, editable, active };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const { selection: sel, editing: ed, slide: s, editable: canEdit } = keyState.current;
+      const { selection: sel, editing: ed, slide: s, editable: canEdit, active: on } = keyState.current;
       const mod = e.metaKey || e.ctrlKey;
-      if (!canEdit || presenting !== null) return;
+      if (!canEdit || !on || presenting !== null) return;
       // Undo/redo work everywhere except inside a text field (it has its own).
       if (mod && e.key.toLowerCase() === "z" && !isTyping(e.target)) {
         e.preventDefault();
@@ -316,8 +325,8 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
   useEffect(() => {
     if (!editable) return;
     const onCopy = (e: ClipboardEvent, cut: boolean) => {
-      const { selection: sel, editing: ed, slide: s } = keyState.current;
-      if (ed || isTyping(e.target) || !sel.length || !e.clipboardData) return;
+      const { selection: sel, editing: ed, slide: s, active: on } = keyState.current;
+      if (!on || ed || isTyping(e.target) || !sel.length || !e.clipboardData) return;
       const clip = JSON.stringify(copyForClipboard(s, sel));
       e.clipboardData.setData(CLIP_TYPE, clip);
       e.clipboardData.setData("text/plain", CLIP_PREFIX + clip);
@@ -330,7 +339,7 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
     const copy = (e: ClipboardEvent) => onCopy(e, false);
     const cut = (e: ClipboardEvent) => onCopy(e, true);
     const paste = (e: ClipboardEvent) => {
-      if (keyState.current.editing || isTyping(e.target) || !e.clipboardData) return;
+      if (!keyState.current.active || keyState.current.editing || isTyping(e.target) || !e.clipboardData) return;
       const raw = e.clipboardData.getData(CLIP_TYPE) || e.clipboardData.getData("text/plain");
       const json = raw.startsWith(CLIP_PREFIX) ? raw.slice(CLIP_PREFIX.length) : e.clipboardData.getData(CLIP_TYPE) ? raw : null;
       if (!json) return;
@@ -364,6 +373,7 @@ export function DeckEditor({ deck: initial, myRole, leading }: DeckEditorProps) 
     setTitle(next);
     try {
       await updateDeckClientApi(initial.id, { title: next });
+      onRename?.(next);
     } catch (err) {
       setTitle(prev);
       toast.error(err instanceof Error ? err.message : "Couldn't rename.");

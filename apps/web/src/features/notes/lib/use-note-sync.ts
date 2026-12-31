@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SaveState } from "@/components/save-indicator";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
+import { trackSave } from "@/lib/pending-saves";
 import { getNoteClientApi, updateNoteClientApi } from "../api/notes-client-api";
 
 const SAVE_DEBOUNCE_MS = 1200;
@@ -55,6 +56,8 @@ export function useNoteSync({
   /** Local edits not yet saved. */
   const dirty = useRef(false);
   const saving = useRef(false);
+  /** The editor has unmounted: a save still owed goes now, not on a timer. */
+  const left = useRef(false);
   /** Set while the editor is being filled from the server, so that isn't saved back. */
   const applyingRemote = useRef(false);
   const [conflict, setConflict] = useState<NoteConflict | null>(null);
@@ -93,13 +96,19 @@ export function useNoteSync({
     dirty.current = false;
     saving.current = true;
     stateCb.current?.("saving");
+    let ok = false;
     try {
-      const saved = await updateNoteClientApi(pageId, {
-        document: { blocks },
-        contentMd,
-        ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
-      });
+      // Tracked, so a view opening this note next waits for it (lib/pending-saves).
+      const saved = await trackSave(
+        pageId,
+        updateNoteClientApi(pageId, {
+          document: { blocks },
+          contentMd,
+          ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
+        }),
+      );
       revision.current = saved.revision;
+      ok = true;
       stateCb.current?.("saved");
     } catch (err) {
       dirty.current = true;
@@ -113,8 +122,12 @@ export function useNoteSync({
     } finally {
       saving.current = false;
     }
-    // Typed again while that save was in flight.
-    if (dirty.current && !conflictRef.current) timer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
+    // Typed again while that save was in flight (right away once the editor has gone).
+    if (dirty.current && !conflictRef.current) {
+      // (A failed save isn't retried in a loop after leaving.)
+      if (!left.current) timer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
+      else if (ok) void flush();
+    }
   }, [editor, pageId]);
 
   /** Call from the editor's onChange. */
@@ -175,12 +188,13 @@ export function useNoteSync({
   }, [pageId, applyRemote]);
 
   // Leaving the note: save what's pending instead of dropping it.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
       if (timer.current) void flush();
-    },
-    [flush],
-  );
+    };
+  }, [flush]);
 
   return { onLocalChange, conflict, keepMine, loadTheirs };
 }

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConflictBar } from "@/components/live/conflict-bar";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
+import { trackSave } from "@/lib/pending-saves";
 import { exportWatermark } from "@/components/made-with-badge";
 import type { SaveState } from "@/components/save-indicator";
 import { uploadNoteImage } from "@/features/notes/lib/upload-image";
@@ -189,10 +190,24 @@ export function OctoCanvas({
   // The revision the API's document is at; saves are made on it (see useNoteSync).
   const revision = useRef(initialRevision);
   const saving = useRef(false);
+  // The editor has unmounted: an edit still owed is sent at once, not on a timer.
+  const left = useRef(false);
   // Changed elsewhere while there were unsaved edits here: saving waits for a choice.
   const [conflict, setConflict] = useState<{ by: string } | null>(null);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
+
+  /** The last save, made as the editor goes: no thumbnails or figures after it. */
+  const saveOnLeave = useCallback(() => {
+    if (readOnly || conflictRef.current || docRef.current === savedDoc.current) return;
+    void trackSave(
+      canvasId,
+      updateCanvasClientApi(canvasId, {
+        document: docRef.current,
+        ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
+      }),
+    ).catch(() => undefined);
+  }, [canvasId, readOnly]);
 
   const save = useCallback(async () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -200,14 +215,20 @@ export function OctoCanvas({
     if (conflictRef.current || saving.current || docRef.current === savedDoc.current) return;
     saving.current = true;
     onSaveStateRef.current?.("saving");
+    let ok = false;
     try {
       const sending = docRef.current;
-      const saved = await updateCanvasClientApi(canvasId, {
-        document: sending,
-        ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
-      });
+      // Tracked, so a view opening this canvas next waits for it (lib/pending-saves).
+      const saved = await trackSave(
+        canvasId,
+        updateCanvasClientApi(canvasId, {
+          document: sending,
+          ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
+        }),
+      );
       savedDoc.current = sending;
       revision.current = saved.revision;
+      ok = true;
       onSaveStateRef.current?.("saved");
       scheduleThumbnail();
       scheduleFigureSync();
@@ -223,9 +244,12 @@ export function OctoCanvas({
       saving.current = false;
     }
     // Edited again while that save was in flight.
-    if (!conflictRef.current && docRef.current !== savedDoc.current)
-      saveTimer.current = setTimeout(() => void save(), SAVE_DEBOUNCE_MS);
-  }, [canvasId, scheduleThumbnail, scheduleFigureSync]);
+    if (!conflictRef.current && docRef.current !== savedDoc.current) {
+      if (!left.current) saveTimer.current = setTimeout(() => void save(), SAVE_DEBOUNCE_MS);
+      // (A failed save isn't retried in a loop after leaving.)
+      else if (ok) saveOnLeave();
+    }
+  }, [canvasId, scheduleThumbnail, scheduleFigureSync, saveOnLeave]);
 
   // Every change (edits, undo, redo) is saved on a debounce.
   useEffect(() => {
@@ -302,20 +326,20 @@ export function OctoCanvas({
   }, [readOnly, canvasId, initial, scheduleThumbnail, scheduleFigureSync]);
 
   useEffect(() => {
+    left.current = false;
     return () => {
+      left.current = true;
       // Leaving with an edit still pending: save it now rather than drop it.
+      // (With a save in flight, that save sends the rest as it finishes.)
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
-        if (!readOnly && docRef.current !== savedDoc.current)
-          void updateCanvasClientApi(canvasId, {
-            document: docRef.current,
-            ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
-          }).catch(() => undefined);
+        saveTimer.current = null;
+        if (!saving.current) saveOnLeave();
       }
       if (thumbTimer.current) clearTimeout(thumbTimer.current);
       if (figureTimer.current) clearTimeout(figureTimer.current);
     };
-  }, [canvasId, readOnly]);
+  }, [saveOnLeave]);
 
   // Drag a figure across into the note next to it (a stack).
   useEffect(() => {

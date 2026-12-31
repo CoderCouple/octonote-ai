@@ -33,6 +33,8 @@ interface NotesPaneProps {
   showShare?: boolean;
   /** Rendered before the title (e.g. a back link on the focus route). */
   leading?: React.ReactNode;
+  /** Called after a rename is saved (the IDE's tab follows it). */
+  onRename?: (title: string) => void;
 }
 
 export function NotesPane({
@@ -40,6 +42,7 @@ export function NotesPane({
   myRole,
   showShare = true,
   leading,
+  onRename,
 }: NotesPaneProps) {
   const editable = can.edit(myRole);
   const [raw, setRaw] = useState(false);
@@ -56,6 +59,7 @@ export function NotesPane({
     setTitle(next);
     try {
       await updateNoteClientApi(note.id, { title: next });
+      onRename?.(next);
     } catch (err) {
       setTitle(prev);
       toast.error(err instanceof Error ? err.message : "Couldn't rename.");
@@ -152,6 +156,7 @@ export function NotesPane({
                   setTitle(next);
                   try {
                     await updateNoteClientApi(note.id, { title: next });
+                    onRename?.(next);
                   } catch (err) {
                     toast.error(
                       err instanceof Error ? err.message : "Couldn't rename.",

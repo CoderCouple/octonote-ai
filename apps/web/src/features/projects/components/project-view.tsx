@@ -8,7 +8,9 @@ import {
   type StudioKind,
 } from "@octonote/shared";
 import type { FolderDto } from "@octonote/api-client";
-import { Folder, FolderInput, FolderPlus, Pencil, Trash2 } from "lucide-react";
+import { Folder, FolderInput, FolderPlus, PanelsTopLeft, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -338,6 +340,15 @@ export function ProjectView({
           <MakeDeckButton kind="project" id={project.id} title={name} workspaceId={project.workspaceId} />
         ) : null}
         <PublishedViaBadge kind="project" id={project.id} />
+        {/* The IDE shows this project's tree in the sidebar and opens its items as tabs. */}
+        {/* A desktop view: hidden on phones (and so in the mobile app). */}
+        <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 px-2.5 max-md:hidden">
+          <Link href="/ide">
+            <PanelsTopLeft className="size-3.5" />
+            <span className="max-lg:hidden">Open in IDE</span>
+            <span className="sr-only lg:hidden">Open in IDE</span>
+          </Link>
+        </Button>
         <ShareDialog
           kind="project"
           id={project.id}

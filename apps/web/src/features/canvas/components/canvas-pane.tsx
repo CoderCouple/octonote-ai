@@ -46,6 +46,8 @@ interface CanvasPaneProps {
   leading?: React.ReactNode;
   /** The signed-in person (comment author); null when signed out. */
   user?: CommentAuthor | null;
+  /** Called after a rename is saved (the IDE's tab follows it). */
+  onRename?: (title: string) => void;
 }
 
 export function CanvasPane({
@@ -54,6 +56,7 @@ export function CanvasPane({
   showShare = true,
   leading,
   user,
+  onRename,
 }: CanvasPaneProps) {
   const editable = can.edit(myRole);
   const [autoShape, setAutoShape] = useState(false);
@@ -78,6 +81,7 @@ export function CanvasPane({
     setTitle(next);
     try {
       await updateCanvasClientApi(canvas.id, { title: next });
+      onRename?.(next);
     } catch (err) {
       setTitle(prev);
       toast.error(err instanceof Error ? err.message : "Couldn't rename.");
