@@ -106,6 +106,6 @@ export class CliTokensService {
     const user = await this.usersRepo.findById(row.userId);
     if (!user) return null;
     void this.repo.recordUse(row.id).catch(() => undefined);
-    return { user, tokenId: row.id, scope: row.scope };
+    return { user, tokenId: row.id, scope: row.scope, name: row.name, createdAt: row.createdAt };
   }
 }
