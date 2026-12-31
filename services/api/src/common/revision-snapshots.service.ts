@@ -1,14 +1,20 @@
 /**
  * Keeps the snapshots behind version history (item_revisions). Notes,
- * canvases and decks call `afterSave` on every content save. Saves by the
- * same person from the same place within REVISION_SNAPSHOT_WINDOW_MS of a
- * snapshot's start update that snapshot in place, so an item gets at most one
- * per window and the newest snapshot is always its current content. Kept
- * snapshots (a project version uses them, or one was taken before a restore)
- * are never written over: the next save starts a new one.
+ * canvases and decks call `afterSave` on every content save. A save within
+ * REVISION_SNAPSHOT_WINDOW_MS of the newest snapshot's start updates that
+ * snapshot in place (recording who saved last), so the newest snapshot is
+ * always the item's current content. The window is per item, not per
+ * author: when someone else (or an agent) saves, a new snapshot starts only
+ * while fewer than REVISION_SNAPSHOTS_PER_WINDOW began in the last window, so
+ * people taking turns can't fill the 200-row cap in minutes.
+ *
+ * Every in-place write is conditional (still unkept, still the revision we
+ * read), so a version keeping a snapshot, or two saves racing, never write
+ * over content a version points at. Kept snapshots (a project version uses
+ * them, or one was taken before a restore) are never written over.
  */
 import { Injectable, Logger } from "@nestjs/common";
-import { ITEM_REVISIONS_MAX, REVISION_SNAPSHOT_WINDOW_MS, type HistoryKind } from "@octonote/shared";
+import { ITEM_REVISIONS_MAX, REVISION_SNAPSHOT_WINDOW_MS, REVISION_SNAPSHOTS_PER_WINDOW, type HistoryKind } from "@octonote/shared";
 import { HistoryRepository, type ItemRevisionRow } from "../db/repository/history.repository";
 import { requestOrigin } from "./request-origin";
 
@@ -64,34 +70,58 @@ export class RevisionSnapshotsService {
   ): Promise<ItemRevisionRow> {
     const latest = await this.repo.latestRevision(item.id);
     if (latest && latest.revision === item.revision) {
-      if (keep && !latest.kept) return (await this.repo.updateRevision(latest.id, { kept: true })) ?? latest;
-      return latest;
+      if (!keep || latest.kept) return latest;
+      const marked = await this.repo.markKept(latest.id, item.revision);
+      if (marked) return marked;
+      // A newer save took that row over meanwhile: store this revision's content (in hand) as its own kept row.
+      return this.insert(kind, item, by, { keep, savedAt });
     }
     // A newer revision is already stored (saves raced): leave history alone.
-    if (latest && latest.revision > item.revision) return latest;
+    if (latest && latest.revision > item.revision && !keep) return latest;
 
     const now = new Date();
-    const content = {
+    if (!keep && latest && !latest.kept && now.getTime() - latest.windowStartedAt.getTime() < REVISION_SNAPSHOT_WINDOW_MS) {
+      const sameSaver = latest.savedByUserId === by.userId && latest.via === by.via && latest.agent === by.agent;
+      const split =
+        !sameSaver &&
+        (await this.repo.countWindowsSince(item.id, new Date(now.getTime() - REVISION_SNAPSHOT_WINDOW_MS))) < REVISION_SNAPSHOTS_PER_WINDOW;
+      if (!split) {
+        const updated = await this.repo.overwriteRevision(latest.id, latest.revision, {
+          ...this.content(kind, item),
+          savedAt: now,
+          savedByUserId: by.userId,
+          via: by.via,
+          agent: by.agent,
+        });
+        if (updated) return updated;
+        // Kept or moved on meanwhile; a newer save may already be stored.
+        const again = await this.repo.latestRevision(item.id);
+        if (again && again.revision >= item.revision) return again;
+      }
+    }
+    return this.insert(kind, item, by, { keep, savedAt });
+  }
+
+  private content(kind: HistoryKind, item: SnapshotSource) {
+    return {
       revision: item.revision,
       document: (item.document ?? {}) as never,
       contentMd: kind === "page" ? (item.contentMd ?? "") : null,
     };
-    if (
-      latest &&
-      !latest.kept &&
-      latest.savedByUserId === by.userId &&
-      latest.via === by.via &&
-      latest.agent === by.agent &&
-      now.getTime() - latest.windowStartedAt.getTime() < REVISION_SNAPSHOT_WINDOW_MS
-    ) {
-      const updated = await this.repo.updateRevision(latest.id, { ...content, savedAt: now, kept: keep });
-      if (updated) return updated;
-    }
-    const row = await this.repo.insertRevision({
+  }
+
+  private async insert(
+    kind: HistoryKind,
+    item: SnapshotSource,
+    by: SnapshotAuthor,
+    { keep, savedAt }: { keep: boolean; savedAt?: Date },
+  ): Promise<ItemRevisionRow> {
+    const now = new Date();
+    let row = await this.repo.insertRevision({
       workspaceId: item.workspaceId,
       itemKind: kind,
       itemId: item.id,
-      ...content,
+      ...this.content(kind, item),
       savedByUserId: by.userId,
       via: by.via,
       agent: by.agent,
@@ -99,6 +129,8 @@ export class RevisionSnapshotsService {
       savedAt: savedAt ?? now,
       kept: keep,
     });
+    // That revision was already stored (a race): keep the stored row when asked.
+    if (keep && !row.kept) row = (await this.repo.markKept(row.id, row.revision)) ?? row;
     await this.repo.prune(item.id, ITEM_REVISIONS_MAX);
     return row;
   }

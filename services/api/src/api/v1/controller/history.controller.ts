@@ -2,12 +2,15 @@ import { Body, Controller, Get, Param, Post, Req, UseGuards } from "@nestjs/comm
 import { z } from "zod";
 import {
   ProjectVersionCreateSchema,
+  RevisionRestoreSchema,
   VersionRestoreSchema,
   type ItemRevision,
   type ItemRevisionContent,
   type ProjectVersion,
   type ProjectVersionCreate,
   type RestoreResult,
+  type RevisionRestore,
+  type RevisionRestoreResult,
   type VersionRestore,
 } from "@octonote/shared";
 import type { AuthenticatedRequest } from "../../../auth/supabase-auth.guard";
@@ -17,8 +20,12 @@ import { HistoryService } from "../../../service/history.service";
 
 const IdParam = new ZodValidationPipe(z.string().min(1).max(64));
 const RevParam = new ZodValidationPipe(z.coerce.number().int().positive().max(2_000_000_000));
+const RestoreBody = new ZodValidationPipe(RevisionRestoreSchema);
 
-/** Version history (see HistoryService). Signed in only; viewers can read it, editors save and restore. */
+/**
+ * Version history (see HistoryService). Signed in only; viewers can list it
+ * (old content needs more than link access), editors save and restore.
+ */
 @Controller()
 @UseGuards(SupabaseAuthGuard)
 export class HistoryController {
@@ -45,6 +52,36 @@ export class HistoryController {
     @Req() req: AuthenticatedRequest,
   ): Promise<RestoreResult> {
     return this.history.restore(id, body.itemIds, req.user.id);
+  }
+
+  @Post("pages/:id/revisions/:rev/restore")
+  restorePageRevision(
+    @Param("id", IdParam) id: string,
+    @Param("rev", RevParam) rev: number,
+    @Body(RestoreBody) body: RevisionRestore,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<RevisionRestoreResult> {
+    return this.history.restoreRevision("page", id, rev, body.baseRevision, req.user.id);
+  }
+
+  @Post("canvases/:id/revisions/:rev/restore")
+  restoreCanvasRevision(
+    @Param("id", IdParam) id: string,
+    @Param("rev", RevParam) rev: number,
+    @Body(RestoreBody) body: RevisionRestore,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<RevisionRestoreResult> {
+    return this.history.restoreRevision("canvas", id, rev, body.baseRevision, req.user.id);
+  }
+
+  @Post("decks/:id/revisions/:rev/restore")
+  restoreDeckRevision(
+    @Param("id", IdParam) id: string,
+    @Param("rev", RevParam) rev: number,
+    @Body(RestoreBody) body: RevisionRestore,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<RevisionRestoreResult> {
+    return this.history.restoreRevision("deck", id, rev, body.baseRevision, req.user.id);
   }
 
   @Get("pages/:id/revisions")

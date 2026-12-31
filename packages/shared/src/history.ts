@@ -8,7 +8,8 @@
  *   GET  /projects/:id/versions                     -> ProjectVersion[] (newest first)
  *   POST /projects/:id/versions { message }         -> ProjectVersion   (editors)
  *   GET  /pages|canvases|decks/:id/revisions        -> ItemRevision[]   (newest first)
- *   GET  /pages|canvases|decks/:id/revisions/:rev   -> ItemRevisionContent
+ *   GET  /pages|canvases|decks/:id/revisions/:rev   -> ItemRevisionContent (editors, or people invited to it)
+ *   POST /pages|canvases|decks/:id/revisions/:rev/restore { baseRevision } -> RevisionRestoreResult (editors)
  *   POST /versions/:id/restore { itemIds? }         -> RestoreResult    (editors)
  */
 import { z } from "zod";
@@ -26,6 +27,16 @@ export const ITEM_REVISIONS_MAX = 200;
 
 /** Saves closer together than this share one snapshot (the latest of them). */
 export const REVISION_SNAPSHOT_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Most snapshots started per item per window: a save by someone else (or an
+ * agent) splits off its own snapshot only while fewer than this began in the
+ * last window, so people taking turns share one.
+ */
+export const REVISION_SNAPSHOTS_PER_WINDOW = 2;
+
+/** Versions kept per project; the oldest go first (and their snapshots can then be pruned). */
+export const PROJECT_VERSIONS_MAX = 100;
 
 export const VERSION_MESSAGE_MAX = 500;
 
@@ -85,5 +96,19 @@ export type VersionRestore = z.infer<typeof VersionRestoreSchema>;
 export const RestoreResultSchema = z.object({
   /** Items written back, with their new revision. Unchanged, deleted or no-longer-editable items are left out. */
   restored: z.array(z.object({ kind: z.enum(HISTORY_KINDS), id: z.string(), revision: z.number().int() })),
+  /**
+   * Items that couldn't be written back (changed again while restoring, or
+   * their old content no longer saves), with why. The rest were still restored.
+   */
+  skipped: z.array(z.object({ kind: z.enum(HISTORY_KINDS), id: z.string(), reason: z.string() })),
 });
 export type RestoreResult = z.infer<typeof RestoreResultSchema>;
+
+/** POST /pages|canvases|decks/:id/revisions/:rev/restore: `baseRevision` is the revision you saw as current. */
+export const RevisionRestoreSchema = z.object({
+  baseRevision: z.number().int().positive(),
+});
+export type RevisionRestore = z.infer<typeof RevisionRestoreSchema>;
+
+export const RevisionRestoreResultSchema = z.object({ revision: z.number().int() });
+export type RevisionRestoreResult = z.infer<typeof RevisionRestoreResultSchema>;

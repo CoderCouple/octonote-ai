@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { HistoryKind } from "@octonote/shared";
 import { Database, DRIZZLE } from "../database.module";
 import { canvases } from "../schemas/canvases";
@@ -87,9 +87,41 @@ export class HistoryRepository {
     return existing;
   }
 
-  async updateRevision(id: string, patch: Partial<typeof itemRevisions.$inferInsert>): Promise<ItemRevisionRow | null> {
-    const [row] = await this.db.update(itemRevisions).set(patch).where(eq(itemRevisions.id, id)).returning();
+  /**
+   * Writes a newer save over an unkept snapshot, only while it is still
+   * unkept and still at `fromRevision`. Null when a version kept it or
+   * another save moved it on meanwhile (the caller then stores a new row).
+   */
+  async overwriteRevision(
+    id: string,
+    fromRevision: number,
+    patch: Pick<typeof itemRevisions.$inferInsert, "revision" | "document" | "contentMd" | "savedAt" | "savedByUserId" | "via" | "agent">,
+  ): Promise<ItemRevisionRow | null> {
+    const [row] = await this.db
+      .update(itemRevisions)
+      .set(patch)
+      .where(and(eq(itemRevisions.id, id), eq(itemRevisions.kept, false), eq(itemRevisions.revision, fromRevision)))
+      .returning();
     return row ?? null;
+  }
+
+  /** Marks a snapshot kept, only while it still holds `revision`; null when a save moved it on. */
+  async markKept(id: string, revision: number): Promise<ItemRevisionRow | null> {
+    const [row] = await this.db
+      .update(itemRevisions)
+      .set({ kept: true })
+      .where(and(eq(itemRevisions.id, id), eq(itemRevisions.revision, revision)))
+      .returning();
+    return row ?? null;
+  }
+
+  /** How many of an item's snapshots started at or after `since`. */
+  async countWindowsSince(itemId: string, since: Date): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(itemRevisions)
+      .where(and(eq(itemRevisions.itemId, itemId), gte(itemRevisions.windowStartedAt, since)));
+    return row?.n ?? 0;
   }
 
   /** Deletes an item's snapshots beyond the newest `keep`, except ones a project version uses. */
@@ -197,6 +229,36 @@ export class HistoryRepository {
       }
       return row;
     });
+  }
+
+  /** Versions this person saved since `since` (rate limit). */
+  async countVersionsBy(userId: string, since: Date): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(projectVersions)
+      .where(and(eq(projectVersions.createdByUserId, userId), gte(projectVersions.createdAt, since)));
+    return row?.n ?? 0;
+  }
+
+  /**
+   * Deletes a project's versions beyond the newest `keep` and returns the
+   * items whose snapshots they held, so those can be pruned again.
+   */
+  async pruneVersions(projectId: string, keep: number): Promise<string[]> {
+    const extra = await this.db
+      .select({ id: projectVersions.id })
+      .from(projectVersions)
+      .where(eq(projectVersions.projectId, projectId))
+      .orderBy(desc(projectVersions.createdAt), desc(projectVersions.id))
+      .offset(keep);
+    if (extra.length === 0) return [];
+    const ids = extra.map((v) => v.id);
+    const items = await this.db
+      .selectDistinct({ itemId: projectVersionItems.itemId })
+      .from(projectVersionItems)
+      .where(inArray(projectVersionItems.versionId, ids));
+    await this.db.delete(projectVersions).where(inArray(projectVersions.id, ids));
+    return items.map((i) => i.itemId);
   }
 
   async findVersion(id: string): Promise<ProjectVersionWithItems | null> {

@@ -5,11 +5,13 @@
  * normal save. Reads need view, saving and restoring need edit, and people
  * who can't see the project get 404.
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { ITEM_REVISIONS_MAX } from "@octonote/shared";
+import { ITEM_REVISIONS_MAX, PROJECT_VERSIONS_MAX } from "@octonote/shared";
 import { heading, newSlide, textElement } from "@octonote/slides/core";
+import { StaleRevision } from "../../src/common/error/error-factory";
 import { withRequestOrigin } from "../../src/common/request-origin";
+import type { HistoryRepository } from "../../src/db/repository/history.repository";
 import * as schema from "../../src/db/schema";
 import { createHarness, statusOf, type Harness } from "./harness";
 
@@ -72,6 +74,52 @@ describe("snapshots on save", () => {
     expect(list[0]).toMatchObject({ via: "cli", agent: "claude-code", savedBy: { id: alice.id, name: "alice" } });
   });
 
+  it("people taking turns share the window: 10 interleaved saves make at most 2 snapshots", async () => {
+    const note = await h.pages.create(alice.workspaceId, { title: "Together" }, alice.id);
+    await h.shares.add({ resourceKind: "page", resourceId: note.id, email: bob.email, role: "editor" }, alice);
+    for (let i = 0; i < 10; i++) {
+      const who = i % 2 ? bob : alice;
+      await h.pages.update(note.id, { document: doc(`s${i}`), contentMd: `s${i}` }, who.id);
+    }
+    const rows = await snapshotsOf(note.id);
+    expect(rows.length).toBeLessThanOrEqual(2);
+    // The newest is still the current content, credited to whoever saved last.
+    expect(rows.at(-1)).toMatchObject({ revision: 11, contentMd: "s9", savedByUserId: bob.id });
+  });
+
+  it("a save racing a version never writes over the snapshot the version keeps", async () => {
+    const p = await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "Raced", projectId: p.id }, alice.id);
+    await h.pages.update(note.id, { document: doc("kept"), contentMd: "kept" }, alice.id);
+    const repo = (h.snapshots as unknown as { repo: HistoryRepository }).repo;
+    // The autosave read the newest snapshot before the version kept it.
+    const stale = await repo.latestRevision(note.id);
+    const version = await h.history.saveVersion(p.id, "v1", alice.id);
+    const spy = vi.spyOn(repo, "latestRevision").mockResolvedValueOnce(stale);
+    await h.pages.update(note.id, { document: doc("after"), contentMd: "after" }, alice.id);
+    spy.mockRestore();
+
+    const rows = await snapshotsOf(note.id);
+    expect(rows.map((r) => [r.revision, r.contentMd, r.kept])).toEqual([
+      [2, "kept", true],
+      [3, "after", false],
+    ]);
+    const result = await h.history.restore(version.id, undefined, alice.id);
+    expect(result.restored.map((r) => r.id)).toEqual([note.id]);
+    expect((await h.pages.getOne(note.id, alice.id)).page.contentMd).toBe("kept");
+  });
+
+  it("an older save landing after a newer one never takes the newest snapshot's place", async () => {
+    const note = await h.pages.create(alice.workspaceId, { title: "Order" }, alice.id);
+    const item = { id: note.id, workspaceId: alice.workspaceId };
+    const by = { userId: alice.id, via: "web", agent: null };
+    await h.snapshots.record("page", { ...item, revision: 2, document: doc("2"), contentMd: "2" }, by);
+    await h.snapshots.record("page", { ...item, revision: 4, document: doc("4"), contentMd: "4" }, by);
+    await h.snapshots.record("page", { ...item, revision: 3, document: doc("3"), contentMd: "3" }, by);
+    const rows = await snapshotsOf(note.id);
+    expect(rows.at(-1)).toMatchObject({ revision: 4, contentMd: "4" });
+  });
+
   it("snapshots deck saves and reads any kept revision back", async () => {
     const deck = await h.decks.create(alice.workspaceId, { title: "Talk" }, alice.id);
     await h.decks.update(deck.id, { document: deckDoc("First") }, alice.id);
@@ -97,9 +145,10 @@ describe("snapshots on save", () => {
     await h.pages.update(note.id, { document: doc("v2"), contentMd: "v2" }, alice.id);
     await h.history.saveVersion(p.id, "First draft", alice.id);
     const item = { id: note.id, workspaceId: alice.workspaceId, document: doc("x"), contentMd: "x" };
-    // Alternating sources never share a window, so each is its own snapshot.
+    // Each save in a window of its own, so each is its own snapshot.
     for (let i = 0; i < ITEM_REVISIONS_MAX + 10; i++) {
-      await h.snapshots.record("page", { ...item, revision: 3 + i }, { userId: alice.id, via: i % 2 ? "cli" : "web", agent: null });
+      await ageSnapshots(note.id);
+      await h.snapshots.record("page", { ...item, revision: 3 + i }, { userId: alice.id, via: "web", agent: null });
     }
     const rows = await snapshotsOf(note.id);
     expect(rows).toHaveLength(ITEM_REVISIONS_MAX + 1);
@@ -195,7 +244,7 @@ describe("project versions", () => {
     const version = await h.history.saveVersion(x.p.id, "v1", alice.id);
     await h.pages.update(x.note.id, { document: doc("a2"), contentMd: "a2" }, alice.id);
     await h.pages.softDelete(x.note.id, alice.id);
-    expect(await h.history.restore(version.id, undefined, alice.id)).toEqual({ restored: [] });
+    expect(await h.history.restore(version.id, undefined, alice.id)).toEqual({ restored: [], skipped: [] });
   });
 
   it("viewers can list and read but not save or restore; outsiders get 404", async () => {
@@ -239,5 +288,120 @@ describe("project versions", () => {
 
   it("a version of an unknown id is 404", async () => {
     expect(await statusOf(h.history.restore("ver_00000000-0000-4000-8000-000000000000", undefined, alice.id))).toBe(404);
+  });
+});
+
+describe("restoring one revision", () => {
+  it("writes it back as a new save and keeps what it replaced, even inside the window", async () => {
+    const note = await h.pages.create(alice.workspaceId, { title: "Draft" }, alice.id);
+    await h.pages.update(note.id, { document: doc("first"), contentMd: "first" }, alice.id);
+    await ageSnapshots(note.id);
+    await h.pages.update(note.id, { document: doc("second"), contentMd: "second" }, alice.id);
+    await h.pages.update(note.id, { document: doc("third"), contentMd: "third" }, alice.id); // shares the window
+
+    expect(await statusOf(h.history.restoreRevision("page", note.id, 2, 3, alice.id))).toBe(409);
+    const result = await h.history.restoreRevision("page", note.id, 2, 4, alice.id);
+    expect(result).toEqual({ revision: 5 });
+    expect((await h.pages.getOne(note.id, alice.id)).page.contentMd).toBe("first");
+    // The content it replaced is still there, so the restore can be undone.
+    expect((await h.history.getRevision("page", note.id, 4, alice.id)).contentMd).toBe("third");
+    expect((await snapshotsOf(note.id)).map((r) => r.revision)).toEqual([2, 4, 5]);
+
+    expect(await statusOf(h.history.restoreRevision("page", note.id, 99, 5, alice.id))).toBe(404);
+  });
+
+  it("needs edit: viewers get 403, outsiders 404", async () => {
+    const canvas = await h.canvases.create(alice.workspaceId, { title: "Board" }, alice.id);
+    await h.canvases.update(canvas.id, { document: canvasDoc(1) } as never, alice.id);
+    await ageSnapshots(canvas.id);
+    await h.canvases.update(canvas.id, { document: canvasDoc(2) } as never, alice.id);
+    await h.shares.add({ resourceKind: "canvas", resourceId: canvas.id, email: bob.email, role: "viewer" }, alice);
+    expect(await statusOf(h.history.restoreRevision("canvas", canvas.id, 2, 3, bob.id))).toBe(403);
+    expect(await statusOf(h.history.restoreRevision("canvas", canvas.id, 2, 3, carol.id))).toBe(404);
+  });
+});
+
+describe("old content and link access", () => {
+  it("anyone-with-the-link viewers can list revisions but not read old content", async () => {
+    const note = await h.pages.create(alice.workspaceId, { title: "Shared" }, alice.id);
+    await h.pages.update(note.id, { document: doc("my secret"), contentMd: "my secret" }, alice.id);
+    await ageSnapshots(note.id);
+    await h.pages.update(note.id, { document: doc("clean"), contentMd: "clean" }, alice.id);
+    await h.settings.setGeneralAccess("page", note.id, { linkAccess: "anyone_with_link", linkRole: "viewer" }, alice.id);
+
+    expect((await h.history.listRevisions("page", note.id, carol.id)).map((r) => r.revision)).toEqual([3, 2]);
+    expect((await h.history.getRevision("page", note.id, 3, carol.id)).contentMd).toBe("clean");
+    expect(await statusOf(h.history.getRevision("page", note.id, 2, carol.id))).toBe(403);
+
+    // Invited viewers and link editors can.
+    await h.shares.add({ resourceKind: "page", resourceId: note.id, email: bob.email, role: "viewer" }, alice);
+    expect((await h.history.getRevision("page", note.id, 2, bob.id)).contentMd).toBe("my secret");
+    await h.settings.setGeneralAccess("page", note.id, { linkAccess: "anyone_with_link", linkRole: "editor" }, alice.id);
+    expect((await h.history.getRevision("page", note.id, 2, carol.id)).contentMd).toBe("my secret");
+  });
+});
+
+describe("restoring a version when some items fail", () => {
+  it("restores the rest and reports what it skipped", async () => {
+    const p = await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
+    const a = await h.pages.create(alice.workspaceId, { title: "A", projectId: p.id }, alice.id);
+    const b = await h.pages.create(alice.workspaceId, { title: "B", projectId: p.id }, alice.id);
+    await h.pages.update(a.id, { document: doc("a1"), contentMd: "a1" }, alice.id);
+    await h.pages.update(b.id, { document: doc("b1"), contentMd: "b1" }, alice.id);
+    const version = await h.history.saveVersion(p.id, "v1", alice.id);
+    await h.pages.update(a.id, { document: doc("a2"), contentMd: "a2" }, alice.id);
+    await h.pages.update(b.id, { document: doc("b2"), contentMd: "b2" }, alice.id);
+
+    // Every save of A loses to someone else's (409), even the retry.
+    const update = h.pages.update.bind(h.pages);
+    const spy = vi.spyOn(h.pages, "update").mockImplementation(async (id, patch, actor) => {
+      if (id === a.id) throw StaleRevision("note", 99);
+      return update(id, patch, actor);
+    });
+    const result = await h.history.restore(version.id, undefined, alice.id);
+    spy.mockRestore();
+
+    expect(result.restored.map((r) => r.id)).toEqual([b.id]);
+    expect(result.skipped).toEqual([{ kind: "page", id: a.id, reason: expect.stringContaining("changed") }]);
+    expect((await h.pages.getOne(b.id, alice.id)).page.contentMd).toBe("b1");
+    expect((await h.pages.getOne(a.id, alice.id)).page.contentMd).toBe("a2");
+  });
+});
+
+describe("limits", () => {
+  it(`keeps at most ${PROJECT_VERSIONS_MAX} versions per project`, async () => {
+    const p = await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
+    const note = await h.pages.create(alice.workspaceId, { title: "N", projectId: p.id }, alice.id);
+    await h.pages.update(note.id, { document: doc("old"), contentMd: "old" }, alice.id);
+    const oldest = await h.history.saveVersion(p.id, "oldest", alice.id);
+    await h.db
+      .update(schema.projectVersions)
+      .set({ createdAt: new Date(Date.now() - 120_000) })
+      .where(eq(schema.projectVersions.id, oldest.id));
+    // Fill up with versions made since (no creator, so they don't count against the hourly limit).
+    await h.db.insert(schema.projectVersions).values(
+      Array.from({ length: PROJECT_VERSIONS_MAX - 1 }, (_, i) => ({
+        projectId: p.id,
+        workspaceId: alice.workspaceId,
+        message: `filler ${i}`,
+        createdAt: new Date(Date.now() - 60_000 + i),
+      })),
+    );
+    await ageSnapshots(note.id);
+    await h.pages.update(note.id, { document: doc("new"), contentMd: "new" }, alice.id);
+    await h.history.saveVersion(p.id, "newest", alice.id);
+
+    const versions = await h.db.select().from(schema.projectVersions).where(eq(schema.projectVersions.projectId, p.id));
+    expect(versions).toHaveLength(PROJECT_VERSIONS_MAX);
+    expect(versions.some((v) => v.id === oldest.id)).toBe(false);
+    expect(await statusOf(h.history.restore(oldest.id, undefined, alice.id))).toBe(404);
+  });
+
+  it("limits how many versions one person saves an hour", async () => {
+    const p = await h.projects.create(alice.workspaceId, { name: "P" }, alice.id);
+    await h.db.insert(schema.projectVersions).values(
+      Array.from({ length: 30 }, (_, i) => ({ projectId: p.id, workspaceId: alice.workspaceId, message: `v${i}`, createdByUserId: alice.id })),
+    );
+    expect(await statusOf(h.history.saveVersion(p.id, "one more", alice.id))).toBe(429);
   });
 });
