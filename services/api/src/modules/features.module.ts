@@ -11,6 +11,7 @@ import { FiguresController } from "../api/v1/controller/figures.controller";
 import { AiController } from "../api/v1/controller/ai.controller";
 import { AiKeyController } from "../api/v1/controller/ai-key.controller";
 import { ChatController } from "../api/v1/controller/chat.controller";
+import { LiveController } from "../api/v1/controller/live.controller";
 import { CollectionsController } from "../api/v1/controller/collections.controller";
 import { StudioController } from "../api/v1/controller/studio.controller";
 import { ExtensionConnectController } from "../api/v1/controller/extension-connect.controller";
@@ -44,6 +45,7 @@ import {
   SupportSessionController,
 } from "../api/v1/controller/support-access.controller";
 import { SupportViewInterceptor } from "../common/interceptor/support-view.interceptor";
+import { RequestOriginInterceptor } from "../common/request-origin";
 import { APP_INTERCEPTOR } from "@nestjs/core";
 import { AdminMetricsController } from "../api/v1/controller/admin-metrics.controller";
 import { AdminCrmController, CrmInboundController } from "../api/v1/controller/admin-crm.controller";
@@ -87,6 +89,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     AiController,
     AiKeyController,
     ChatController,
+    LiveController,
     CollectionsController,
     StudioController,
     ExtensionConnectController,
@@ -158,6 +161,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     AdminExploreService,
     AdminService,
     AdminGuard,
+    { provide: APP_INTERCEPTOR, useClass: RequestOriginInterceptor },
     { provide: APP_INTERCEPTOR, useClass: SupportViewInterceptor },
     { provide: CRM_MAILER, useFactory: () => new ResendCrmMailer() },
     {

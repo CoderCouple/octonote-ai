@@ -12,12 +12,38 @@
  *     async findBySlug(slug: string) { ... }
  *   }
  */
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { PgTable, PgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../database.module";
 
 interface TableWithId {
   id: PgColumn;
+}
+
+interface TableWithRevision extends TableWithId {
+  revision: PgColumn;
+}
+
+/**
+ * Content saves on items with a `revision` column (pages, canvases, decks):
+ * bumps the revision by one and, with `baseRevision`, only when the row is
+ * still at it. Returns null when nothing matched (missing, or stale).
+ */
+export async function updateWithRevision<TSelect>(
+  db: Database,
+  table: PgTable & TableWithRevision,
+  id: string,
+  patch: Record<string, unknown>,
+  baseRevision: number | undefined,
+): Promise<TSelect | null> {
+  const where =
+    baseRevision === undefined ? eq(table.id, id) : and(eq(table.id, id), eq(table.revision, baseRevision));
+  const rows = (await db
+    .update(table)
+    .set({ ...patch, revision: sql`${table.revision} + 1` } as never)
+    .where(where)
+    .returning()) as TSelect[];
+  return rows[0] ?? null;
 }
 
 export abstract class BaseRepository<

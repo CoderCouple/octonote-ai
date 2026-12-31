@@ -120,12 +120,19 @@ export function registerNote(program: Command) {
           title: string;
           markdown: string;
           updatedAt: string;
+          revision?: number;
         }>(`/pages/${id}/markdown`);
         const path = opts.out ?? `${id}.md`;
         await writeFile(
           path,
           withFrontMatter(
-            { octonote: md.id, title: md.title, updatedAt: md.updatedAt },
+            {
+              octonote: md.id,
+              title: md.title,
+              updatedAt: md.updatedAt,
+              // `note push` refuses to overwrite changes made after this.
+              ...(md.revision !== undefined ? { revision: String(md.revision) } : {}),
+            },
             md.markdown,
           ),
         );
@@ -143,8 +150,9 @@ export function registerNote(program: Command) {
     )
     .argument("<file>", 'markdown file ("-" for stdin)')
     .option("--id <note>", "note to update (overrides the front matter)")
+    .option("--force", "overwrite even if the note changed since it was pulled")
     .action(
-      action(async (ctx, file: string, opts: { id?: string }) => {
+      action(async (ctx, file: string, opts: { id?: string; force?: boolean }) => {
         const raw = (await readContent({ file })) ?? "";
         const { data, body } = parseFrontMatter(raw);
         const ref = opts.id ?? data.octonote;
@@ -154,10 +162,19 @@ export function registerNote(program: Command) {
             "Pass --id pag_… or `note pull` the note first.",
           );
         const { id } = parseRef(ref, "page");
-        const page = await ctx.api.put<Page>(`/pages/${id}/markdown`, {
+        // The front matter's revision guards the push (when it's about this note), unless --force.
+        const base = Number(data.revision);
+        const sameNote = !opts.id || (data.octonote ? parseRef(data.octonote, "page").id === id : false);
+        const guarded = !opts.force && sameNote && Number.isInteger(base) && base > 0;
+        const page = await ctx.api.put<Page & { revision?: number }>(`/pages/${id}/markdown`, {
           markdown: body,
           ...(data.title ? { title: data.title.slice(0, 120) } : {}),
+          ...(guarded ? { baseRevision: base } : {}),
         });
+        // Pushing again from the same file works: it's now at the new revision.
+        if (file !== "-" && data.octonote && page.revision !== undefined) {
+          await writeFile(file, withFrontMatter({ ...data, revision: String(page.revision), updatedAt: page.updatedAt }, body));
+        }
         emit(item(ctx, "page", page), (i) => `Updated ${describeItem(i)}`);
       }),
     );

@@ -4,7 +4,7 @@ import { Database, DRIZZLE } from "../database.module";
 import { pages } from "../schemas/pages";
 import { users } from "../schemas/users";
 import type { LinkAccess } from "../../model/sharing.model";
-import { BaseRepository } from "./base.repository";
+import { BaseRepository, updateWithRevision } from "./base.repository";
 import { liveShareCount } from "./share-count";
 
 export interface PageSummaryRow {
@@ -27,6 +27,11 @@ export interface PageSummaryRow {
 export class PagesRepository extends BaseRepository<typeof pages> {
   constructor(@Inject(DRIZZLE) db: Database) {
     super(db, pages);
+  }
+
+  /** A content save: revision +1, only while still at `baseRevision` when given. Null when missing or stale. */
+  updateContent(id: string, patch: Partial<typeof pages.$inferInsert>, baseRevision?: number) {
+    return updateWithRevision<typeof pages.$inferSelect>(this.db, pages, id, patch, baseRevision);
   }
 
   /** Standalone notes (not owned by a stack), in or out of projects. */

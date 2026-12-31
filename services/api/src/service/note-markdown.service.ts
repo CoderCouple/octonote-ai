@@ -45,6 +45,8 @@ export class NoteMarkdownService {
       title: page.title,
       markdown: await noteDocumentToMarkdown(page.document),
       updatedAt: page.updatedAt.toISOString(),
+      /** For `note push` to send back as `baseRevision`. */
+      revision: page.revision,
     };
   }
 
@@ -55,17 +57,20 @@ export class NoteMarkdownService {
     return markdown?.trim() ? this.write(page.id, dropTitleHeading(markdown, page.title), undefined, actorUserId) : page;
   }
 
-  /** Replace the note's content (and optionally its title) with markdown. */
-  async replace(pageId: string, markdown: string, title: string | undefined, actorUserId: string): Promise<Page> {
+  /**
+   * Replace the note's content (and optionally its title) with markdown.
+   * `baseRevision`: refuse with 409 STALE_REVISION if it changed since then.
+   */
+  async replace(pageId: string, markdown: string, title: string | undefined, actorUserId: string, baseRevision?: number): Promise<Page> {
     const shownTitle = title ?? (await this.pages.getOne(pageId, actorUserId)).page.title;
-    return this.write(pageId, dropTitleHeading(markdown, shownTitle), title, actorUserId);
+    return this.write(pageId, dropTitleHeading(markdown, shownTitle), title, actorUserId, baseRevision);
   }
 
-  private async write(pageId: string, markdown: string, title: string | undefined, actorUserId: string): Promise<Page> {
+  private async write(pageId: string, markdown: string, title: string | undefined, actorUserId: string, baseRevision?: number): Promise<Page> {
     const document = await markdownToNoteDocument(markdown);
     return this.pages.update(
       pageId,
-      { document, contentMd: markdown, ...(title ? { title } : {}) },
+      { document, contentMd: markdown, ...(title ? { title } : {}), ...(baseRevision !== undefined ? { baseRevision } : {}) },
       actorUserId,
       { interactive: "reject" },
     );
@@ -81,7 +86,8 @@ export class NoteMarkdownService {
     const contentMd = [existing.contentMd, markdown].filter((s) => s && s.trim()).join("\n\n");
     return this.pages.update(
       pageId,
-      { document: { blocks: [...current, ...added] }, contentMd },
+      // On the revision read above, so a save in between isn't lost under the appended blocks.
+      { document: { blocks: [...current, ...added] }, contentMd, baseRevision: existing.revision },
       actorUserId,
       { interactive: "reject" },
     );

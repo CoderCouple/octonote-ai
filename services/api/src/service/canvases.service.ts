@@ -6,7 +6,8 @@
 import { Injectable } from "@nestjs/common";
 import type { CanvasCreate, CanvasUpdate } from "../api/v1/request/canvas.request";
 import { ChangeEventsService } from "../common/change-events.service";
-import { BadRequest, NotFound } from "../common/error/error-factory";
+import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
+import { changedFields } from "./lib/changed-fields";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { CanvasesRepository, type CanvasSummaryRow } from "../db/repository/canvases.repository";
 import { toCanvas, type Canvas } from "../model/canvas.model";
@@ -127,7 +128,7 @@ export class CanvasesService {
         throw BadRequest(`Canvas item ${bad} must be an object with a string id and type.`);
       }
     }
-    const updated = await this.canvasesRepo.updateById(canvasId, {
+    const fields = {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.document !== undefined ? { document: documentWithFigureLinks(patch.document) as never } : {}),
       ...(patch.thumbnailUrl !== undefined
@@ -135,8 +136,18 @@ export class CanvasesService {
         : {}),
       ...(patch.settings !== undefined ? { settings: patch.settings as never } : {}),
       updatedAt: new Date(),
-    });
-    if (!updated) throw NotFound("Canvas not found.");
+    };
+    // Document saves are checked against the revision they were made on; the rest aren't.
+    const content = patch.document !== undefined;
+    const base = content ? patch.baseRevision : undefined;
+    const updated = content
+      ? await this.canvasesRepo.updateContent(canvasId, fields, base)
+      : await this.canvasesRepo.updateById(canvasId, fields);
+    if (!updated) {
+      const now = base !== undefined ? await this.canvasesRepo.findById(canvasId) : null;
+      if (now) throw StaleRevision("canvas", now.revision);
+      throw NotFound("Canvas not found.");
+    }
     if (patch.document !== undefined) {
       await this.figures.syncCanvasRows(canvasId, access.workspaceId, patch.document, actorUserId);
     }
@@ -146,7 +157,8 @@ export class CanvasesService {
       entityType: "canvas",
       entityId: canvasId,
       action: "canvas.update",
-      patch: { fields: Object.keys(patch) },
+      patch: { fields: changedFields(patch) },
+      revision: content ? updated.revision : null,
     });
     return toCanvas(updated);
   }

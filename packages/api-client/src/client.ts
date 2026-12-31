@@ -18,6 +18,11 @@ export interface ApiClientConfig {
    * the API can count active users per app. A function is asked per request.
    */
   client?: string | (() => string | Promise<string>);
+  /**
+   * This tab's live-updates session id, sent as `x-octonote-session` so the
+   * live stream can tell the tab which changes were its own (see GET /live).
+   */
+  session?: string;
   /** Injected for tests. Defaults to global `fetch`. */
   fetchImpl?: typeof fetch;
 }
@@ -57,7 +62,7 @@ export class ApiError extends Error {
 }
 
 export function createApiClient(config: ApiClientConfig): ApiClient {
-  const { baseUrl, getBearerToken, fetchImpl, client } = config;
+  const { baseUrl, getBearerToken, fetchImpl, client, session } = config;
   const doFetch = fetchImpl ?? fetch;
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -72,6 +77,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     if (client) {
       headers.set("x-octonote-client", typeof client === "function" ? await client() : client);
     }
+    if (session) headers.set("x-octonote-session", session);
 
     const response = await doFetch(joinUrl(baseUrl, path), {
       ...init,

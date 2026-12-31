@@ -10,6 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { buildIdFromUuid } from "@octonote/shared";
 import { ChangeEventsService } from "../../src/common/change-events.service";
+import { LiveEventsService } from "../../src/common/live-events.service";
 import type { CrmMail, CrmMailer, InboundEvent, ReceivedMail } from "../../src/common/crm-mailer";
 import type { EmailService, FeedbackEmailInput, ShareEmailInput } from "../../src/common/email.service";
 import { SupportAccessService } from "../../src/service/support-access.service";
@@ -284,7 +285,8 @@ export async function createHarness() {
   const productAnalytics = new ProductAnalytics(db, { key: "phc_test", host: "https://ph.test" }, async (_url, body) => {
     posthog.sent.push(body as (typeof posthog.sent)[number]);
   });
-  const changeEvents = new ChangeEventsService(db, productAnalytics);
+  const live = new LiveEventsService();
+  const changeEvents = new ChangeEventsService(db, productAnalytics, live);
   const permissions = new PermissionsService(db);
   const placement = new ProjectPlacement(permissions, foldersRepo);
   // Limits on, as in production once Stripe is configured.
@@ -412,7 +414,7 @@ export async function createHarness() {
   const noteMarkdown = new NoteMarkdownService(services.pages);
   const canvasDiagrams = new CanvasDiagramService(services.canvases);
   const feedback = new FeedbackService(db, supabase as never, email as unknown as EmailService, planLimits, adminAudit);
-  return { pg, db, email, feedback, support, noteComments, supabase, stripe, signIn, noteMarkdown, canvasDiagrams, activity, adminMetrics, adminEngagement, adminTraffic, adminExplore, adminAudit, admin, partners, crm, crmMailer, productAnalytics, posthog, ...services };
+  return { pg, db, live, usersRepo: new UsersRepository(db), email, feedback, support, noteComments, supabase, stripe, signIn, noteMarkdown, canvasDiagrams, activity, adminMetrics, adminEngagement, adminTraffic, adminExplore, adminAudit, admin, partners, crm, crmMailer, productAnalytics, posthog, ...services };
 }
 
 export type Harness = Awaited<ReturnType<typeof createHarness>>;

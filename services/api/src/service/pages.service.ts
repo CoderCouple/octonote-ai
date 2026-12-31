@@ -6,7 +6,8 @@
 import { Injectable } from "@nestjs/common";
 import type { PageCreate, PageUpdate } from "../api/v1/request/page.request";
 import { ChangeEventsService } from "../common/change-events.service";
-import { BadRequest, NotFound } from "../common/error/error-factory";
+import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
+import { changedFields } from "./lib/changed-fields";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { PagesRepository, type PageSummaryRow } from "../db/repository/pages.repository";
 import { toPage, type Page } from "../model/page.model";
@@ -88,19 +89,32 @@ export class PagesService {
     const existing = await this.pagesRepo.findById(pageId);
     if (!existing) throw NotFound("Page not found.");
 
+    // Content saves are checked against the revision they were made on; titles and settings aren't.
+    const content = patch.document !== undefined || patch.contentMd !== undefined;
+    const base = content ? patch.baseRevision : undefined;
+    if (base !== undefined && base !== existing.revision) throw StaleRevision("note", existing.revision);
+
     let document = patch.document !== undefined ? documentWithFigureLinks(patch.document) : undefined;
     if (document !== undefined) {
       if (interactive === "reject") await this.interactive.assertValid(document);
       else document = await this.interactive.demoteInvalid(document);
     }
-    const updated = await this.pagesRepo.updateById(pageId, {
+    const fields = {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(document !== undefined ? { document: document as never } : {}),
       ...(patch.contentMd !== undefined ? { contentMd: withFigureLinks(patch.contentMd) } : {}),
       ...(patch.settings !== undefined ? { settings: patch.settings as never } : {}),
       updatedAt: new Date(),
-    });
-    if (!updated) throw NotFound("Page not found.");
+    };
+    const updated = content
+      ? await this.pagesRepo.updateContent(pageId, fields, base)
+      : await this.pagesRepo.updateById(pageId, fields);
+    if (!updated) {
+      // Saved by someone else between the check above and this write.
+      const now = await this.pagesRepo.findById(pageId);
+      if (now && base !== undefined) throw StaleRevision("note", now.revision);
+      throw NotFound("Page not found.");
+    }
     if (document !== undefined) await this.figures.syncNoteEmbeds(pageId, document, actorUserId);
 
     // Document bodies are large and saved on every debounce; audit the fact, not the content.
@@ -110,7 +124,8 @@ export class PagesService {
       entityType: "page",
       entityId: pageId,
       action: "page.update",
-      patch: { fields: Object.keys(patch) },
+      patch: { fields: changedFields(patch) },
+      revision: content ? updated.revision : null,
     });
     return toPage(updated);
   }

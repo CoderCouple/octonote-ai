@@ -9,6 +9,8 @@ export const ErrorCode = {
   INVALID_REQUEST: "INVALID_REQUEST",
   UNAUTHORIZED: "UNAUTHORIZED",
   CONFLICT: "CONFLICT",
+  /** A save made on an older `revision` of the item (HTTP 409); `details.revision` is the current one. */
+  STALE_REVISION: "STALE_REVISION",
   /** A free-plan limit was hit (HTTP 402). Clients show the upgrade prompt. */
   PLAN_LIMIT: "PLAN_LIMIT",
   RATE_LIMITED: "RATE_LIMITED",

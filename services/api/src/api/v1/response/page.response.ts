@@ -12,6 +12,7 @@ export interface PageDto extends SharingDto {
   document: unknown;
   contentMd: string;
   settings: Record<string, unknown>;
+  revision: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -42,6 +43,7 @@ export function pageToDto(page: Page, myRole?: Role): PageDto {
     document: page.document,
     contentMd: page.contentMd,
     settings: page.settings,
+    revision: page.revision,
     ...sharingToDto(page, myRole),
     createdAt: page.createdAt.toISOString(),
     updatedAt: page.updatedAt.toISOString(),

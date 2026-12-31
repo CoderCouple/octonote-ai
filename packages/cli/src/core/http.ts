@@ -82,6 +82,8 @@ export class ApiClient {
         headers: {
           accept: opts.binary ? "image/png, application/json" : "application/json",
           "user-agent": this.opts.userAgent ?? "octonote-cli",
+          // Lets open editors say "changed by Sunil via Claude Code".
+          ...(AGENT ? { "x-octonote-agent": AGENT } : {}),
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
           ...(this.opts.token
             ? { authorization: `Bearer ${this.opts.token}` }
@@ -138,6 +140,19 @@ function isEnvelope(v: unknown): v is Envelope {
   );
 }
 
+/**
+ * The agent running this CLI, best effort, from the environment its shell
+ * sets (same rules as @octonote/shared agentFromEnv; the CLI has no private deps).
+ */
+export function agentFromEnv(env: Record<string, string | undefined>): string | null {
+  if (env.OCTONOTE_AGENT) return env.OCTONOTE_AGENT.replace(/[^\w.:-]/g, "").slice(0, 40) || null;
+  if (env.CLAUDECODE === "1" || env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
+  if (env.CODEX_SANDBOX) return "codex";
+  if (env.GEMINI_CLI) return "gemini-cli";
+  return null;
+}
+const AGENT = agentFromEnv(process.env);
+
 export function toCliError(
   status: number,
   envelope: Envelope | null,
@@ -170,7 +185,9 @@ export function toCliError(
           ? "Check the id — it may be deleted, or not shared with you."
           : code === "WEB_SESSION_REQUIRED"
             ? "Do this in the web app, signed in."
-            : undefined;
+            : code === "STALE_REVISION"
+              ? "It changed since you pulled it. Run `note pull` again and redo your edit, or push with --force to overwrite."
+              : undefined;
   return new CliError(message, code, {
     status,
     hint,

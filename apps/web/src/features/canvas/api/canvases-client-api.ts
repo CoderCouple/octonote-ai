@@ -46,3 +46,7 @@ export function listPickableCanvasesClientApi(workspaceId: string) {
 export function getCanvasSummaryClientApi(canvasId: string) {
   return clientApi.get<CanvasReferenceSummary>(`/canvases/${canvasId}/summary`);
 }
+
+export function getCanvasClientApi(canvasId: string) {
+  return clientApi.get<Canvas>(`/canvases/${canvasId}`);
+}

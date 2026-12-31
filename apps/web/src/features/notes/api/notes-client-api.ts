@@ -21,3 +21,7 @@ export function moveNoteClientApi(pageId: string, projectId: string | null, fold
 export function listNotesClientApi(workspaceId: string) {
   return clientApi.get<NoteSummary[]>(`/workspaces/${workspaceId}/pages`);
 }
+
+export function getNoteClientApi(pageId: string) {
+  return clientApi.get<Page>(`/pages/${pageId}`);
+}

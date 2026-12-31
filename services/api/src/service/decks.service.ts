@@ -9,7 +9,8 @@ import { markdownToNoteDocument } from "@octonote/content/server";
 import { buildFolderTree, flattenFolderTree, kindOfId } from "@octonote/shared";
 import type { DeckCreate, DeckFromSource, DeckUpdate } from "../api/v1/request/deck.request";
 import { ChangeEventsService } from "../common/change-events.service";
-import { BadRequest, NotFound } from "../common/error/error-factory";
+import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
+import { changedFields } from "./lib/changed-fields";
 import { PermissionsService, type ResolvedAccess } from "../common/permissions.service";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository, type DeckSummaryRow } from "../db/repository/decks.repository";
@@ -101,19 +102,28 @@ export class DecksService {
   async update(id: string, patch: DeckUpdate, actorUserId: string): Promise<Deck> {
     const access = await this.permissions.require(actorUserId, { kind: "deck", id }, "edit");
     const document = patch.document === undefined ? undefined : await this.checked(patch.document);
-    const updated = await this.decksRepo.updateById(id, {
+    const fields = {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(document !== undefined ? { document } : {}),
       updatedAt: new Date(),
-    });
-    if (!updated) throw NotFound("Deck not found.");
+    };
+    // Document saves are checked against the revision they were made on; renames aren't.
+    const content = document !== undefined;
+    const base = content ? patch.baseRevision : undefined;
+    const updated = content ? await this.decksRepo.updateContent(id, fields, base) : await this.decksRepo.updateById(id, fields);
+    if (!updated) {
+      const now = base !== undefined ? await this.decksRepo.findActiveById(id) : null;
+      if (now) throw StaleRevision("deck", now.revision);
+      throw NotFound("Deck not found.");
+    }
     await this.changeEvents.record({
       workspaceId: access.workspaceId,
       userId: actorUserId,
       entityType: "deck",
       entityId: id,
       action: "deck.update",
-      patch: { fields: Object.keys(patch) },
+      patch: { fields: changedFields(patch) },
+      revision: content ? updated.revision : null,
     });
     return toDeck(updated);
   }

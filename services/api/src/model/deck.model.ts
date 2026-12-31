@@ -18,6 +18,8 @@ export interface Deck extends SharingState {
   /** A @octonote/slides deck, repaired on save (see DecksService). */
   document: unknown;
   source: DeckSourceRef | null;
+  /** +1 on every document change. */
+  revision: number;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -33,6 +35,7 @@ export function toDeck(row: typeof decks.$inferSelect): Deck {
     title: row.title,
     document: row.document,
     source: row.source ?? null,
+    revision: row.revision,
     ...pickSharing(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

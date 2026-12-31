@@ -10,12 +10,17 @@ import {
   type FigureItem,
   type OctoCanvasHandle,
 } from "@octonote/octodraw";
+import { ApiError } from "@octonote/api-client";
+import { STALE_REVISION } from "@octonote/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ConflictBar } from "@/components/live/conflict-bar";
+import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { exportWatermark } from "@/components/made-with-badge";
 import type { SaveState } from "@/components/save-indicator";
 import { uploadNoteImage } from "@/features/notes/lib/upload-image";
 import {
+  getCanvasClientApi,
   listCanvasPeopleClientApi,
   updateCanvasClientApi,
 } from "../api/canvases-client-api";
@@ -52,6 +57,8 @@ export interface CanvasEditorApi {
 export interface OctoCanvasProps {
   canvasId: string;
   initialDocument: unknown;
+  /** The canvas's revision `initialDocument` is at; saves are checked against it. */
+  initialRevision?: number;
   initialThumbnailUrl?: string | null;
   /** A stack's canvas: its picture is the first figure. */
   inStack?: boolean;
@@ -69,6 +76,7 @@ export interface OctoCanvasProps {
 export function OctoCanvas({
   canvasId,
   initialDocument,
+  initialRevision,
   initialThumbnailUrl = null,
   inStack = false,
   readOnly = false,
@@ -178,25 +186,98 @@ export function OctoCanvas({
   // document), so undoing back to how the canvas opened is saved too.
   const savedDoc = useRef(initial);
 
-  // Every change (edits, undo, redo) is saved on a debounce.
-  useEffect(() => {
-    if (readOnly || doc === savedDoc.current) return;
+  // The revision the API's document is at; saves are made on it (see useNoteSync).
+  const revision = useRef(initialRevision);
+  const saving = useRef(false);
+  // Changed elsewhere while there were unsaved edits here: saving waits for a choice.
+  const [conflict, setConflict] = useState<{ by: string } | null>(null);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+
+  const save = useCallback(async () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      onSaveStateRef.current?.("saving");
-      try {
-        const sending = docRef.current;
-        await updateCanvasClientApi(canvasId, { document: sending });
-        savedDoc.current = sending;
-        onSaveStateRef.current?.("saved");
-        scheduleThumbnail();
-        scheduleFigureSync();
-      } catch (err) {
+    saveTimer.current = null;
+    if (conflictRef.current || saving.current || docRef.current === savedDoc.current) return;
+    saving.current = true;
+    onSaveStateRef.current?.("saving");
+    try {
+      const sending = docRef.current;
+      const saved = await updateCanvasClientApi(canvasId, {
+        document: sending,
+        ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
+      });
+      savedDoc.current = sending;
+      revision.current = saved.revision;
+      onSaveStateRef.current?.("saved");
+      scheduleThumbnail();
+      scheduleFigureSync();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === STALE_REVISION) {
+        setConflict((c) => c ?? { by: "Someone" });
+        onSaveStateRef.current?.("idle");
+      } else {
         console.error("Canvas save failed", err);
         onSaveStateRef.current?.("error");
       }
-    }, SAVE_DEBOUNCE_MS);
-  }, [doc, readOnly, canvasId, scheduleThumbnail, scheduleFigureSync]);
+    } finally {
+      saving.current = false;
+    }
+    // Edited again while that save was in flight.
+    if (!conflictRef.current && docRef.current !== savedDoc.current)
+      saveTimer.current = setTimeout(() => void save(), SAVE_DEBOUNCE_MS);
+  }, [canvasId, scheduleThumbnail, scheduleFigureSync]);
+
+  // Every change (edits, undo, redo) is saved on a debounce.
+  useEffect(() => {
+    if (readOnly || doc === savedDoc.current || conflictRef.current) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void save(), SAVE_DEBOUNCE_MS);
+  }, [doc, readOnly, save]);
+
+  /** Shows the API's document; one undo step, and not saved back. */
+  const applyRemote = useCallback(
+    (document: unknown, rev: number) => {
+      const next = toCanvasDocument(document);
+      savedDoc.current = next;
+      revision.current = rev;
+      change(next);
+    },
+    [change],
+  );
+
+  // Changes made elsewhere: reload in place, or ask when there are unsaved edits.
+  useEffect(() => {
+    return followLive(canvasId, (event) => {
+      if (!event.fields.includes("document") || event.revision === null) return;
+      if (revision.current !== undefined && event.revision <= revision.current) return;
+      const by = describeOrigin(event.origin, userId ?? null);
+      const dirty = () => saving.current || docRef.current !== savedDoc.current;
+      if (dirty()) return setConflict({ by });
+      void getCanvasClientApi(canvasId).then((latest) => {
+        if (dirty()) return setConflict({ by });
+        applyRemote(latest.document, latest.revision);
+        if (!readOnly) toast(`Updated by ${by}`, { action: { label: "Undo", onClick: () => undo() } });
+      });
+    });
+  }, [canvasId, userId, readOnly, applyRemote, undo]);
+
+  const keepMine = useCallback(async () => {
+    const latest = await getCanvasClientApi(canvasId);
+    revision.current = latest.revision;
+    setConflict(null);
+    conflictRef.current = null;
+    await save();
+  }, [canvasId, save]);
+
+  const loadTheirs = useCallback(async () => {
+    const latest = await getCanvasClientApi(canvasId);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    setConflict(null);
+    conflictRef.current = null;
+    applyRemote(latest.document, latest.revision);
+    onSaveStateRef.current?.("saved");
+  }, [canvasId, applyRemote]);
 
   useEffect(() => {
     if (readOnly) return;
@@ -226,9 +307,10 @@ export function OctoCanvas({
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
         if (!readOnly && docRef.current !== savedDoc.current)
-          void updateCanvasClientApi(canvasId, { document: docRef.current }).catch(
-            () => undefined,
-          );
+          void updateCanvasClientApi(canvasId, {
+            document: docRef.current,
+            ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
+          }).catch(() => undefined);
       }
       if (thumbTimer.current) clearTimeout(thumbTimer.current);
       if (figureTimer.current) clearTimeout(figureTimer.current);
@@ -354,6 +436,14 @@ export function OctoCanvas({
         figureShare={readOnly ? undefined : figureShare}
         style={{ position: "absolute", inset: 0 }}
       />
+      {conflict ? (
+        <ConflictBar
+          what="canvas"
+          by={conflict.by}
+          onKeepMine={() => void keepMine()}
+          onLoadTheirs={() => void loadTheirs()}
+        />
+      ) : null}
       {codeFigure && codeFigure.type === "figure" ? (
         <FigureCodePane
           source={codeFigure.source}

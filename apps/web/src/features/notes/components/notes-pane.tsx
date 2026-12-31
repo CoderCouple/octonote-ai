@@ -133,6 +133,7 @@ export function NotesPane({
         <NotesEditor
           pageId={note.id}
           initialContent={note.document}
+          initialRevision={note.revision}
           workspaceId={note.workspaceId}
           readOnly={!editable}
           view={raw ? "raw" : "edit"}

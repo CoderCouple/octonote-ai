@@ -4,7 +4,7 @@ import { Database, DRIZZLE } from "../database.module";
 import { decks } from "../schemas/decks";
 import { users } from "../schemas/users";
 import type { LinkAccess } from "../../model/sharing.model";
-import { BaseRepository } from "./base.repository";
+import { BaseRepository, updateWithRevision } from "./base.repository";
 import { liveShareCount } from "./share-count";
 
 // jsonb_array_length errors on a non-array; a malformed document counts as 0.
@@ -31,6 +31,11 @@ export interface DeckSummaryRow {
 export class DecksRepository extends BaseRepository<typeof decks> {
   constructor(@Inject(DRIZZLE) db: Database) {
     super(db, decks);
+  }
+
+  /** A content save: revision +1, only while still at `baseRevision` when given. Null when missing or stale. */
+  updateContent(id: string, patch: Partial<typeof decks.$inferInsert>, baseRevision?: number) {
+    return updateWithRevision<typeof decks.$inferSelect>(this.db, decks, id, patch, baseRevision);
   }
 
   listInWorkspace(workspaceId: string): Promise<DeckSummaryRow[]> {

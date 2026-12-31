@@ -68,6 +68,10 @@ stays exactly as written. Custom is only for a bespoke game or tool no kind cove
   octonote note push note.md              # replaces the note's content
   octonote note append <id> --text "- new item"   # or --file / --stdin
   octonote note rename <id> "New title"
+If the note changed after you pulled it (the user typing, another agent), push
+fails with STALE_REVISION: pull again and redo your edit on the fresh copy.
+Use --force only when the user wants their copy to win. The user's open editor
+shows your change live.
 
 ## Draw a canvas (diagram)
 Write the diagram in **octodraw diagram code** — nodes with icons, nested

@@ -16,6 +16,8 @@ export interface Canvas extends SharingState {
   document: OctodrawDocument;
   thumbnailUrl: string | null;
   settings: Record<string, unknown>;
+  /** +1 on every document change. */
+  revision: number;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -33,6 +35,7 @@ export function toCanvas(row: typeof canvases.$inferSelect): Canvas {
     document: toOctodrawDocument(row.document),
     thumbnailUrl: row.thumbnailUrl,
     settings: (row.settings as Record<string, unknown>) ?? {},
+    revision: row.revision,
     ...pickSharing(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

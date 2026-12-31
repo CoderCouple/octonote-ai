@@ -14,6 +14,8 @@ export interface Page extends SharingState {
   document: unknown;
   contentMd: string;
   settings: Record<string, unknown>;
+  /** +1 on every content change. */
+  revision: number;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -31,6 +33,7 @@ export function toPage(row: typeof pages.$inferSelect): Page {
     document: row.document,
     contentMd: row.contentMd,
     settings: (row.settings as Record<string, unknown>) ?? {},
+    revision: row.revision,
     ...pickSharing(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

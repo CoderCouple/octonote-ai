@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ChangeEventsService } from "../common/change-events.service";
+import { LiveEventsService } from "../common/live-events.service";
 import { EmailService } from "../common/email.service";
 import { PermissionsService } from "../common/permissions.service";
 import { ActivityService } from "../common/activity.service";
@@ -48,6 +49,7 @@ const providers = [
   WorkspaceMembersRepository,
   WorkspacesRepository,
   ChangeEventsService,
+  LiveEventsService,
   // Verifies `ont_…` bearer tokens for the auth guards.
   CliTokensService,
   SupportAccessService,

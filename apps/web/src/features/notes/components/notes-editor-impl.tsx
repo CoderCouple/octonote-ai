@@ -30,7 +30,8 @@ import {
 import { toast } from "sonner";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SaveState } from "@/components/save-indicator";
-import { updateNoteClientApi } from "../api/notes-client-api";
+import { useNoteSync } from "../lib/use-note-sync";
+import { ConflictBar } from "@/components/live/conflict-bar";
 import { appCanvasResolver } from "../blocks/app-canvas-resolver";
 import { CanvasPickerDialog } from "../blocks/canvas-picker-dialog";
 import { ComposeAiDialog } from "../blocks/compose-ai-dialog";
@@ -44,8 +45,6 @@ import { octoBlockNoteSchema } from "../lib/blocknote-schema";
 import { hasMarkdownExtras, markdownToBlocks } from "../lib/markdown-import";
 import { TableOfContentsRail } from "./table-of-contents-rail";
 
-const SAVE_DEBOUNCE_MS = 1200;
-
 export type OctoEditor = BlockNoteEditor<
   typeof octoBlockNoteSchema.blockSchema,
   typeof octoBlockNoteSchema.inlineContentSchema,
@@ -55,6 +54,8 @@ export type OctoEditor = BlockNoteEditor<
 export interface NotesEditorProps {
   pageId: string;
   initialContent: unknown;
+  /** The note's revision `initialContent` is at; saves are checked against it. */
+  initialRevision?: number;
   /** Workspace whose canvases the `/canvas` picker lists. */
   workspaceId: string;
   readOnly?: boolean;
@@ -225,6 +226,7 @@ export function blocksFrom(content: unknown) {
 export function NotesEditor({
   pageId,
   initialContent,
+  initialRevision,
   workspaceId,
   readOnly = false,
   view = "edit",
@@ -289,7 +291,7 @@ export function NotesEditor({
     });
   }, [editor, onEditorReady]);
 
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sync = useNoteSync({ pageId, editor, initialRevision, readOnly, onSaveStateChange });
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [figurePickerOpen, setFigurePickerOpen] = useState(false);
@@ -314,13 +316,6 @@ export function NotesEditor({
     else editor.insertBlocks(blocks as never, current, "after");
   };
   const [rawMd, setRawMd] = useState("");
-
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    },
-    [],
-  );
 
   useEffect(() => {
     if (view !== "raw") return;
@@ -407,27 +402,7 @@ export function NotesEditor({
     return () => zone.removeEventListener(FIGURE_DROP_EVENT, onFigureDrop);
   }, [readOnly]);
 
-  function onChange() {
-    if (readOnly) return;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
-      const blocks = editor.document;
-      let contentMd = "";
-      try {
-        contentMd = editor.blocksToMarkdownLossy(blocks);
-      } catch (err) {
-        console.error("Markdown conversion failed", err);
-      }
-      onSaveStateChange?.("saving");
-      try {
-        await updateNoteClientApi(pageId, { document: { blocks }, contentMd });
-        onSaveStateChange?.("saved");
-      } catch (err) {
-        console.error("Note save failed", err);
-        onSaveStateChange?.("error");
-      }
-    }, SAVE_DEBOUNCE_MS);
-  }
+  const onChange = sync.onLocalChange;
 
   return (
     <CanvasReferenceContext.Provider value={appCanvasResolver}>
@@ -478,6 +453,14 @@ export function NotesEditor({
             </pre>
           ) : null}
         </div>
+        {sync.conflict ? (
+          <ConflictBar
+            what="note"
+            by={sync.conflict.by}
+            onKeepMine={() => void sync.keepMine()}
+            onLoadTheirs={() => void sync.loadTheirs()}
+          />
+        ) : null}
         {view === "edit" ? (
           <TableOfContentsRail editor={editor as never} scrollRef={scrollRef} />
         ) : null}

@@ -27,6 +27,21 @@ NestFactory.create(AppModule, new FastifyAdapter({ bodyLimit: 10 * 1024 * 1024 }
     if (!form.body.includes("unsupported_grant_type")) throw new Error("form body not parsed: " + form.body);
     const icon = await fastify.inject({ method: "GET", url: "/favicon.ico" });
     if (icon.statusCode !== 302 || !String(icon.headers.location).endsWith("brand-logo-512.png")) throw new Error("favicon: " + icon.statusCode);
+    // Optional providers typed \`X | null\` need @Inject(X), or Nest injects nothing (no live updates).
+    const { ChangeEventsService } = require("./dist/common/change-events.service");
+    const { LiveEventsService } = require("./dist/common/live-events.service");
+    if (app.get(ChangeEventsService).live !== app.get(LiveEventsService)) throw new Error("ChangeEventsService has no LiveEventsService");
+    const { BillingService } = require("./dist/service/billing.service");
+    const { PartnersService } = require("./dist/service/partners.service");
+    const { ProductAnalytics } = require("./dist/common/product-analytics.service");
+    const billing = app.get(BillingService);
+    // Without it, creators' commissions are never recorded on invoice.paid.
+    if (billing.partners !== app.get(PartnersService)) throw new Error("BillingService has no PartnersService");
+    const analytics = app.get(ProductAnalytics);
+    for (const [name, path] of [["ChangeEventsService", "./dist/common/change-events.service"], ["BillingService", "./dist/service/billing.service"], ["MeService", "./dist/service/me.service"], ["OAuthService", "./dist/service/oauth.service"], ["CliTokensService", "./dist/service/cli-tokens.service"], ["PromotionsService", "./dist/service/promotions.service"], ["PreferencesService", "./dist/service/preferences.service"]]) {
+      const service = app.get(require(path)[name], { strict: false });
+      if (service.analytics !== analytics) throw new Error(name + " has no ProductAnalytics");
+    }
     await app.close(); console.log("BOOT_OK"); process.exit(0);
   })
   .catch((e) => { console.error(e && e.message); process.exit(1); });

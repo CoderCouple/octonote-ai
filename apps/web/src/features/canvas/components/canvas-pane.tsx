@@ -179,6 +179,7 @@ export function CanvasPane({
         <OctoCanvas
           canvasId={canvas.id}
           initialDocument={canvas.document}
+          initialRevision={canvas.revision}
           initialThumbnailUrl={canvas.thumbnailUrl}
           inStack={Boolean(canvas.stackId)}
           readOnly={!editable}

@@ -1,4 +1,4 @@
-import { check, foreignKey, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { generateId } from "@octonote/shared";
 import { folders } from "./folders";
@@ -30,6 +30,8 @@ export const canvases = pgTable(
     document: jsonb("document").notNull(),
     thumbnailUrl: text("thumbnail_url"),
     settings: jsonb("settings").default(sql`'{}'::jsonb`).notNull(),
+    /** +1 on every content change; saves with a stale `baseRevision` get 409 STALE_REVISION. */
+    revision: integer("revision").default(1).notNull(),
     ...sharingColumns(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

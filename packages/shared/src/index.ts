@@ -288,6 +288,12 @@ export const PageCreateSchema = z.object({
 export const PageMarkdownSchema = z.object({
   markdown: NoteMarkdownSchema,
   title: z.string().min(1).max(120).optional(),
+  /**
+   * The item's `revision` this edit was made on. When set, the save is refused
+   * with 409 STALE_REVISION if the content changed since (another tab, the CLI
+   * or an agent). Left out, the save always wins (older clients).
+   */
+  baseRevision: z.number().int().positive().optional(),
 });
 export type PageMarkdown = z.infer<typeof PageMarkdownSchema>;
 
@@ -296,6 +302,12 @@ export const PageUpdateSchema = z.object({
   document: z.unknown().optional(),
   contentMd: z.string().optional(),
   settings: PageSettingsSchema.optional(),
+  /**
+   * The item's `revision` this edit was made on. When set, the save is refused
+   * with 409 STALE_REVISION if the content changed since (another tab, the CLI
+   * or an agent). Left out, the save always wins (older clients).
+   */
+  baseRevision: z.number().int().positive().optional(),
 });
 
 export const PageSchema = z.object({
@@ -309,6 +321,8 @@ export const PageSchema = z.object({
   document: z.unknown(),
   contentMd: z.string(),
   settings: PageSettingsSchema,
+  /** Goes up by one on every content change (document / markdown), never on title or settings. */
+  revision: z.number().int(),
   ...SharingFields,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -357,6 +371,12 @@ export const CanvasUpdateSchema = z.object({
   /** Supabase Storage URL of a PNG the client uploaded; validated server-side. */
   thumbnailUrl: z.string().url().max(2000).nullable().optional(),
   settings: CanvasSettingsSchema.optional(),
+  /**
+   * The item's `revision` this edit was made on. When set, the save is refused
+   * with 409 STALE_REVISION if the content changed since (another tab, the CLI
+   * or an agent). Left out, the save always wins (older clients).
+   */
+  baseRevision: z.number().int().positive().optional(),
 });
 
 export const CanvasSchema = z.object({
@@ -371,6 +391,8 @@ export const CanvasSchema = z.object({
   /** PNG snapshot used by the notes `canvasReference` block; null until first save. */
   thumbnailUrl: z.string().nullable(),
   settings: CanvasSettingsSchema,
+  /** Goes up by one on every document change, never on title, thumbnail or settings. */
+  revision: z.number().int(),
   ...SharingFields,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -498,6 +520,7 @@ export * from "./support";
 export * from "./feedback";
 export * from "./studio";
 export * from "./decks";
+export * from "./live";
 export * from "./support-access";
 export * from "./billing";
 

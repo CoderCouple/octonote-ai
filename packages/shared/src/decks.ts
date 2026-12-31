@@ -65,6 +65,8 @@ export const DeckUpdateSchema = z
   .object({
     title: z.string().trim().min(1).max(120).optional(),
     document: z.unknown().optional(),
+    /** The deck's `revision` this edit was made on; a stale one is refused with 409 STALE_REVISION. */
+    baseRevision: z.number().int().positive().optional(),
   })
   .refine((v) => v.title !== undefined || v.document !== undefined, "Nothing to update.");
 export type DeckUpdate = z.infer<typeof DeckUpdateSchema>;

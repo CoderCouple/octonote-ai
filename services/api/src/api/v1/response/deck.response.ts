@@ -11,6 +11,7 @@ export interface DeckDto extends SharingDto {
   title: string;
   document: unknown;
   source: DeckSourceRef | null;
+  revision: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -39,6 +40,7 @@ export function deckToDto(deck: Deck, myRole?: Role): DeckDto {
     title: deck.title,
     document: deck.document,
     source: deck.source,
+    revision: deck.revision,
     ...sharingToDto(deck, myRole),
     createdAt: deck.createdAt.toISOString(),
     updatedAt: deck.updatedAt.toISOString(),

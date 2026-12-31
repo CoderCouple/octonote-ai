@@ -1,4 +1,4 @@
-import { check, foreignKey, index, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { generateId } from "@octonote/shared";
 import { folders } from "./folders";
@@ -29,6 +29,8 @@ export const decks = pgTable(
       .references(() => users.id, { onDelete: "restrict" }),
     title: text("title").notNull(),
     document: jsonb("document").notNull(),
+    /** +1 on every document change; saves with a stale `baseRevision` get 409 STALE_REVISION. */
+    revision: integer("revision").default(1).notNull(),
     source: jsonb("source").$type<{ kind: "page" | "stack" | "project"; id: string; split: "heading" | "divider" }>(),
     ...sharingColumns(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

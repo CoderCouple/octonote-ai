@@ -23,6 +23,15 @@ export const Unauthorized = (message: string, extra?: Record<string, unknown>) =
 export const Conflict = (message: string, extra?: Record<string, unknown>) =>
   new AppError(ErrorCode.CONFLICT, message, HttpStatus.CONFLICT, extra);
 
+/** A content save on an older revision than the item's `current` one. */
+export const StaleRevision = (kind: string, current: number) =>
+  new AppError(
+    ErrorCode.STALE_REVISION,
+    `This ${kind} changed since you opened it (now at revision ${current}). Reload it and try again.`,
+    HttpStatus.CONFLICT,
+    { revision: current },
+  );
+
 export const PlanLimit = (message: string, extra?: Record<string, unknown>) =>
   new AppError(ErrorCode.PLAN_LIMIT, message, HttpStatus.PAYMENT_REQUIRED, extra);
 

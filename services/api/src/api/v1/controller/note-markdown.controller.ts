@@ -32,7 +32,7 @@ export class NoteMarkdownController {
     @Body(new ZodValidationPipe(PageMarkdownSchema)) body: PageMarkdown,
     @Req() req: AuthenticatedRequest,
   ): Promise<PageDto> {
-    return pageToDto(await this.notes.replace(id, body.markdown, body.title, req.user.id));
+    return pageToDto(await this.notes.replace(id, body.markdown, body.title, req.user.id, body.baseRevision));
   }
 
   @Post("append")

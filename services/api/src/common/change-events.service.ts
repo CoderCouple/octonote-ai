@@ -2,6 +2,11 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { Database, DRIZZLE } from "../db/database.module";
 import { changeEvents } from "../db/schema";
 import { ProductAnalytics, type ProductEvent } from "./product-analytics.service";
+import { LiveEventsService } from "./live-events.service";
+import { requestOrigin } from "./request-origin";
+
+/** Entity types open editors follow live (GET /live). */
+const LIVE_ENTITIES = new Set(["page", "canvas", "deck"]);
 
 /** Change-log actions that are also product-analytics events. */
 const PRODUCT_EVENTS: Record<string, ProductEvent> = {
@@ -23,13 +28,17 @@ export interface RecordChangeInput {
   before?: unknown;
   after?: unknown;
   patch?: unknown;
+  /** The item's revision after this change, when its content changed (live events carry it). */
+  revision?: number | null;
 }
 
 @Injectable()
 export class ChangeEventsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    // Named explicitly: with `| null` the emitted type is Object and Nest would inject nothing.
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(LiveEventsService) private readonly live: LiveEventsService | null = null,
   ) {}
 
   async record(input: RecordChangeInput) {
@@ -47,7 +56,24 @@ export class ChangeEventsService {
       })
       .returning();
     this.track(input);
+    this.publishLive(input);
     return row;
+  }
+
+  private publishLive(input: RecordChangeInput) {
+    if (!this.live || !LIVE_ENTITIES.has(input.entityType)) return;
+    const fields = (input.patch as { fields?: unknown } | null)?.fields;
+    this.live.publish({
+      workspaceId: input.workspaceId,
+      kind: input.entityType as "page" | "canvas" | "deck",
+      id: input.entityId,
+      action: input.action,
+      revision: input.revision ?? null,
+      fields: Array.isArray(fields) ? fields.filter((f): f is string => typeof f === "string") : [],
+      userId: input.userId ?? null,
+      origin: requestOrigin(),
+      at: new Date().toISOString(),
+    });
   }
 
   private track(input: RecordChangeInput) {

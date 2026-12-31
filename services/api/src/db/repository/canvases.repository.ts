@@ -5,7 +5,7 @@ import { canvases } from "../schemas/canvases";
 import { stacks } from "../schemas/stacks";
 import { users } from "../schemas/users";
 import type { LinkAccess } from "../../model/sharing.model";
-import { BaseRepository } from "./base.repository";
+import { BaseRepository, updateWithRevision } from "./base.repository";
 import { liveShareCount } from "./share-count";
 
 export interface CanvasSummaryRow {
@@ -30,6 +30,11 @@ export interface CanvasSummaryRow {
 export class CanvasesRepository extends BaseRepository<typeof canvases> {
   constructor(@Inject(DRIZZLE) db: Database) {
     super(db, canvases);
+  }
+
+  /** A content save: revision +1, only while still at `baseRevision` when given. Null when missing or stale. */
+  updateContent(id: string, patch: Partial<typeof canvases.$inferInsert>, baseRevision?: number) {
+    return updateWithRevision<typeof canvases.$inferSelect>(this.db, canvases, id, patch, baseRevision);
   }
 
   /** Standalone canvases (not owned by a stack), in or out of projects. */

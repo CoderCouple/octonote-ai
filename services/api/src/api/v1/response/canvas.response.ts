@@ -12,6 +12,7 @@ export interface CanvasDto extends SharingDto {
   document: unknown;
   thumbnailUrl: string | null;
   settings: Record<string, unknown>;
+  revision: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -45,6 +46,7 @@ export function canvasToDto(canvas: Canvas, myRole?: Role): CanvasDto {
     document: canvas.document,
     thumbnailUrl: canvas.thumbnailUrl,
     settings: canvas.settings,
+    revision: canvas.revision,
     ...sharingToDto(canvas, myRole),
     createdAt: canvas.createdAt.toISOString(),
     updatedAt: canvas.updatedAt.toISOString(),
