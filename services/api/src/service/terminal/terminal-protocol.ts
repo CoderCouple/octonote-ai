@@ -23,11 +23,16 @@
  *     same computer says hello again, the same socket can open terminals on
  *     it with no new attach (the relay sends {type:"attached"} again).
  *   - One connection per computer id. A hello for a connected id from the
- *     SAME CLI token replaces the older connection, which is closed with 4409
- *     and must not reconnect (the CLI stops: "Another `octonote connect` on
- *     this computer took over."). A hello from a different token is refused
- *     ("That computer id is already connected.", 4412) while the connected
- *     one's token is still valid; hosts retry that one with backoff.
+ *     SAME CLI token and the SAME run (`runId`) replaces the older
+ *     connection (a network blip), which is closed with 4409 and must not
+ *     reconnect. A hello from a different token, or the same token but
+ *     another run (a second `octonote connect`, or someone who read the
+ *     token from a terminal's environment), is refused ("That computer id is
+ *     already connected.", 4412) while the connected one is there; hosts
+ *     retry that one with backoff.
+ *   - Browsers attached to a computer id are picked up again only by the
+ *     same run. A new run gets them told ({type:"error"}) and detached, so
+ *     they attach again on purpose instead of silently moving to it.
  *   - Slow readers: when a socket has more than TERMINAL_PAUSE_BUFFERED_BYTES
  *     waiting to be written, the relay stops reading from the sockets feeding
  *     it until it drains; past TERMINAL_MAX_BUFFERED_BYTES it is closed (1013).
@@ -62,6 +67,13 @@ export const helloFrame = z.object({
   hostId: id(200),
   name: z.string().max(200).transform((s) => s.trim() || "Computer"),
   platform: z.string().max(50),
+  /**
+   * Random per `octonote connect` run, kept in its memory only (never in the
+   * terminals' environment or on disk). Only the same run may replace a
+   * connected computer id, so a terminal that reads the host's token can't
+   * take over the computer. Older CLIs leave it out.
+   */
+  runId: id(128).optional(),
 });
 
 export const attachFrame = z.object({ type: z.literal("attach"), hostId: id(200) });

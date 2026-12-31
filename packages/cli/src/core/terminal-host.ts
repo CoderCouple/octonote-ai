@@ -18,6 +18,7 @@
  * taking over (4409) or a relay that says we broke the protocol (4400) stops
  * for good instead of retrying.
  */
+import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -132,9 +133,15 @@ export function sessionEnv(
   env.OCTONOTE_TOKEN = opts.token;
   env.OCTONOTE_API_URL = opts.apiUrl;
   if (opts.projectId) env.OCTONOTE_PROJECT = opts.projectId;
-  if (opts.command) env.OCTONOTE_AGENT = opts.command;
+  if (opts.command) env.OCTONOTE_AGENT = AGENT_IDS[opts.command];
   return env;
 }
+
+/**
+ * The agent id History and the review card know ("Claude Code for Sunil"),
+ * not the command that starts it.
+ */
+export const AGENT_IDS: Record<AgentCommand, string> = { claude: "claude-code", codex: "codex", gemini: "gemini-cli" };
 
 /**
  * What to run: the agent through the user's login shell (so its PATH — nvm,
@@ -206,6 +213,12 @@ export class TerminalHost {
   private retryTimer: NodeJS.Timeout | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private drainTimer: NodeJS.Timeout | null = null;
+  /**
+   * This run's id, sent with hello and kept only in memory (never in the
+   * terminals' environment): the relay lets only this run replace its own
+   * connection, so a terminal that reads the token can't take the computer over.
+   */
+  private readonly runId = randomBytes(18).toString("base64url");
   private done!: { resolve: () => void; reject: (err: unknown) => void };
 
   constructor(private readonly opts: TerminalHostOptions) {}
@@ -282,6 +295,7 @@ export class TerminalHost {
           hostId: this.opts.hostId,
           name: this.opts.name,
           platform: this.opts.platform,
+          runId: this.runId,
         }),
       );
       this.emit({ event: "connected", hostId: this.opts.hostId, name: this.opts.name });

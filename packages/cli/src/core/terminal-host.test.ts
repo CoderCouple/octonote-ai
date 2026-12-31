@@ -150,7 +150,7 @@ describe("terminal host", () => {
     await connected();
     expect(relay.frames.slice(0, 2)).toEqual([
       { type: "auth", token: TOKEN },
-      { type: "hello", hostId: "hst_test-host-1", name: "laptop", platform: "darwin" },
+      { type: "hello", hostId: "hst_test-host-1", name: "laptop", platform: "darwin", runId: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/) },
     ]);
   });
 
@@ -177,7 +177,7 @@ describe("terminal host", () => {
       OCTONOTE_TOKEN: TOKEN,
       OCTONOTE_API_URL: "https://api.test",
       OCTONOTE_PROJECT: "ntb_abc",
-      OCTONOTE_AGENT: "claude",
+      OCTONOTE_AGENT: "claude-code",
       TERM: "xterm-256color",
     });
     expect(p!.options.env.CLAUDECODE).toBeUndefined();
@@ -353,7 +353,7 @@ describe("terminal host helpers", () => {
       { token: "ont_x", apiUrl: "https://a", projectId: null, command: "gemini" },
     );
     expect(env.GEMINI_CLI).toBeUndefined();
-    expect(env.OCTONOTE_AGENT).toBe("gemini");
+    expect(env.OCTONOTE_AGENT).toBe("gemini-cli");
     expect(env.HOME).toBe("/h");
   });
 

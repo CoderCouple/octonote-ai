@@ -199,10 +199,17 @@ const DEEP_LINK_PATHS =
   /^\/(ide|workspace|n|c|d|stack|project)(\/|$)|^\/auth\/callback$/;
 
 /**
- * octonote://ide/stk_123 → <web>/ide/stk_123 (also octonote:///ide…). Host and
+ * octonote://n/pag_123 → <web>/n/pag_123 (also octonote:///n…). Host and
  * path become the path on the web origin; the result is always on that origin,
  * so a link can never point the window somewhere else. The query is kept, the
  * fragment never is (it's where tokens travel).
+ *
+ * A link into the IDE always lands on plain /ide, with no query and no
+ * subpath: the IDE is the one page with the local-terminal bridge, and
+ * `?open=<id>` would let any website make it render content someone else
+ * wrote (a note shared by link) in that same document. Item links still
+ * work: /n, /c, /d, /stack and /project open the item's own page, which
+ * never has the bridge.
  */
 export function deepLinkToAppUrl(raw: string, web: URL): string | null {
   const url = parse(raw);
@@ -213,6 +220,7 @@ export function deepLinkToAppUrl(raw: string, web: URL): string | null {
   if (target.origin !== web.origin) return null;
   // Check the path as the browser will see it (after dot segments and %-decoding of the host part).
   if (!DEEP_LINK_PATHS.test(target.pathname)) return null;
+  if (isIdePath(target.pathname)) return new URL("/ide", web).toString();
   return target.toString();
 }
 

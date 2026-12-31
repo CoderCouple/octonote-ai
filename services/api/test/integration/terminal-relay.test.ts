@@ -122,10 +122,10 @@ async function connect(origin?: string) {
 }
 
 /** A computer running `octonote connect`, signed in and said hello. */
-async function host(token: string, hostId = "mac-1", name = "Alice's Mac") {
+async function host(token: string, hostId = "mac-1", name = "Alice's Mac", runId?: string) {
   const c = await connect();
   c.send({ type: "auth", token });
-  c.send({ type: "hello", hostId, name, platform: "darwin" });
+  c.send({ type: "hello", hostId, name, platform: "darwin", ...(runId ? { runId } : {}) });
   await waitFor(() => relay.listHosts(userOfToken(token)).some((x) => x.hostId === hostId));
   return c;
 }
@@ -327,6 +327,43 @@ describe("hosts", () => {
     const b = await browser(alice.id);
     b.send(open("s1"));
     expect(await real.next()).toMatchObject({ type: "open", sessionId: "s1" });
+  });
+
+  it("the same run reconnecting replaces its connection; another run with the same token is refused", async () => {
+    const first = await host(aliceCli, "mac-1", "Alice's Mac", "run-a");
+    const again = await host(aliceCli, "mac-1", "Alice's Mac", "run-a");
+    expect((await first.closed).code).toBe(TERMINAL_CLOSE.replaced);
+    // Someone who read the token from a terminal's environment, with its own run.
+    const impostor = await connect();
+    impostor.send({ type: "auth", token: aliceCli });
+    impostor.send({ type: "hello", hostId: "mac-1", name: "Alice's Mac", platform: "darwin", runId: "run-evil" });
+    expect(await impostor.next()).toMatchObject({ type: "error", message: "That computer id is already connected." });
+    expect((await impostor.closed).code).toBe(TERMINAL_CLOSE.hostIdInUse);
+    // Leaving runId out doesn't get around it either.
+    const legacy = await connect();
+    legacy.send({ type: "auth", token: aliceCli });
+    legacy.send({ type: "hello", hostId: "mac-1", name: "Alice's Mac", platform: "darwin" });
+    expect((await legacy.closed).code).toBe(TERMINAL_CLOSE.hostIdInUse);
+    expect(again.ws.readyState).toBe(WebSocket.OPEN);
+    const b = await browser(alice.id);
+    b.send(open("s1"));
+    expect(await again.next()).toMatchObject({ type: "open", sessionId: "s1" });
+  });
+
+  it("browsers are picked up only by the same run; a new run makes them attach again", async () => {
+    const first = await host(aliceCli, "mac-1", "Alice's Mac", "run-a");
+    const b = await browser(alice.id);
+    first.ws.close();
+    expect(await b.next()).toMatchObject({ type: "error" });
+    const other = await host(aliceCli, "mac-1", "Alice's Mac", "run-b");
+    expect(await b.next()).toMatchObject({ type: "error", message: "Alice's Mac was connected again. Open a new terminal to use it." });
+    b.send(open("s1"));
+    expect(await b.next()).toMatchObject({ type: "error", sessionId: "s1", message: "Attach to a computer first." });
+    // Attaching on purpose works.
+    b.send({ type: "attach", hostId: "mac-1" });
+    expect(await b.next()).toMatchObject({ type: "attached", hostId: "mac-1" });
+    b.send(open("s2"));
+    expect(await other.next()).toMatchObject({ type: "open", sessionId: "s2" });
   });
 
   it("lets a new token take a computer id whose connected token was revoked", async () => {

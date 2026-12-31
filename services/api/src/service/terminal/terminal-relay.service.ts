@@ -113,6 +113,8 @@ interface HostEntry {
   hostId: string;
   name: string;
   platform: string;
+  /** The `octonote connect` run that said hello (null from older CLIs). */
+  runId: string | null;
   connectedAt: Date;
   /** sessionId → the browser that opened it, and whether the host confirmed it. */
   sessions: Map<string, { browser: BrowserEntry; opened: boolean }>;
@@ -124,6 +126,8 @@ interface BrowserEntry {
   userId: string;
   /** The computer id it attached to; it stays attached while that computer reconnects. */
   hostId: string | null;
+  /** The run of that computer it attached to: only the same run picks it up again. */
+  runId: string | null;
   sessions: Set<string>;
 }
 
@@ -405,7 +409,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
         return this.refuse(conn, "Too many terminal windows open.", TERMINAL_CLOSE.tooMany);
       }
       conn.role = "browser";
-      this.browsersByConn.set(conn, { conn, userId: principal.userId, hostId: null, sessions: new Set() });
+      this.browsersByConn.set(conn, { conn, userId: principal.userId, hostId: null, runId: null, sessions: new Set() });
     }
     conn.principal = principal;
     conn.token = token;
@@ -452,12 +456,18 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
       }
       if (!stillValid) this.refuse(previous.conn, "Token revoked or expired.", TERMINAL_CLOSE.expired);
     }
+    const runId = frame.runId ?? null;
     const current = this.hosts.get(key);
+    if (current && current.runId !== runId) {
+      // Same token, another run: a second `octonote connect`, or anyone who
+      // read the token from one of this computer's terminals. Never let it
+      // take over the live one (and what the person types there).
+      return this.refuse(conn, "That computer id is already connected.", TERMINAL_CLOSE.hostIdInUse);
+    }
     if (current) {
-      // The same computer (same token) connected again: a network blip, or a
-      // second `octonote connect` on it. The newer connection wins and the
-      // older one is told not to come back (4409 is final for the CLI), so
-      // two of them never take turns replacing each other.
+      // The same run connected again (a network blip). The newer connection
+      // wins and the older one is told not to come back (4409 is final for
+      // the CLI), so two of them never take turns replacing each other.
       this.removeHost(current, "This computer reconnected.");
       current.conn.ws.close(TERMINAL_CLOSE.replaced, "Replaced by a newer connection");
     } else if (this.listHosts(userId).length >= TERMINAL_MAX_HOSTS_PER_USER) {
@@ -469,6 +479,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
       hostId: frame.hostId,
       name: frame.name,
       platform: frame.platform,
+      runId,
       connectedAt: new Date(),
       sessions: new Map(),
       browsers: new Set(),
@@ -476,9 +487,16 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     conn.role = "host";
     this.hosts.set(key, host);
     this.hostsByConn.set(conn, host);
-    // Browsers still attached to this computer id pick it up again.
+    // Browsers still attached to this computer id pick it up again, if it's
+    // the same run; a new run has to be attached to on purpose.
     for (const browser of this.browsersByConn.values()) {
       if (browser.userId !== userId || browser.hostId !== host.hostId) continue;
+      if (browser.runId !== runId) {
+        browser.hostId = null;
+        browser.runId = null;
+        this.send(browser.conn, { type: "error", message: `${host.name} was connected again. Open a new terminal to use it.` });
+        continue;
+      }
       host.browsers.add(browser);
       this.send(browser.conn, this.attachedFrame(host));
     }
@@ -570,6 +588,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
       this.hostOf(browser)?.browsers.delete(browser);
     }
     browser.hostId = hostId;
+    browser.runId = host.runId;
     host.browsers.add(browser);
     this.send(browser.conn, this.attachedFrame(host));
     await this.recordAttach(host);

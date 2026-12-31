@@ -268,12 +268,9 @@ describe("deep links", () => {
   const web = new URL(WEB);
 
   it("maps octonote:// onto the web origin", () => {
-    expect(deepLinkToAppUrl("octonote://ide/stk_123", web)).toBe(
-      "https://octonote.ai/ide/stk_123",
-    );
     // The fragment is dropped: it's where handoff tokens travel.
-    expect(deepLinkToAppUrl("octonote:///ide?project=ntb_1#t", web)).toBe(
-      "https://octonote.ai/ide?project=ntb_1",
+    expect(deepLinkToAppUrl("octonote://n/pag_1?x=1#t", web)).toBe(
+      "https://octonote.ai/n/pag_1?x=1",
     );
     expect(deepLinkToAppUrl("octonote://workspace", web)).toBe(
       "https://octonote.ai/workspace",
@@ -284,6 +281,17 @@ describe("deep links", () => {
     expect(deepLinkToAppUrl("octonote://stack/stk_1", web)).toBe(
       "https://octonote.ai/stack/stk_1",
     );
+  });
+
+  it("lands IDE links on plain /ide: the bridge page never opens an item a link names", () => {
+    for (const link of [
+      "octonote://ide",
+      "octonote://ide/stk_123",
+      "octonote:///ide?open=pag_attacker",
+      "octonote://ide?project=ntb_1&open=pag_x#t",
+      "octonote://ide/%2E%2E/ide?open=pag_x",
+    ])
+      expect(deepLinkToAppUrl(link, web)).toBe("https://octonote.ai/ide");
   });
 
   it("never opens a session handoff (login CSRF) or other pages", () => {
@@ -309,7 +317,7 @@ describe("deep links", () => {
     // Leading slashes are dropped, so this is a path on our origin, not another host (and not an allowed one).
     expect(deepLinkToAppUrl("octonote:////evil.com/x", web)).toBeNull();
     expect(deepLinkToAppUrl("octonote:////ide/x", web)).toBe(
-      "https://octonote.ai/ide/x",
+      "https://octonote.ai/ide",
     );
     expect(
       deepLinkToAppUrl("octonote://ide/..%2F..%2Fx", web)?.startsWith(
