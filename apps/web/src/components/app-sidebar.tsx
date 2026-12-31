@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   PanelsTopLeft,
   Presentation,
+  Search,
   Settings,
   ShieldCheck,
   Users,
@@ -21,11 +22,16 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
   SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useIdeMounted } from "@/features/ide/ide-store";
+import { openCommandPalette, paletteShortcutLabel } from "@/features/command-palette";
 import { cn } from "@/lib/utils";
 
 type NavView = "type" | "folders";
@@ -84,6 +90,32 @@ function ViewToggle({ view, onChange }: { view: NavView; onChange: (v: NavView) 
   );
 }
 
+/** "Search ⌘K" at the top of the sidebar: opens the command palette. */
+function SearchRow() {
+  const [shortcut, setShortcut] = React.useState("⌘K");
+  React.useEffect(() => setShortcut(paletteShortcutLabel()), []);
+  return (
+    <SidebarGroup className="px-3 pt-0 pb-2">
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            onClick={openCommandPalette}
+            tooltip={`Search (${shortcut})`}
+            aria-keyshortcuts="Meta+K Control+K"
+            className="text-muted-foreground hover:text-foreground-strong h-9 gap-3 rounded-md px-2.5 text-sm [&>svg]:size-[18px]"
+          >
+            <Search strokeWidth={1.8} />
+            <span className="flex-1">Search</span>
+            <kbd className="border-border rounded border px-1.5 py-px font-sans text-[11px] group-data-[collapsible=icon]:hidden">
+              {shortcut}
+            </kbd>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
 interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   workspace: { id: string; name: string; slug: string };
   memberships: TeamSummary[];
@@ -127,6 +159,7 @@ export function AppSidebar({
         <TeamSwitcher activeWorkspaceId={workspace.id} teams={memberships} />
       </SidebarHeader>
       <SidebarContent className="pt-2">
+        <SearchRow />
         <ViewToggle view={view} onChange={setView} />
         {folders ? (
           <>

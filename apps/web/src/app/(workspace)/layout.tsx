@@ -22,6 +22,7 @@ import { AppAnalyticsGate } from "@/lib/product-analytics/app-analytics-gate";
 import { ChatPanel, ChatProvider, ChatToggle } from "@/features/chat";
 // By path, not the barrel: the barrel brings the IDE's editors along.
 import { IdeTerminalButton } from "@/features/ide/terminal-button";
+import { CommandPalette } from "@/features/command-palette";
 
 /** App pages never belong in search results. */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -84,6 +85,8 @@ export default async function WorkspaceLayout({
       </SidebarInset>
       {/* The AI chat sits beside the page, on every page (⌘J). */}
       <ChatPanel />
+      {/* Outside the sidebar: on phones that's a sheet that unmounts when closed, and ⌘K must still work. */}
+      <CommandPalette workspaceId={active.workspace.id} />
       <AppAnalyticsGate />
     </SidebarProvider>
     </ChatProvider>
