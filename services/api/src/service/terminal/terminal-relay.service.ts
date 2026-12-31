@@ -13,10 +13,18 @@
  * full CLI token and say hello, browsers a Supabase session and attach;
  * frames over 64 KB close the socket; at most 8 terminals per host;
  * ping/pong heartbeats drop dead sockets; a connection closes when its token
- * expires (browsers may send a fresh {type:"auth"} for the same person to
- * stay connected) or a CLI token is revoked. Attaching is recorded in the
- * change log as "terminal.attach" (computer name and platform, no content).
- * Browsers with an Origin outside WEB_ORIGIN are refused at the upgrade.
+ * expires (browsers send a fresh {type:"auth"} for the same person on token
+ * refresh to stay connected) or a CLI token is revoked. Attaching is recorded
+ * in the change log as "terminal.attach" (computer name and platform, no
+ * content). Browsers with an Origin outside WEB_ORIGIN are refused at the
+ * upgrade.
+ *
+ * A browser stays attached to a computer *id*, not to one connection: when a
+ * host drops its terminals end ("exit", code -1) and the same computer saying
+ * hello again is picked up by the same browser socket. Only the CLI token
+ * that registered a connected computer id may replace it (see hello()).
+ * Slow readers pause the sockets that feed them (relay()), so one person
+ * can't fill the API's memory by never reading.
  */
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -47,8 +55,11 @@ import {
   TERMINAL_CLOSE,
   TERMINAL_MAX_BROWSERS_PER_USER,
   TERMINAL_MAX_FRAME_BYTES,
+  TERMINAL_MAX_BUFFERED_BYTES,
   TERMINAL_MAX_HOSTS_PER_USER,
+  TERMINAL_MAX_QUEUED_FRAMES,
   TERMINAL_MAX_SESSIONS_PER_HOST,
+  TERMINAL_PAUSE_BUFFERED_BYTES,
   type BrowserFrame,
   type HostFrame,
   type RelayFrame,
@@ -72,6 +83,10 @@ export interface TerminalHostDto {
   name: string;
   platform: string;
   connectedAt: string;
+  /** The CLI token the computer signed in with (shown so a person can spot one they don't recognise). */
+  tokenId: string | null;
+  tokenName: string | null;
+  tokenCreatedAt: string | null;
 }
 
 interface Conn {
@@ -81,6 +96,12 @@ interface Conn {
   alive: boolean;
   /** Frames are handled one at a time, in order, even while auth is checked. */
   queue: Promise<void>;
+  /** Frames received and not yet handled. */
+  queued: number;
+  /** Sockets this one is waiting on to drain before it is read again. */
+  blockedBy: Set<Conn>;
+  /** Sockets paused until this one drains, with what lets each go. */
+  blocking: Map<Conn, () => void>;
   expiryTimer: NodeJS.Timeout | null;
   lastCheck: number;
   role: "pending" | "host" | "browser";
@@ -101,11 +122,20 @@ interface HostEntry {
 interface BrowserEntry {
   conn: Conn;
   userId: string;
-  host: HostEntry | null;
+  /** The computer id it attached to; it stays attached while that computer reconnects. */
+  hostId: string | null;
   sessions: Set<string>;
 }
 
 const hostKey = (userId: string, hostId: string) => `${userId}\u0000${hostId}`;
+
+const tokenFields = (host: HostEntry) => {
+  const token = host.conn.principal?.token ?? null;
+  return { tokenId: token?.id ?? null, tokenName: token?.name ?? null, tokenCreatedAt: token?.createdAt ?? null };
+};
+
+/** The TCP socket under a `ws` connection (to hear when its write buffer drains). */
+const rawSocket = (ws: WebSocket) => (ws as unknown as { _socket?: Duplex | null })._socket ?? null;
 
 export function defaultAllowedOrigins(): string[] {
   return (process.env.WEB_ORIGIN ?? "http://localhost:3000")
@@ -178,14 +208,22 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     return [...this.hosts.values()]
       .filter((h) => h.userId === userId)
       .sort((a, b) => a.connectedAt.getTime() - b.connectedAt.getTime())
-      .map((h) => ({ hostId: h.hostId, name: h.name, platform: h.platform, connectedAt: h.connectedAt.toISOString() }));
+      .map((h) => ({
+        hostId: h.hostId,
+        name: h.name,
+        platform: h.platform,
+        connectedAt: h.connectedAt.toISOString(),
+        ...tokenFields(h),
+      }));
   }
 
   /** Counts, for tests and health. */
   stats() {
     let sessions = 0;
+    let paused = 0;
     for (const h of this.hosts.values()) sessions += h.sessions.size;
-    return { connections: this.conns.size, hosts: this.hosts.size, browsers: this.browsersByConn.size, sessions };
+    for (const c of this.conns) if (c.blockedBy.size > 0) paused++;
+    return { connections: this.conns.size, hosts: this.hosts.size, browsers: this.browsersByConn.size, sessions, paused };
   }
 
   // ── Connections ─────────────────────────────────────────────────────────
@@ -215,6 +253,9 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
       token: null,
       alive: true,
       queue: Promise.resolve(),
+      queued: 0,
+      blockedBy: new Set(),
+      blocking: new Map(),
       expiryTimer: null,
       lastCheck: Date.now(),
       role: "pending",
@@ -230,9 +271,13 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     });
     ws.on("message", (raw: RawData, isBinary: boolean) => {
       conn.alive = true;
+      if (++conn.queued > TERMINAL_MAX_QUEUED_FRAMES) return this.overloaded(conn);
       conn.queue = conn.queue
         .then(() => this.message(conn, raw, isBinary))
-        .catch((err: unknown) => this.logger.warn(`terminal frame failed: ${(err as Error)?.message ?? err}`));
+        .catch((err: unknown) => this.logger.warn(`terminal frame failed: ${(err as Error)?.message ?? err}`))
+        .finally(() => {
+          conn.queued--;
+        });
     });
     ws.on("close", () => {
       clearTimeout(authTimer);
@@ -244,6 +289,9 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
   private beat() {
     const now = Date.now();
     for (const conn of this.conns) {
+      // A socket paused for a slow reader can't read its pong; the slow reader
+      // is the one held to the heartbeat, and dropping it lets this one go.
+      if (conn.blockedBy.size > 0) continue;
       if (!conn.alive) {
         conn.ws.terminate();
         continue;
@@ -263,7 +311,44 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
   }
 
   private send(conn: Conn, frame: RelayFrame | BrowserFrame | HostFrame) {
-    if (conn.ws.readyState === WebSocket.OPEN) conn.ws.send(JSON.stringify(frame));
+    if (conn.ws.readyState !== WebSocket.OPEN) return;
+    conn.ws.send(JSON.stringify(frame));
+    if (conn.ws.bufferedAmount > TERMINAL_MAX_BUFFERED_BYTES) this.overloaded(conn);
+  }
+
+  /**
+   * Forwards a frame between the two ends of a terminal. When the receiver
+   * has more than TERMINAL_PAUSE_BUFFERED_BYTES waiting to be written, the
+   * sender isn't read again until the receiver drains (TCP pushes back on
+   * the sender), so the API never buffers much more than that per socket.
+   * (A slow browser therefore also slows the computer's other terminals.)
+   */
+  private relay(from: Conn, to: Conn, frame: BrowserFrame | HostFrame) {
+    this.send(to, frame);
+    if (to.ws.readyState !== WebSocket.OPEN || to.ws.bufferedAmount <= TERMINAL_PAUSE_BUFFERED_BYTES) return;
+    if (to.blocking.has(from)) return;
+    const socket = rawSocket(to.ws);
+    if (!socket) return;
+    const release = () => {
+      socket.off("drain", release);
+      to.blocking.delete(from);
+      from.blockedBy.delete(to);
+      if (from.blockedBy.size === 0 && from.ws.readyState === WebSocket.OPEN) {
+        from.alive = true;
+        from.ws.resume();
+      }
+    };
+    to.blocking.set(from, release);
+    from.blockedBy.add(to);
+    from.ws.pause();
+    socket.on("drain", release);
+  }
+
+  /** Too much waiting on this socket: give up on it rather than on the API's memory. */
+  private overloaded(conn: Conn) {
+    if (conn.ws.readyState !== WebSocket.OPEN) return;
+    // A close frame would only queue behind what it can't write; cut it off.
+    conn.ws.terminate();
   }
 
   private refuse(conn: Conn, message: string, code: number) {
@@ -320,7 +405,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
         return this.refuse(conn, "Too many terminal windows open.", TERMINAL_CLOSE.tooMany);
       }
       conn.role = "browser";
-      this.browsersByConn.set(conn, { conn, userId: principal.userId, host: null, sessions: new Set() });
+      this.browsersByConn.set(conn, { conn, userId: principal.userId, hostId: null, sessions: new Set() });
     }
     conn.principal = principal;
     conn.token = token;
@@ -352,14 +437,29 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     conn.expiryTimer.unref?.();
   }
 
-  private hello(conn: Conn, frame: Extract<HostFrame, { type: "hello" }>) {
+  private async hello(conn: Conn, frame: Extract<HostFrame, { type: "hello" }>) {
     const userId = conn.principal!.userId;
     const key = hostKey(userId, frame.hostId);
     const previous = this.hosts.get(key);
-    if (previous) {
-      // The same computer reconnected (network blip, restart): the new connection wins.
-      this.removeHost(previous, "This computer reconnected.");
-      previous.conn.ws.close(TERMINAL_CLOSE.replaced, "Replaced by a newer connection");
+    if (previous && previous.conn.principal?.token?.id !== conn.principal!.token?.id) {
+      // A computer id is just what the client says, so a different token (a
+      // leaked one, say) must not take over a connected computer and receive
+      // what the person types. Unless the connected one's token stopped working.
+      const stillValid = previous.conn.token ? (await this.verifier.verify(previous.conn.token)).ok : false;
+      if (conn.ws.readyState !== WebSocket.OPEN) return;
+      if (stillValid && this.hosts.get(key) === previous) {
+        return this.refuse(conn, "That computer id is already connected.", TERMINAL_CLOSE.hostIdInUse);
+      }
+      if (!stillValid) this.refuse(previous.conn, "Token revoked or expired.", TERMINAL_CLOSE.expired);
+    }
+    const current = this.hosts.get(key);
+    if (current) {
+      // The same computer (same token) connected again: a network blip, or a
+      // second `octonote connect` on it. The newer connection wins and the
+      // older one is told not to come back (4409 is final for the CLI), so
+      // two of them never take turns replacing each other.
+      this.removeHost(current, "This computer reconnected.");
+      current.conn.ws.close(TERMINAL_CLOSE.replaced, "Replaced by a newer connection");
     } else if (this.listHosts(userId).length >= TERMINAL_MAX_HOSTS_PER_USER) {
       return this.refuse(conn, "Too many computers connected.", TERMINAL_CLOSE.tooMany);
     }
@@ -376,6 +476,21 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     conn.role = "host";
     this.hosts.set(key, host);
     this.hostsByConn.set(conn, host);
+    // Browsers still attached to this computer id pick it up again.
+    for (const browser of this.browsersByConn.values()) {
+      if (browser.userId !== userId || browser.hostId !== host.hostId) continue;
+      host.browsers.add(browser);
+      this.send(browser.conn, this.attachedFrame(host));
+    }
+  }
+
+  private attachedFrame(host: HostEntry): RelayFrame {
+    return { type: "attached", hostId: host.hostId, name: host.name, platform: host.platform, ...tokenFields(host) };
+  }
+
+  /** The computer a browser is attached to, if it's connected right now. */
+  private hostOf(browser: BrowserEntry): HostEntry | null {
+    return browser.hostId ? (this.hosts.get(hostKey(browser.userId, browser.hostId)) ?? null) : null;
   }
 
   private fromHost(conn: Conn, frame: HostFrame) {
@@ -390,7 +505,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     const sessionId = frame.sessionId!;
     const session = host.sessions.get(sessionId);
     if (!session) return; // closed already, or never this host's
-    this.send(session.browser.conn, frame);
+    this.relay(conn, session.browser.conn, frame);
     if (frame.type === "opened") session.opened = true;
     // A session that ended, or failed to start, frees its slot.
     if (frame.type === "exit" || (frame.type === "error" && !session.opened)) {
@@ -405,8 +520,8 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     if (frame.type === "attach") return this.attach(browser, frame.hostId);
     if (frame.type === "auth") return;
 
-    const host = browser.host;
-    if (!host || !this.hostsByConn.has(host.conn)) {
+    const host = this.hostOf(browser);
+    if (!host) {
       return this.send(conn, { type: "error", sessionId: frame.sessionId, message: "Attach to a computer first." });
     }
     if (frame.type === "open") {
@@ -422,7 +537,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
       }
       host.sessions.set(frame.sessionId, { browser, opened: false });
       browser.sessions.add(frame.sessionId);
-      return this.send(host.conn, {
+      return this.relay(conn, host.conn, {
         type: "open",
         sessionId: frame.sessionId,
         cols: frame.cols,
@@ -437,7 +552,7 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     if (!browser.sessions.has(frame.sessionId) || host.sessions.get(frame.sessionId)?.browser !== browser) {
       return this.send(conn, { type: "error", sessionId: frame.sessionId, message: "No such terminal." });
     }
-    this.send(host.conn, frame);
+    this.relay(conn, host.conn, frame);
     if (frame.type === "close") {
       host.sessions.delete(frame.sessionId);
       browser.sessions.delete(frame.sessionId);
@@ -448,15 +563,15 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     // Keyed by the signed-in person, so another person's computer is simply not found.
     const host = this.hosts.get(hostKey(browser.userId, hostId));
     if (!host) return this.send(browser.conn, { type: "error", message: "That computer isn't connected." });
-    if (browser.host && browser.host !== host) {
+    if (browser.hostId !== null && browser.hostId !== hostId) {
       if (browser.sessions.size > 0) {
         return this.send(browser.conn, { type: "error", message: "Close this window's terminals before switching computers." });
       }
-      browser.host.browsers.delete(browser);
+      this.hostOf(browser)?.browsers.delete(browser);
     }
-    browser.host = host;
+    browser.hostId = hostId;
     host.browsers.add(browser);
-    this.send(browser.conn, { type: "attached", hostId: host.hostId, name: host.name, platform: host.platform });
+    this.send(browser.conn, this.attachedFrame(host));
     await this.recordAttach(host);
   }
 
@@ -486,12 +601,16 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
   private drop(conn: Conn) {
     this.conns.delete(conn);
     if (conn.expiryTimer) clearTimeout(conn.expiryTimer);
+    // Whoever was paused waiting for this socket to drain can go on.
+    for (const release of [...conn.blocking.values()]) release();
+    for (const to of [...conn.blockedBy]) to.blocking.get(conn)?.();
+    conn.blockedBy.clear();
     const host = this.hostsByConn.get(conn);
     if (host) this.removeHost(host, `${host.name} disconnected.`);
     const browser = this.browsersByConn.get(conn);
     if (browser) {
       this.browsersByConn.delete(conn);
-      const attached = browser.host;
+      const attached = this.hostOf(browser);
       if (attached) {
         attached.browsers.delete(browser);
         // The window went away: end its terminals on the computer.
@@ -505,20 +624,21 @@ export class TerminalRelayService implements OnApplicationBootstrap, OnApplicati
     }
   }
 
-  /** Forgets a host and tells its browsers their terminals ended. */
+  /**
+   * Forgets a host and tells its browsers their terminals ended. The browsers
+   * stay attached to its computer id, so they get it back when it says hello
+   * again.
+   */
   private removeHost(host: HostEntry, message: string) {
     this.hostsByConn.delete(host.conn);
     const key = hostKey(host.userId, host.hostId);
     if (this.hosts.get(key) === host) this.hosts.delete(key);
     for (const [sessionId, { browser }] of host.sessions) {
-      this.send(browser.conn, { type: "error", sessionId, message });
+      this.send(browser.conn, { type: "exit", sessionId, code: -1 });
       browser.sessions.delete(sessionId);
     }
     host.sessions.clear();
-    for (const browser of host.browsers) {
-      this.send(browser.conn, { type: "error", message });
-      if (browser.host === host) browser.host = null;
-    }
+    for (const browser of host.browsers) this.send(browser.conn, { type: "error", message });
     host.browsers.clear();
   }
 }

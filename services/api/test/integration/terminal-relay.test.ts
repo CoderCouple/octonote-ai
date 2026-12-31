@@ -221,6 +221,34 @@ describe("signing in", () => {
     expect((await c.closed).code).toBe(TERMINAL_CLOSE.expired);
   });
 
+  it("keeps a browser and its terminals open when it signs in again before expiry", async () => {
+    const hostC = await host(aliceCli);
+    const c = await connect(ORIGIN);
+    c.send({ type: "auth", token: `web-exp:${uuidOf(alice.id)}` });
+    c.send({ type: "attach", hostId: "mac-1" });
+    expect(await c.next()).toMatchObject({ type: "attached" });
+    c.send(open("s1"));
+    await hostC.next();
+    // What the web does on Supabase's TOKEN_REFRESHED.
+    c.send({ type: "auth", token: `web:${uuidOf(alice.id)}` });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(c.ws.readyState).toBe(WebSocket.OPEN);
+    await hostC.quiet(0);
+    hostC.send({ type: "output", sessionId: "s1", data: "still here" });
+    expect(await c.next()).toEqual({ type: "output", sessionId: "s1", data: "still here" });
+  });
+
+  it("refuses a fresh token for someone else", async () => {
+    const hostC = await host(aliceCli);
+    const b = await browser(alice.id);
+    b.send(open("s1"));
+    await hostC.next();
+    b.send({ type: "auth", token: `web:${uuidOf(bob.id)}` });
+    expect(await b.next()).toMatchObject({ type: "error", message: "That token is for someone else." });
+    expect((await b.closed).code).toBe(TERMINAL_CLOSE.unauthorized);
+    expect(await hostC.next()).toEqual({ type: "close", sessionId: "s1" });
+  });
+
   it("closes a host whose CLI token is revoked", async () => {
     await start({ heartbeatMs: 50, recheckMs: 0 });
     const c = await host(aliceCli);
@@ -237,7 +265,18 @@ describe("hosts", () => {
     await host(bobCli, "pc-1", "Bob's PC");
     const controller = new TerminalController(relay);
     const res = controller.hosts({ user: { id: alice.id }, headers: {} } as never);
-    expect(res.hosts).toEqual([{ hostId: "mac-1", name: "Alice's Mac", platform: "darwin", connectedAt: expect.any(String) }]);
+    const [token] = await h.cliTokens.list(alice.id);
+    expect(res.hosts).toEqual([
+      {
+        hostId: "mac-1",
+        name: "Alice's Mac",
+        platform: "darwin",
+        connectedAt: expect.any(String),
+        tokenId: token!.id,
+        tokenName: "CLI · mac",
+        tokenCreatedAt: expect.any(String),
+      },
+    ]);
     expect(controller.hosts({ user: { id: bob.id }, headers: {} } as never).hosts.map((x) => x.hostId)).toEqual(["pc-1"]);
   });
 
@@ -262,8 +301,43 @@ describe("hosts", () => {
     await first.next();
     await host(aliceCli);
     expect((await first.closed).code).toBe(TERMINAL_CLOSE.replaced);
-    expect(await b.next()).toMatchObject({ type: "error", sessionId: "s1" });
+    expect(await b.next()).toEqual({ type: "exit", sessionId: "s1", code: -1 });
     expect(relay.listHosts(alice.id)).toHaveLength(1);
+  });
+
+  it("two live connections for one computer don't take turns: the older one is told it was replaced", async () => {
+    const first = await host(aliceCli);
+    const second = await host(aliceCli);
+    expect((await first.closed).code).toBe(TERMINAL_CLOSE.replaced);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(second.ws.readyState).toBe(WebSocket.OPEN);
+    expect(relay.stats()).toMatchObject({ hosts: 1, connections: 1 });
+  });
+
+  it("refuses another token's hello for a connected computer id", async () => {
+    const real = await host(aliceCli);
+    const leaked = (await h.cliTokens.create(alice.id, { name: "CLI · elsewhere" })).plaintext;
+    const attacker = await connect();
+    attacker.send({ type: "auth", token: leaked });
+    attacker.send({ type: "hello", hostId: "mac-1", name: "Alice's Mac", platform: "darwin" });
+    expect(await attacker.next()).toMatchObject({ type: "error", message: "That computer id is already connected." });
+    expect((await attacker.closed).code).toBe(TERMINAL_CLOSE.hostIdInUse);
+    expect(real.ws.readyState).toBe(WebSocket.OPEN);
+    // The browser still reaches the real computer.
+    const b = await browser(alice.id);
+    b.send(open("s1"));
+    expect(await real.next()).toMatchObject({ type: "open", sessionId: "s1" });
+  });
+
+  it("lets a new token take a computer id whose connected token was revoked", async () => {
+    const old = await host(aliceCli);
+    const [row] = await h.cliTokens.list(alice.id);
+    await h.cliTokens.revoke(row!.id, alice.id);
+    const fresh = (await h.cliTokens.create(alice.id, { name: "CLI · mac again" })).plaintext;
+    tokenUsers.set(fresh, alice.id);
+    await host(fresh);
+    expect((await old.closed).code).toBe(TERMINAL_CLOSE.expired);
+    expect(relay.listHosts(alice.id).map((x) => x.tokenName)).toEqual(["CLI · mac again"]);
   });
 });
 
@@ -372,11 +446,30 @@ describe("routing", () => {
     b.send(open("s1"));
     await hostC.next();
     hostC.ws.close();
-    expect(await b.next()).toMatchObject({ type: "error", sessionId: "s1" });
+    expect(await b.next()).toEqual({ type: "exit", sessionId: "s1", code: -1 });
     expect(await b.next()).toMatchObject({ type: "error" });
     expect(relay.listHosts(alice.id)).toEqual([]);
     b.send(open("s2"));
     expect(await b.next()).toMatchObject({ type: "error", sessionId: "s2", message: "Attach to a computer first." });
+  });
+
+  it("picks the computer up again on the same browser socket when it reconnects", async () => {
+    const first = await host(aliceCli);
+    const b = await browser(alice.id);
+    b.send(open("s1"));
+    await first.next();
+    first.ws.close();
+    expect(await b.next()).toEqual({ type: "exit", sessionId: "s1", code: -1 });
+    expect(await b.next()).toMatchObject({ type: "error" });
+    expect(relay.stats().sessions).toBe(0);
+
+    const again = await host(aliceCli);
+    expect(await b.next()).toMatchObject({ type: "attached", hostId: "mac-1" });
+    // No new attach: the same socket opens a terminal on it.
+    b.send(open("s2"));
+    expect(await again.next()).toMatchObject({ type: "open", sessionId: "s2" });
+    again.send({ type: "output", sessionId: "s2", data: "back" });
+    expect(await b.next()).toEqual({ type: "output", sessionId: "s2", data: "back" });
   });
 });
 
@@ -424,6 +517,24 @@ describe("caps", () => {
     c.ws.pause();
     await waitFor(() => relay.listHosts(alice.id).length === 0 && relay.stats().connections === 0);
   });
+
+  it("stops reading a host while its browser doesn't read, and loses nothing", async () => {
+    const hostC = await host(aliceCli);
+    const b = await browser(alice.id);
+    b.send(open("s1"));
+    await hostC.next();
+    b.ws.pause(); // a tab that never reads
+    const chunk = "x".repeat(60_000);
+    const frames = 400; // ~24 MB, far past what the relay may hold for one socket
+    for (let i = 0; i < frames; i++) hostC.send({ type: "output", sessionId: "s1", data: chunk });
+    await waitFor(() => relay.stats().paused === 1, 5000);
+    expect(b.ws.readyState).toBe(WebSocket.OPEN);
+    b.ws.resume();
+    for (let i = 0; i < frames; i++) expect((await b.next(5000)).data).toHaveLength(chunk.length);
+    expect(relay.stats().paused).toBe(0);
+    hostC.send({ type: "exit", sessionId: "s1", code: 0 });
+    expect(await b.next()).toEqual({ type: "exit", sessionId: "s1", code: 0 });
+  }, 20_000);
 
   it("answers malformed frames with an error and keeps the connection", async () => {
     const hostC = await host(aliceCli);

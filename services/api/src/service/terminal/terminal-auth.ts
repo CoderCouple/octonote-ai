@@ -20,6 +20,18 @@ export interface TerminalPrincipal {
   via: "cli" | "web";
   /** When the token stops working (ms since epoch); null when it has no fixed end. */
   expiresAt: number | null;
+  /**
+   * The CLI token a host signed in with (null for browsers). A computer's id
+   * is only as trustworthy as the token that registered it, so the relay lets
+   * only the same token replace a connected host, and shows which token it is.
+   */
+  token: TerminalTokenInfo | null;
+}
+
+export interface TerminalTokenInfo {
+  id: string;
+  name: string;
+  createdAt: string;
 }
 
 export type TerminalAuthResult = { ok: true; principal: TerminalPrincipal } | { ok: false; message: string };
@@ -40,7 +52,16 @@ export class DefaultTerminalTokenVerifier implements TerminalTokenVerifier {
       const found = await this.cliTokens.verify(token).catch(() => null);
       if (!found) return { ok: false, message: "Invalid or revoked CLI token." };
       if (found.scope !== "full") return { ok: false, message: "This token can't be used for terminals." };
-      return { ok: true, principal: { userId: found.user.id, email: found.user.email ?? null, via: "cli", expiresAt: null } };
+      return {
+        ok: true,
+        principal: {
+          userId: found.user.id,
+          email: found.user.email ?? null,
+          via: "cli",
+          expiresAt: null,
+          token: { id: found.tokenId, name: found.name, createdAt: found.createdAt.toISOString() },
+        },
+      };
     }
     const { data, error } = await this.supabase.auth.getClaims(token).catch((e: unknown) => ({ data: null, error: e }));
     const claims = data?.claims;
@@ -54,6 +75,7 @@ export class DefaultTerminalTokenVerifier implements TerminalTokenVerifier {
         email: typeof claims.email === "string" ? claims.email : null,
         via: "web",
         expiresAt: exp,
+        token: null,
       },
     };
   }

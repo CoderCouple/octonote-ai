@@ -10,6 +10,27 @@
  *   browser → host   open | input | resize | close        (routed by sessionId)
  *   host → browser   opened | output | exit | error       (routed by sessionId)
  * The relay itself sends {type:"error", sessionId?, message} for refusals.
+ *
+ * Staying connected:
+ *   - Browsers send a fresh {type:"auth", token} on the open socket whenever
+ *     their Supabase session refreshes (onAuthStateChange TOKEN_REFRESHED);
+ *     otherwise the relay closes the socket at the old token's expiry (4403)
+ *     and the host closes that browser's terminals. A token for another
+ *     person is refused (4401).
+ *   - When a host drops, each of its terminals ends with {type:"exit",
+ *     sessionId, code:-1}, then one {type:"error", message} without a
+ *     sessionId. The browser stays attached to that computer id: when the
+ *     same computer says hello again, the same socket can open terminals on
+ *     it with no new attach (the relay sends {type:"attached"} again).
+ *   - One connection per computer id. A hello for a connected id from the
+ *     SAME CLI token replaces the older connection, which is closed with 4409
+ *     and must not reconnect (the CLI stops: "Another `octonote connect` on
+ *     this computer took over."). A hello from a different token is refused
+ *     ("That computer id is already connected.", 4412) while the connected
+ *     one's token is still valid; hosts retry that one with backoff.
+ *   - Slow readers: when a socket has more than TERMINAL_PAUSE_BUFFERED_BYTES
+ *     waiting to be written, the relay stops reading from the sockets feeding
+ *     it until it drains; past TERMINAL_MAX_BUFFERED_BYTES it is closed (1013).
  */
 import { z } from "zod";
 
@@ -21,6 +42,12 @@ export const TERMINAL_MAX_SESSIONS_PER_HOST = 8;
 export const TERMINAL_MAX_HOSTS_PER_USER = 20;
 /** Browser connections one person may have open at once. */
 export const TERMINAL_MAX_BROWSERS_PER_USER = 40;
+/** Bytes waiting on a socket before the relay stops reading from the sockets feeding it. */
+export const TERMINAL_PAUSE_BUFFERED_BYTES = 1024 * 1024;
+/** Bytes waiting on a socket before the relay gives up on it (1013). */
+export const TERMINAL_MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
+/** Frames received but not yet handled on one connection before it is closed (1013). */
+export const TERMINAL_MAX_QUEUED_FRAMES = 256;
 
 export const TERMINAL_AGENTS = ["claude", "codex", "gemini"] as const;
 export type TerminalAgent = (typeof TERMINAL_AGENTS)[number];
@@ -88,7 +115,16 @@ export type OpenFrame = z.infer<typeof openFrame>;
 
 /** Frames the relay itself sends. */
 export type RelayFrame =
-  | { type: "attached"; hostId: string; name: string; platform: string }
+  | {
+      type: "attached";
+      hostId: string;
+      name: string;
+      platform: string;
+      /** Which CLI token the computer signed in with, so the page can show it. */
+      tokenId: string | null;
+      tokenName: string | null;
+      tokenCreatedAt: string | null;
+    }
   | { type: "error"; sessionId?: string; message: string };
 
 /** Close codes the relay uses (4000–4999 are free for applications). */
@@ -99,6 +135,10 @@ export const TERMINAL_CLOSE = {
   expired: 4403,
   /** The same computer connected again; this older connection is dropped. */
   replaced: 4409,
+  /** Another token's connection already holds this computer id. */
+  hostIdInUse: 4412,
+  /** The socket can't keep up (too much waiting to be written or handled). */
+  overloaded: 1013,
   /** Too many connections for this person. */
   tooMany: 4429,
   /** Sent something that isn't allowed for its role. */
