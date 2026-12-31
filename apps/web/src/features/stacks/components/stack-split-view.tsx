@@ -38,6 +38,8 @@ interface StackSplitViewProps {
   leading?: React.ReactNode;
   /** The signed-in person (canvas comment author); null when signed out. */
   user?: CommentAuthor | null;
+  /** Called after a rename is saved (the IDE's tab follows it). */
+  onRename?: (title: string) => void;
 }
 
 export function StackSplitView({
@@ -48,6 +50,7 @@ export function StackSplitView({
   initialView,
   leading,
   user,
+  onRename,
 }: StackSplitViewProps) {
   const editable = can.edit(myRole);
   const [view, setView] = useState<StackView>(
@@ -68,6 +71,7 @@ export function StackSplitView({
     setName(next);
     try {
       await updateStackClientApi(stack.id, { name: next });
+      onRename?.(next);
     } catch (err) {
       setName(prev);
       toast.error(err instanceof Error ? err.message : "Couldn't rename.");

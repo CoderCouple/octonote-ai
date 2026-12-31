@@ -60,6 +60,7 @@ import { CanvasReferenceContext } from "@/features/notes/blocks/canvas-reference
 import { NoteWorkspaceContext } from "@/features/notes/blocks/interactive-block";
 import { can, PublishedViaBadge, ShareDialog, type AccessRole } from "@/features/sharing";
 import { clientApi } from "@/lib/api/client-fetch";
+import { trackSave } from "@/lib/pending-saves";
 import { updateDeckClientApi } from "../api/decks-client-api";
 import { useHistory } from "../lib/history";
 import { useSlideRenderers } from "../lib/renderers";
@@ -84,6 +85,8 @@ export interface DeckEditorProps {
    * side): window shortcuts and the clipboard then belong to that group.
    */
   active?: boolean;
+  /** Called after a rename is saved (the IDE's tab follows it). */
+  onRename?: (title: string) => void;
 }
 
 /** Typing into a field or an object being edited: keys belong to it. */
@@ -97,7 +100,7 @@ const isTyping = (target: EventTarget | null) =>
  * Style, Animate and Slide panels on the right. Every change is one undo
  * step; the deck saves itself a moment after the last change.
  */
-export function DeckEditor({ deck: initial, myRole, leading, active = true }: DeckEditorProps) {
+export function DeckEditor({ deck: initial, myRole, leading, active = true, onRename }: DeckEditorProps) {
   const editable = can.edit(myRole);
   const history = useHistory<DeckDocument>(toDeckDocument(initial.document));
   const deck = history.value;
@@ -132,7 +135,8 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true }: De
     inFlight.current = true;
     setSaveState("saving");
     try {
-      await updateDeckClientApi(initial.id, { document });
+      // Tracked, so a view opening this deck next waits for it (lib/pending-saves).
+      await trackSave(initial.id, updateDeckClientApi(initial.id, { document }));
       setSaveState(pending.current ? "saving" : "saved");
     } catch (err) {
       console.error("Deck save failed", err);
@@ -369,6 +373,7 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true }: De
     setTitle(next);
     try {
       await updateDeckClientApi(initial.id, { title: next });
+      onRename?.(next);
     } catch (err) {
       setTitle(prev);
       toast.error(err instanceof Error ? err.message : "Couldn't rename.");

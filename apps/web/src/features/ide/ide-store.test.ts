@@ -25,7 +25,7 @@ const ids = (group: number) => store().groups[group]?.tabs.map((t) => t.id);
 beforeEach(() => {
   memory.clear();
   useIdeStore.setState({
-    groups: [{ tabs: [], active: null }],
+    groups: [{ id: "g_start", tabs: [], active: null }],
     focused: 0,
     mounted: false,
     terminalOpen: false,
@@ -120,7 +120,9 @@ describe("closeTab", () => {
     store().closeTab(0, "dck_1");
     expect(store().groups[0]!.active).toBe("pag_1");
     store().closeTab(0, "pag_1");
-    expect(store().groups).toEqual([{ tabs: [], active: null }]);
+    expect(store().groups).toEqual([
+      { id: expect.any(String), tabs: [], active: null },
+    ]);
   });
 
   it("closing a background tab keeps the active one", () => {
@@ -145,6 +147,24 @@ describe("closeTab", () => {
     expect(store().groups).toHaveLength(1);
     expect(ids(0)).toEqual(["cnv_1"]);
     expect(store().focused).toBe(0);
+  });
+
+  it("a group keeps its id when it moves left", () => {
+    store().openItem(note);
+    store().openItem(canvas, { side: true });
+    const [first, second] = store().groups;
+    expect(first!.id).not.toBe(second!.id);
+    store().closeTab(0, "pag_1");
+    expect(store().groups[0]!.id).toBe(second!.id);
+  });
+
+  it("opening and closing tabs keeps the group's id", () => {
+    const id = store().groups[0]!.id;
+    store().openItem(note);
+    store().openItem(canvas);
+    store().closeTab(0, "pag_1");
+    store().activate(0, "cnv_1");
+    expect(store().groups[0]!.id).toBe(id);
   });
 });
 
@@ -220,10 +240,26 @@ describe("persistence", () => {
       }),
     );
     expect(readSaved("ws_y")).toEqual({
-      groups: [{ tabs: [note], active: "pag_1" }],
+      groups: [{ id: expect.any(String), tabs: [note], active: "pag_1" }],
       focused: 0,
       split: 0.8,
     });
+  });
+
+  it("keeps saved group ids, and gives older saves without them new ones", () => {
+    memory.set(
+      "octonote:ide:ws_z",
+      JSON.stringify({
+        groups: [
+          { id: "grp_a", tabs: [note], active: "pag_1" },
+          { tabs: [canvas], active: "cnv_1" },
+        ],
+      }),
+    );
+    const saved = readSaved("ws_z")!;
+    expect(saved.groups[0]!.id).toBe("grp_a");
+    expect(saved.groups[1]!.id).toEqual(expect.any(String));
+    expect(saved.groups[1]!.id).not.toBe("grp_a");
   });
 });
 

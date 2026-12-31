@@ -169,6 +169,15 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
     return map;
   }, [notes.data, canvases.data, decks.data, stacks.data, studio.data, folders.data]);
 
+  // Open IDE tabs follow renames made here or elsewhere (retitle skips ids that aren't open).
+  useEffect(() => {
+    const { retitle } = useIdeStore.getState();
+    for (const n of notes.data ?? []) retitle(n.id, n.title);
+    for (const c of canvases.data ?? []) retitle(c.id, c.title);
+    for (const d of decks.data ?? []) retitle(d.id, d.title);
+    for (const s of stacks.data ?? []) retitle(s.id, s.name);
+  }, [notes.data, canvases.data, decks.data, stacks.data]);
+
   const trees = useMemo(() => {
     const byProject = new Map<string, FolderDto[]>();
     for (const f of folders.data ?? []) byProject.set(f.projectId, [...(byProject.get(f.projectId) ?? []), f]);

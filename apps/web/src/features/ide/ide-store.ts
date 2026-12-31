@@ -16,6 +16,11 @@ export interface IdeItem {
 }
 
 export interface IdeGroup {
+  /**
+   * Stable for the group's life (kept when the second group moves left), so
+   * the view can key by it and an editor isn't remounted by the move.
+   */
+  id: string;
   tabs: IdeItem[];
   active: string | null;
 }
@@ -49,7 +54,11 @@ interface IdeState {
 
 const KINDS = new Set<IdeKind>(["page", "canvas", "stack", "deck"]);
 const STORAGE_PREFIX = "octonote:ide:";
-const EMPTY: IdeGroup[] = [{ tabs: [], active: null }];
+
+let groupSeq = 0;
+/** A new group id, unique in this page. */
+const newGroupId = () => `grp_${Date.now().toString(36)}${(groupSeq++).toString(36)}`;
+const emptyGroup = (): IdeGroup => ({ id: newGroupId(), tabs: [], active: null });
 
 /** The kind an id belongs to, from its prefix; null for anything the IDE can't open. */
 export function kindOfId(id: string): IdeKind | null {
@@ -74,7 +83,7 @@ function tidy(
     next = [next[1]!];
     focused = 0;
   }
-  if (next.length === 0) next = [{ tabs: [], active: null }];
+  if (next.length === 0) next = [emptyGroup()];
   return { groups: next, focused: Math.min(focused, next.length - 1) as 0 | 1 };
 }
 
@@ -85,7 +94,7 @@ function withoutTab(group: IdeGroup, id: string): IdeGroup {
   const tabs = group.tabs.filter((t) => t.id !== id);
   let active = group.active;
   if (active === id) active = (tabs[at] ?? tabs[at - 1])?.id ?? null;
-  return { tabs, active };
+  return { ...group, tabs, active };
 }
 
 /** Adds `item` right after the group's active tab and makes it active. */
@@ -93,7 +102,7 @@ function withTab(group: IdeGroup, item: IdeItem): IdeGroup {
   const at = group.tabs.findIndex((t) => t.id === group.active);
   const tabs = [...group.tabs];
   tabs.splice(at < 0 ? tabs.length : at + 1, 0, item);
-  return { tabs, active: item.id };
+  return { ...group, tabs, active: item.id };
 }
 
 /** Reads what was remembered for a workspace; anything malformed is ignored. */
@@ -110,7 +119,7 @@ export function readSaved(
     };
     if (!Array.isArray(data.groups)) return null;
     const groups: IdeGroup[] = data.groups.slice(0, 2).map((g: unknown) => {
-      const group = (g ?? {}) as { tabs?: unknown; active?: unknown };
+      const group = (g ?? {}) as { id?: unknown; tabs?: unknown; active?: unknown };
       const tabs = (Array.isArray(group.tabs) ? group.tabs : [])
         .filter(
           (t): t is IdeItem =>
@@ -123,8 +132,12 @@ export function readSaved(
       const active = tabs.some((t) => t.id === group.active)
         ? (group.active as string)
         : (tabs[0]?.id ?? null);
-      return { tabs, active };
+      // Saved before groups had ids: make one.
+      const id = typeof group.id === "string" && group.id ? group.id : newGroupId();
+      return { id, tabs, active };
     });
+    // Two groups can't share an id (hand-edited storage).
+    if (groups.length === 2 && groups[0]!.id === groups[1]!.id) groups[1]!.id = newGroupId();
     const t = tidy(groups, data.focused === 1 ? 1 : 0);
     return {
       ...t,
@@ -152,7 +165,7 @@ function save(state: IdeState) {
 }
 
 export const useIdeStore = create<IdeState>()((set, get) => ({
-  groups: EMPTY,
+  groups: [emptyGroup()],
   focused: 0,
   mounted: false,
   terminalOpen: false,
@@ -177,6 +190,7 @@ export const useIdeStore = create<IdeState>()((set, get) => ({
       const next = groups.map((g, i) =>
         i === target
           ? {
+              ...g,
               tabs: g.tabs.map((t) =>
                 t.id === item.id && item.title
                   ? { ...t, title: item.title }
@@ -191,7 +205,7 @@ export const useIdeStore = create<IdeState>()((set, get) => ({
     }
     // Opening side by side moves it out of the group it was in.
     const next = groups.map((g) => withoutTab(g, item.id));
-    if (target >= next.length) next.push({ tabs: [], active: null });
+    if (target >= next.length) next.push(emptyGroup());
     const kept =
       home >= 0 ? groups[home]!.tabs.find((t) => t.id === item.id)! : null;
     next[target] = withTab(next[target]!, {
@@ -265,7 +279,7 @@ export const useIdeStore = create<IdeState>()((set, get) => ({
     const saved = readSaved(workspaceId);
     set({
       workspaceId,
-      groups: saved?.groups ?? EMPTY,
+      groups: saved?.groups ?? [emptyGroup()],
       focused: saved?.focused ?? 0,
       split: saved?.split ?? 0.5,
     });

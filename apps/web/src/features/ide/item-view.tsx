@@ -4,24 +4,27 @@
  * One IDE tab's editor: loads the item in the browser and renders the same
  * pane its own page would (minus the back link). Only the active tab of a
  * group is mounted; editors save when they unmount, so switching tabs never
- * loses an edit.
+ * loses an edit, and a tab that mounts again waits for that save before it
+ * loads (lib/pending-saves).
  */
 import type { CommentAuthor } from "@octonote/octodraw";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { CanvasPane } from "@/features/canvas";
 import { getCanvasClientApi } from "@/features/canvas/api/canvases-client-api";
 import type { Canvas } from "@/features/canvas/types";
 import { DeckEditor } from "@/features/decks";
 import { getDeckClientApi } from "@/features/decks/api/decks-client-api";
+import { invalidateItemLists } from "@/features/folders/hooks/use-folder-tree";
 import type { Deck } from "@/features/decks/types";
 import { NotesPane } from "@/features/notes";
 import { getNoteClientApi } from "@/features/notes/api/notes-client-api";
 import type { Page } from "@/features/notes/types";
 import { StackSplitView } from "@/features/stacks";
 import { getStackClientApi } from "@/features/stacks/api/stacks-client-api";
+import { savesSettled } from "@/lib/pending-saves";
 import { useIdeStore, type IdeItem, type IdeKind } from "./ide-store";
 
 export type LoadedItem =
@@ -31,6 +34,12 @@ export type LoadedItem =
   | { kind: "deck"; deck: Deck };
 
 async function loadItem(kind: IdeKind, id: string): Promise<LoadedItem> {
+  // The editor this tab had a moment ago may still be saving as it went
+  // (tab A -> B -> A, or moved to the other side): load after that save, or
+  // this would open the old document. A stack's note and canvas save under
+  // their own ids, which aren't known before the stack loads, so a stack
+  // waits for every pending save.
+  await savesSettled(kind === "stack" ? undefined : id);
   switch (kind) {
     case "page":
       return { kind, note: await getNoteClientApi(id) };
@@ -94,7 +103,17 @@ export function ItemView({
   const query = useIdeItemQuery(item);
   const retitle = useIdeStore((s) => s.retitle);
   const closeTab = useIdeStore((s) => s.closeTab);
+  const queryClient = useQueryClient();
   const loaded = query.data;
+
+  // Renamed in its own header: the tab and the sidebar follow.
+  const onRename = useCallback(
+    (title: string) => {
+      retitle(item.id, title);
+      void invalidateItemLists(queryClient);
+    },
+    [item.id, retitle, queryClient],
+  );
 
   // Tabs restored from the URL or storage learn their current title here.
   useEffect(() => {
@@ -140,6 +159,7 @@ export function ItemView({
           note={loaded.note}
           myRole={loaded.note.myRole ?? "viewer"}
           showShare={false}
+          onRename={onRename}
         />
       );
     case "canvas":
@@ -149,6 +169,7 @@ export function ItemView({
           myRole={loaded.canvas.myRole ?? "viewer"}
           showShare={false}
           user={user}
+          onRename={onRename}
         />
       );
     case "stack":
@@ -159,6 +180,7 @@ export function ItemView({
           canvas={loaded.data.canvas}
           myRole={loaded.data.stack.myRole ?? "viewer"}
           user={user}
+          onRename={onRename}
         />
       );
     case "deck":
@@ -167,6 +189,7 @@ export function ItemView({
           deck={loaded.deck}
           myRole={loaded.deck.myRole ?? "viewer"}
           active={active}
+          onRename={onRename}
         />
       );
   }

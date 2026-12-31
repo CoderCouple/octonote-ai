@@ -117,9 +117,10 @@ export function IdeShell({
     <div className="relative flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <div ref={areaRef} className="flex min-h-0 flex-1 max-md:flex-col">
-          {groups.map((_, i) => (
+          {/* Keyed by the group's id, so the second group moving left keeps its editor. */}
+          {groups.map((g, i) => (
             <EditorGroupFrag
-              key={i}
+              key={g.id}
               index={i}
               two={two}
               grow={two ? (i === 0 ? split : 1 - split) : 1}
@@ -216,6 +217,7 @@ function EditorGroup({
   const focusGroup = useIdeStore((s) => s.focusGroup);
   if (!group) return null;
   const activeItem = group.tabs.find((t) => t.id === group.active) ?? null;
+  const panelId = `ide-panel-${group.id}`;
   return (
     <section
       aria-label={two ? `Editor group ${index + 1}` : "Editor"}
@@ -230,9 +232,17 @@ function EditorGroup({
         focused={focused}
         two={two}
         workspaceId={workspaceId}
+        panelId={panelId}
       />
       {/* Absolutely filled, so editors that size to h-full get a definite height. */}
-      <div className="relative min-h-0 flex-1">
+      <div
+        id={panelId}
+        role="tabpanel"
+        {...(activeItem
+          ? { "aria-labelledby": tabDomId(group.id, activeItem.id) }
+          : { "aria-label": "No item open" })}
+        className="relative min-h-0 flex-1"
+      >
         <div className="absolute inset-0">
           {activeItem ? (
             // Keyed by id: a new tab gets a fresh editor; the old one saves as it unmounts.
@@ -322,16 +332,22 @@ function Divider({
   );
 }
 
+/** A tab's DOM id (the panel is labelled by the active one). */
+const tabDomId = (groupId: string, itemId: string) =>
+  `ide-tab-${groupId}-${itemId}`;
+
 function TabStrip({
   index,
   focused,
   two,
   workspaceId,
+  panelId,
 }: {
   index: number;
   focused: boolean;
   two: boolean;
   workspaceId: string;
+  panelId: string;
 }) {
   const group = useIdeStore((s) => s.groups[index])!;
   const activate = useIdeStore((s) => s.activate);
@@ -340,25 +356,65 @@ function TabStrip({
   const toggleHistory = useIdeStore((s) => s.toggleHistory);
   const historyOpen = useIdeStore((s) => s.historyOpen);
   const activeItem = group.tabs.find((t) => t.id === group.active) ?? null;
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const tabEls = () =>
+    Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [],
+    );
+  // Tablist keys: arrows/Home/End move focus (Enter or Space opens), Delete closes.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const tabs = tabEls();
+    const at = tabs.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    let to: number | null = null;
+    if (e.key === "ArrowRight") to = (at + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") to = (at - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = tabs.length - 1;
+    else if (e.key === "Delete") {
+      e.preventDefault();
+      const id = group.tabs[at]?.id;
+      if (!id) return;
+      closeTab(index, id);
+      // Keep focus in the strip, on the tab that's active now.
+      requestAnimationFrame(() =>
+        listRef.current
+          ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+          ?.focus(),
+      );
+      return;
+    }
+    if (to === null) return;
+    e.preventDefault();
+    tabs[to]?.focus();
+  };
 
   return (
     <div className="bg-background flex h-12 shrink-0 items-center gap-1 border-b px-2">
-      <div
-        role="tablist"
-        aria-label="Open items"
-        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-      >
-        {group.tabs.map((tab) => (
-          <Tab
-            key={tab.id}
-            tab={tab}
-            active={tab.id === group.active}
-            dim={!focused && two}
-            onActivate={() => activate(index, tab.id)}
-            onClose={() => closeTab(index, tab.id)}
-            onSide={() => openItem(tab, { side: true })}
-          />
-        ))}
+      <div className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div
+          ref={listRef}
+          role="tablist"
+          aria-label={two ? `Open items, group ${index + 1}` : "Open items"}
+          onKeyDown={onKeyDown}
+          className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+        >
+          {group.tabs.map((tab) => (
+            <Tab
+              key={tab.id}
+              tab={tab}
+              domId={tabDomId(group.id, tab.id)}
+              panelId={panelId}
+              active={tab.id === group.active}
+              dim={!focused && two}
+              onActivate={() => activate(index, tab.id)}
+              onClose={() => closeTab(index, tab.id)}
+              onSide={() => openItem(tab, { side: true })}
+            />
+          ))}
+        </div>
+        {/* Outside the tablist: only tabs belong in it. */}
         <NewItemMenu
           workspaceId={workspaceId}
           onCreated={(item) => openItem(item)}
@@ -389,6 +445,8 @@ function TabStrip({
 
 function Tab({
   tab,
+  domId,
+  panelId,
   active,
   dim,
   onActivate,
@@ -396,6 +454,8 @@ function Tab({
   onSide,
 }: {
   tab: IdeItem;
+  domId: string;
+  panelId: string;
   active: boolean;
   /** Active in the group that doesn't have focus. */
   dim: boolean;
@@ -407,6 +467,7 @@ function Tab({
   const title = tab.title || KIND_UNTITLED[tab.kind];
   return (
     <div
+      role="presentation"
       className={cn(
         "group/tab flex h-8 max-w-[13rem] shrink-0 items-center rounded-lg text-sm transition-colors",
         active
@@ -420,7 +481,11 @@ function Tab({
       <button
         type="button"
         role="tab"
+        id={domId}
         aria-selected={active}
+        aria-controls={panelId}
+        // One Tab stop for the strip (the active tab); arrows move between tabs.
+        tabIndex={active ? 0 : -1}
         title={title}
         onClick={(e) => (e.altKey ? onSide() : onActivate())}
         // Middle-click closes, like a browser tab.
@@ -438,6 +503,8 @@ function Tab({
       <button
         type="button"
         aria-label={`Close ${title}`}
+        // Not a Tab stop of its own: Delete on the tab closes it.
+        tabIndex={-1}
         onClick={onClose}
         className={cn(
           "text-muted-foreground hover:bg-background hover:text-foreground mr-1 grid size-5 shrink-0 place-items-center rounded-md outline-none focus-visible:opacity-100",
