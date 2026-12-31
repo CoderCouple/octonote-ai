@@ -21,7 +21,10 @@ next sync saves your edits online and brings in what changed there.
 - \`<title>.deck.json\` is a **deck** (slides): its document as stored.
 - A directory with a \`.stack\` file is a **stack**: \`note.md\` and
   \`canvas.canvas.json\` side by side.
-- \`.octonote/state.json\` remembers which file is which item. Don't edit it.
+- \`.octonote/state.json\` remembers which file is which item. Don't edit it;
+  it belongs to this computer and is never committed (a fresh copy of the
+  folder is matched to its items again by the ids in the files).
+- Symbolic links are never followed or synced.
 
 ## What a sync does
 - Changed online, not here: the file is updated.

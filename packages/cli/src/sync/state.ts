@@ -69,7 +69,9 @@ export async function loadState(root: string): Promise<SyncState | null> {
   try {
     const s = JSON.parse(text) as SyncState;
     if (s.version !== 1 || typeof s.projectId !== "string") throw new Error("version");
-    return { ...s, items: s.items ?? {}, stacks: s.stacks ?? {}, folders: s.folders ?? {} };
+    const state = { ...s, items: s.items ?? {}, stacks: s.stacks ?? {}, folders: s.folders ?? {} };
+    checkPaths(state);
+    return state;
   } catch {
     throw new CliError(`${statePath(root)} isn't a sync state this CLI can read.`, "SYNC_STATE_INVALID", {
       hint: "Move the folder's .octonote away to start over (files with front matter are matched again by their id).",
@@ -77,10 +79,39 @@ export async function loadState(root: string): Promise<SyncState | null> {
   }
 }
 
+/**
+ * A path the state may hold: relative, "/"-separated, no "", "." or ".."
+ * segments, no drive letter or backslash. The state can come from someone
+ * else (a cloned folder), and a path like "../../.ssh/id_ed25519.md" would
+ * make a sync read, upload or overwrite a file outside the folder.
+ */
+export function isSafeRel(rel: unknown): rel is string {
+  if (typeof rel !== "string" || !rel || rel.includes("\\") || rel.includes("\0") || /^[a-zA-Z]:/.test(rel)) return false;
+  return rel.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
+}
+
+const KINDS = new Set(["note", "canvas", "deck"]);
+
+/** Throws on anything a sync couldn't safely follow. */
+function checkPaths(s: SyncState) {
+  const bad = () => {
+    throw new Error("path");
+  };
+  for (const st of Object.values(s.items)) {
+    if (!st || typeof st !== "object" || !KINDS.has(st.kind) || !isSafeRel(st.path)) bad();
+    if (st.conflict !== undefined && (!st.conflict || !isSafeRel(st.conflict.path))) bad();
+  }
+  for (const st of Object.values(s.stacks)) if (!st || typeof st !== "object" || !isSafeRel(st.path)) bad();
+  for (const p of Object.values(s.folders)) if (!isSafeRel(p)) bad();
+}
+
 /** Written to a temp file first, so a crash never leaves half a state. */
 export async function saveState(root: string, state: SyncState) {
   const file = statePath(root);
   await mkdir(path.dirname(file), { recursive: true });
+  // The state is this computer's: never committed (a clone matches its files again by id).
+  const ignore = path.join(path.dirname(file), ".gitignore");
+  if ((await readFile(ignore, "utf8").catch(() => null)) !== "*\n") await writeFile(ignore, "*\n");
   const tmp = `${file}.tmp`;
   await writeFile(tmp, `${JSON.stringify(state, null, 2)}\n`);
   await rename(tmp, file);

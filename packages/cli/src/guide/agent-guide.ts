@@ -166,8 +166,10 @@ again: edits are pushed, online changes pulled, new files become items in the
 folder they're in, renames/moves follow both ways. Deletes are only reported.
 Changed in both places → \`conflicts\` in the JSON and exit code 1: the online
 version is in "<name> (online).md"; merge it into the file, delete the
-"(online)" file, sync again. Never delete .octonote/ (it maps files to items).
---git commits each sync (on by default in a git repo).
+"(online)" file, sync again. Never delete .octonote/ (it maps files to items;
+it's never committed). Symbolic links are never followed (SYMLINK_SKIPPED).
+--git commits each sync (on by default in a git repo), staging only the files
+that sync wrote or moved.
 
 ## Publish and share
   octonote publish <id>        # → publicUrl (a public, read-only page)

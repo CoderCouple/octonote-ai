@@ -3,11 +3,12 @@
  * (see ../sync/engine.ts for what one sync does). --watch keeps it running:
  * local edits sync after a short pause, and Octonote is checked every
  * --interval seconds. With --git (or in a git repo) each sync that changed
- * something is committed, naming what changed.
+ * something is committed, naming what changed; only the files that sync
+ * wrote or moved are staged (never the rest of the repo, never the state).
  */
 import { execFile } from "node:child_process";
 import { watch, type FSWatcher } from "node:fs";
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -118,15 +119,40 @@ async function commit(root: string, r: SyncReport): Promise<{ commit: string } |
     } catch {
       await git("init", "-q");
     }
-    await git("add", "-A");
-    // Nothing staged (e.g. only state moved): no empty commit.
-    const staged = await git("diff", "--cached", "--name-only");
+    // Only what this sync wrote or moved: never the rest of the repo (a code repo's
+    // .env, say), and never the state (.octonote ignores itself).
+    const paths = await stageable(root, r.touched, git);
+    if (!paths.length) return { commit: "" };
+    await git("add", "-A", "--", ...paths);
+    // Nothing staged (e.g. a file written back unchanged): no empty commit.
+    const staged = await git("diff", "--cached", "--name-only", "--", ...paths);
     if (!staged.stdout.trim()) return { commit: "" };
-    await git("commit", "-q", "-m", commitMessage(r));
+    // --only: anything else already staged in the repo stays staged, not committed.
+    await git("commit", "-q", "--only", "-m", commitMessage(r), "--", ...paths);
     return { commit: (await git("rev-parse", "HEAD")).stdout.trim() };
   } catch (err) {
     return { error: err instanceof Error ? err.message.split("\n")[0]! : String(err) };
   }
+}
+
+/** The touched paths git can take: those on disk, plus old names git still tracks (a rename's other half). */
+async function stageable(root: string, touched: string[], git: (...args: string[]) => Promise<{ stdout: string }>): Promise<string[]> {
+  const paths = touched.filter((p) => !p.split("/").includes(STATE_DIR));
+  const present: string[] = [];
+  const gone: string[] = [];
+  for (const p of paths) {
+    try {
+      await lstat(path.join(root, ...p.split("/")));
+      present.push(p);
+    } catch {
+      gone.push(p);
+    }
+  }
+  if (gone.length) {
+    const tracked = (await git("ls-files", "-z", "--", ...gone)).stdout.split("\0").filter(Boolean);
+    for (const p of gone) if (tracked.some((t) => t === p || t.startsWith(`${p}/`))) present.push(p);
+  }
+  return present;
 }
 
 function renderResult(r: SyncResult): string {

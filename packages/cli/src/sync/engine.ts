@@ -17,7 +17,7 @@
  * local files become items; deletions on either side are only reported.
  * Only the public API is used.
  */
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Ctx } from "../core/context.js";
 import { CliError } from "../core/errors.js";
@@ -41,7 +41,7 @@ import {
   type FileKind,
 } from "./names.js";
 import { SYNC_README, SYNC_README_MARK } from "./readme.js";
-import { emptyState, jsonHash, loadState, saveState, sha, type FileState, type StackState, type SyncState } from "./state.js";
+import { emptyState, isSafeRel, jsonHash, loadState, saveState, sha, type FileState, type StackState, type SyncState } from "./state.js";
 
 export interface SyncedItem {
   kind: FileKind | "stack" | "folder";
@@ -69,6 +69,8 @@ export interface SyncReport {
   removedOnline: SyncedItem[];
   /** Files that couldn't be synced, with a stable code. */
   errors: { path: string; code: string; message: string }[];
+  /** Every path this sync wrote, moved or renamed (what a --git commit stages). */
+  touched: string[];
 }
 
 interface Entry {
@@ -114,22 +116,8 @@ const keeps = (base: string, title: string) => {
   return b === want || (b.startsWith(`${want} (`) && /^ \(\d+\)$/.test(b.slice(want.length)));
 };
 
-async function exists(p: string) {
-  try {
-    await stat(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function readText(p: string): Promise<string | null> {
-  try {
-    return await readFile(p, "utf8");
-  } catch {
-    return null;
-  }
-}
+const linked = (rel: string) =>
+  new CliError(`${rel} is a symbolic link (or inside one that leads out of the folder); sync never follows links.`, "SYMLINK_SKIPPED");
 
 /** What's in the folder before anything is written. */
 interface Snapshot {
@@ -138,19 +126,28 @@ interface Snapshot {
   dirs: Set<string>;
   /** Directories with a .stack marker → the stack id in it (null: a new stack). */
   stackDirs: Map<string, string | null>;
+  /** Links that look like items or folders: never followed, reported. */
+  links: string[];
 }
 
 async function snapshot(root: string): Promise<Snapshot> {
-  const snap: Snapshot = { files: new Set(), dirs: new Set(), stackDirs: new Map() };
+  const snap: Snapshot = { files: new Set(), dirs: new Set(), stackDirs: new Map(), links: [] };
   const walk = async (rel: string) => {
     const entries = await readdir(path.join(root, rel), { withFileTypes: true });
     for (const e of entries) {
       // Hidden files and folders (.octonote, .git, .DS_Store) are never items.
       if (e.name.startsWith(".")) continue;
       const child = joinRel(rel, e.name);
+      if (e.isSymbolicLink()) {
+        // A link could take the sync out of the folder (to ~/.ssh, say): never read or written.
+        if (!(!rel && e.name === README)) snap.links.push(child);
+        continue;
+      }
       if (e.isDirectory()) {
         if (e.name === "node_modules") continue;
-        const marker = await readText(path.join(root, child, STACK_MARKER));
+        const markerPath = path.join(root, child, STACK_MARKER);
+        const markerInfo = await lstat(markerPath).catch(() => null);
+        const marker = markerInfo?.isFile() ? await readFile(markerPath, "utf8") : null;
         if (marker !== null) {
           snap.stackDirs.set(child, markerId(marker));
           continue;
@@ -178,9 +175,12 @@ function markerId(text: string): string | null {
 
 const markerText = (id: string) => `${JSON.stringify({ octonote: id })}\n`;
 
-export async function syncOnce(ctx: Ctx, projectId: string, root: string): Promise<SyncReport> {
+export async function syncOnce(ctx: Ctx, projectId: string, dir: string): Promise<SyncReport> {
+  const root = path.resolve(dir);
   const c = await ctx.api.get<Contents>(`/projects/${projectId}`);
   await mkdir(root, { recursive: true });
+  if ((await lstat(path.join(root, STATE_DIR)).catch(() => null))?.isSymbolicLink())
+    throw new CliError(`${path.join(root, STATE_DIR)} is a symbolic link; sync keeps its state only in the folder itself.`, "SYNC_STATE_INVALID");
   const loaded = await loadState(root);
   if (loaded && loaded.projectId !== c.project.id)
     throw new CliError(`${root} is synced with another project (${loaded.projectName}).`, "SYNC_OTHER_PROJECT", {
@@ -188,7 +188,7 @@ export async function syncOnce(ctx: Ctx, projectId: string, root: string): Promi
     });
   const state: SyncState = loaded ?? emptyState(c.project.id, c.project.name, ctx.config.apiUrl);
   state.projectName = c.project.name;
-  const s = new Syncer(ctx, root, state, c);
+  const s = new Syncer(ctx, root, await realpath(root), state, c);
   return s.run();
 }
 
@@ -204,6 +204,8 @@ class Syncer {
   constructor(
     private readonly ctx: Ctx,
     private readonly root: string,
+    /** The folder with links resolved: everything read or written must really be under it. */
+    private readonly realRoot: string,
     private readonly state: SyncState,
     private readonly c: Contents,
   ) {
@@ -219,11 +221,95 @@ class Syncer {
       deletedLocally: [],
       removedOnline: [],
       errors: [],
+      touched: [],
     };
   }
 
+  /** The absolute path of `rel`; refused when it would lead out of the folder (a tampered state). */
   private abs(rel: string) {
-    return path.join(this.root, ...rel.split("/"));
+    const p = path.resolve(this.root, ...rel.split("/"));
+    if (!isSafeRel(rel) || !p.startsWith(this.root + path.sep))
+      throw new CliError(`${rel} isn't a path inside the synced folder.`, "SYNC_STATE_INVALID");
+    return p;
+  }
+
+  /**
+   * `rel` checked before it's read or written: not a link, and the nearest
+   * directory that exists on its way really is inside the folder (a linked
+   * directory would take the read or write somewhere else).
+   */
+  private async inspect(rel: string) {
+    const abs = this.abs(rel);
+    const info = await lstat(abs).catch(() => null);
+    if (info?.isSymbolicLink()) throw linked(rel);
+    let dir = path.dirname(abs);
+    for (;;) {
+      const real = await realpath(dir).catch(() => null);
+      if (real !== null) {
+        if (real !== this.realRoot && !real.startsWith(this.realRoot + path.sep)) throw linked(rel);
+        break;
+      }
+      if (dir === this.root || path.dirname(dir) === dir) break;
+      dir = path.dirname(dir);
+    }
+    return { abs, info };
+  }
+
+  private async exists(rel: string) {
+    return (await lstat(this.abs(rel)).catch(() => null)) !== null;
+  }
+
+  /** A file's text; null when it's missing. Links and non-files are refused. */
+  private async read(rel: string): Promise<string | null> {
+    const { abs, info } = await this.inspect(rel);
+    if (!info) return null;
+    if (!info.isFile()) throw new CliError(`${rel} isn't a file.`, "NOT_A_FILE");
+    return readFile(abs, "utf8");
+  }
+
+  /**
+   * Writes through a temp file renamed into place: a link at `rel` is
+   * replaced, never followed, and nothing ever sees half a file.
+   */
+  private async write(rel: string, text: string) {
+    const { abs, info } = await this.inspect(rel);
+    if (info && !info.isFile()) throw new CliError(`${rel} isn't a file.`, "NOT_A_FILE");
+    await mkdir(path.dirname(abs), { recursive: true });
+    const tmp = path.join(path.dirname(abs), `.${path.basename(abs)}.${process.pid}.tmp`);
+    await rm(tmp, { force: true });
+    await writeFile(tmp, text, { flag: "wx" });
+    await rename(tmp, abs);
+    this.touch(rel);
+  }
+
+  /**
+   * Writes only if the file still holds `expected` (null: still missing), so
+   * an edit made while this sync was talking to Octonote is never lost.
+   * False when it changed meanwhile.
+   */
+  private async replace(rel: string, expected: string | null, text: string): Promise<boolean> {
+    if ((await this.read(rel)) !== expected) return false;
+    await this.write(rel, text);
+    return true;
+  }
+
+  /** Renames a file or directory in the folder (neither end may lead out of it). */
+  private async move(from: string, to: string) {
+    await this.inspect(from);
+    const { abs } = await this.inspect(to);
+    await mkdir(path.dirname(abs), { recursive: true });
+    await rename(this.abs(from), abs);
+    this.touch(from);
+    this.touch(to);
+  }
+
+  private touch(rel: string) {
+    if (!this.report.touched.includes(rel)) this.report.touched.push(rel);
+  }
+
+  /** The state as it is now: saved after every change online, so a sync cut short never repeats one. */
+  private async checkpoint() {
+    await saveState(this.root, this.state);
   }
 
   private space(dir: string) {
@@ -240,6 +326,25 @@ class Syncer {
   }
 
   async run(): Promise<SyncReport> {
+    let finished = false;
+    try {
+      await this.body();
+      finished = true;
+    } finally {
+      // Saved even when the sync stops partway (a dropped connection, say), so
+      // what it already did online is never done again or taken for a conflict.
+      if (finished) {
+        // Moves made here are followed now; cut short, they're followed next time.
+        for (const st of Object.values(this.state.items)) delete (st as { localMoved?: boolean }).localMoved;
+        for (const st of Object.values(this.state.stacks)) delete (st as { localMoved?: boolean }).localMoved;
+        this.state.lastSyncAt = new Date().toISOString();
+      }
+      await saveState(this.root, this.state);
+    }
+    return this.report;
+  }
+
+  private async body() {
     await this.layOutFolders();
     const snap = await snapshot(this.root);
     // Files the state or this sync already accounts for; whatever's left is new.
@@ -248,6 +353,10 @@ class Syncer {
       claimed.add(st.path);
       if (st.conflict) claimed.add(st.conflict.path);
     }
+    const tracked = new Set([...claimed, ...Object.values(this.state.stacks).map((st) => st.path)]);
+    // Links at tracked paths are reported where the item syncs; the rest here.
+    for (const link of snap.links)
+      if (!tracked.has(link)) this.report.errors.push({ path: link, code: "SYMLINK_SKIPPED", message: linked(link).message });
     await this.createLocalFolders(snap);
     await this.matchMovedFiles(snap, claimed);
     this.seedNames(snap);
@@ -300,12 +409,7 @@ class Syncer {
     }
     await this.markRemoved(seen);
     await this.createNewLocal(snap, claimed);
-    await this.writeReadme();
-    for (const st of Object.values(this.state.items)) delete (st as { localMoved?: boolean }).localMoved;
-    for (const st of Object.values(this.state.stacks)) delete (st as { localMoved?: boolean }).localMoved;
-    this.state.lastSyncAt = new Date().toISOString();
-    await saveState(this.root, this.state);
-    return this.report;
+    await this.guard(README, () => this.writeReadme());
   }
 
   /** One item's failure is reported and the rest carry on; sign-in and network failures stop the sync. */
@@ -331,12 +435,12 @@ class Syncer {
         const name = old && dirOf(old) === parentDir && keeps(baseOf(old), f.name) && !ns.has(baseOf(old)) ? baseOf(old) : ns.claim(sanitizeName(f.name));
         ns.add(name);
         const dir = joinRel(parentDir, name);
-        if (old && old !== dir && (await exists(this.abs(old))) && !(await exists(this.abs(dir)))) {
-          await mkdir(path.dirname(this.abs(dir)), { recursive: true });
-          await rename(this.abs(old), this.abs(dir));
+        if (old && old !== dir && (await this.exists(old)) && !(await this.exists(dir))) {
+          await this.move(old, dir);
           this.movePrefix(old, dir);
           this.report.renamed.push({ kind: "folder", id: f.id, title: f.name, path: dir, from: old, online: true });
         }
+        await this.inspect(dir);
         await mkdir(this.abs(dir), { recursive: true });
         this.folderDir.set(f.id, dir);
         this.state.folders[f.id] = dir;
@@ -399,11 +503,19 @@ class Syncer {
     const remoteIds = new Set([...this.c.notes, ...this.c.canvases, ...(this.c.decks ?? [])].map((e) => e.id));
     const missing = new Map<string, FileState & { id: string }>();
     for (const [id, st] of Object.entries(this.state.items))
-      if (!st.stackId && !(await exists(this.abs(st.path)))) missing.set(id, { ...st, id });
+      if (!st.stackId && !(await this.exists(st.path))) missing.set(id, { ...st, id });
     for (const file of snap.files) {
       if (claimed.has(file)) continue;
       const kind = classify(baseOf(file))!.kind;
-      const text = (await readText(this.abs(file))) ?? "";
+      let text: string;
+      try {
+        text = (await this.read(file)) ?? "";
+      } catch (err) {
+        if (!(err instanceof CliError)) throw err;
+        this.report.errors.push({ path: file, code: err.code, message: err.message });
+        claimed.add(file);
+        continue;
+      }
       if (kind === "note") {
         const id = parseFrontMatter(text).data.octonote;
         if (!id || !/^pag_/.test(id)) continue;
@@ -459,7 +571,7 @@ class Syncer {
         this.state.stacks[id] = { path: dir, name: baseOf(dir), noteId: null, canvasId: null, localMoved: true } as StackState;
         continue;
       }
-      if (!st || st.path === dir || (await exists(this.abs(st.path)))) continue;
+      if (!st || st.path === dir || (await this.exists(st.path))) continue;
       const from = st.path;
       for (const m of Object.values(this.state.items)) if (m.stackId === id) m.path = joinRel(dir, baseOf(m.path));
       st.path = dir;
@@ -501,14 +613,17 @@ class Syncer {
     return { revision: row.revision, title: row.title, updatedAt: row.updatedAt, text: `${JSON.stringify(row.document ?? {}, null, 2)}\n` };
   }
 
-  /** Writes the online version to `rel`; returns the hash the state keeps. */
-  private async writeRemote(kind: FileKind, id: string, rel: string, r: Remote, frontMatter: Record<string, string> = {}): Promise<string> {
+  /**
+   * Writes the online version to `rel` if the file still holds `expected`
+   * (null: still missing); returns the hash the state keeps, or null when the
+   * file was edited meanwhile (then it's left alone).
+   */
+  private async writeRemote(kind: FileKind, id: string, rel: string, r: Remote, expected: string | null, frontMatter: Record<string, string> = {}): Promise<string | null> {
     const text =
       kind === "note"
         ? withFrontMatter({ ...frontMatter, octonote: id, title: r.title, revision: String(r.revision), ...(r.updatedAt ? { updatedAt: r.updatedAt } : {}) }, r.text ?? "")
         : r.text!;
-    await mkdir(path.dirname(this.abs(rel)), { recursive: true });
-    await writeFile(this.abs(rel), text);
+    if (!(await this.replace(rel, expected, text))) return null;
     return contentHash(kind, text);
   }
 
@@ -519,8 +634,9 @@ class Syncer {
       if (kind === "note") {
         const { data, body } = parseFrontMatter(text);
         const page = await this.ctx.api.put<{ revision: number; updatedAt: string }>(`/pages/${id}/markdown`, { markdown: body, ...baseRevision });
-        // The file is at the new revision now (its body stays exactly as written).
-        await writeFile(this.abs(rel), withFrontMatter({ ...data, octonote: id, revision: String(page.revision), updatedAt: page.updatedAt }, body));
+        // The file is at the new revision now (its body stays exactly as written). Edited
+        // meanwhile: left alone, and the next sync pushes that edit on this revision.
+        await this.replace(rel, text, withFrontMatter({ ...data, octonote: id, revision: String(page.revision), updatedAt: page.updatedAt }, body));
         return page;
       }
       const document = parseDocument(kind, text);
@@ -534,7 +650,7 @@ class Syncer {
   /** Changed in both places: the online copy next to the file, and the item waits. Unless both now say the same. */
   private async conflict(kind: FileKind, id: string, st: FileState, title: string) {
     const r = await this.fetchRemote(kind, id, true);
-    const local = await readText(this.abs(st.path));
+    const local = await this.read(st.path);
     if (local !== null && contentHash(kind, local) === remoteHash(kind, r)) {
       st.revision = r.revision;
       st.hash = contentHash(kind, local);
@@ -545,8 +661,9 @@ class Syncer {
     // No octonote: line in the copy, so it's never taken for the note itself.
     const text =
       kind === "note" ? withFrontMatter({ "online-copy-of": id, title: r.title, revision: String(r.revision) }, r.text ?? "") : r.text!;
-    await writeFile(this.abs(onlinePath), text);
+    await this.write(onlinePath, text);
     st.conflict = { path: onlinePath, revision: r.revision };
+    await this.checkpoint();
     this.report.conflicts.push({ kind, id, title, path: st.path, onlinePath });
   }
 
@@ -555,17 +672,20 @@ class Syncer {
     let st = this.state.items[e.id];
     if (!st) {
       // New online, or a stack member seen for the first time.
-      const existing = await readText(this.abs(rel));
+      const existing = await this.read(rel);
       const r = await this.fetchRemote(kind, e.id, true);
-      if (existing !== null && contentHash(kind, existing) !== remoteHash(kind, r)) {
-        // A file is already there (state lost): keep it, and the online copy next to it.
-        st = this.state.items[e.id] = { kind, path: rel, title, revision: r.revision, hash: contentHash(kind, existing), updatedAt: e.updatedAt, folderId: e.folderId ?? null, ...(stackId ? { stackId } : {}) };
-        await this.conflict(kind, e.id, st, title);
-        return;
+      const fresh = { kind, path: rel, title, revision: r.revision, updatedAt: e.updatedAt, folderId: e.folderId ?? null, ...(stackId ? { stackId } : {}) };
+      if (existing === null || contentHash(kind, existing) === remoteHash(kind, r)) {
+        const hash = await this.writeRemote(kind, e.id, rel, r, existing);
+        if (hash !== null) {
+          this.state.items[e.id] = { ...fresh, title: r.title, hash, updatedAt: r.updatedAt ?? e.updatedAt };
+          this.report.pulled.push({ kind, id: e.id, title: r.title, path: rel });
+          return;
+        }
       }
-      const hash = await this.writeRemote(kind, e.id, rel, r);
-      this.state.items[e.id] = { kind, path: rel, title: r.title, revision: r.revision, hash, updatedAt: r.updatedAt ?? e.updatedAt, folderId: e.folderId ?? null, ...(stackId ? { stackId } : {}) };
-      this.report.pulled.push({ kind, id: e.id, title: r.title, path: rel });
+      // A file is already there (state lost, or one just made): keep it, and the online copy next to it.
+      st = this.state.items[e.id] = { ...fresh, hash: contentHash(kind, (await this.read(rel)) ?? "") };
+      await this.conflict(kind, e.id, st, title);
       return;
     }
     delete st.removedOnline;
@@ -574,21 +694,19 @@ class Syncer {
     // Renamed or moved online: the file follows.
     if (st.path !== rel) {
       const from = st.path;
-      if (await exists(this.abs(from))) {
-        await mkdir(path.dirname(this.abs(rel)), { recursive: true });
-        await rename(this.abs(from), this.abs(rel));
-      }
+      if (await this.exists(from)) await this.move(from, rel);
       st.path = rel;
       this.report.renamed.push({ kind, id: e.id, title, path: rel, from, online: true });
+      await this.checkpoint();
     }
 
     // Renamed or moved here: the item follows (not for a stack's own note and canvas).
     if (localMoved && !stackId) await this.followLocalMove(kind, e, st);
 
-    const text = await readText(this.abs(st.path));
+    const text = await this.read(st.path);
     let base = st.revision;
     if (st.conflict) {
-      if (await exists(this.abs(st.conflict.path))) {
+      if (await this.exists(st.conflict.path)) {
         this.report.conflicts.push({ kind, id: e.id, title, path: st.path, onlinePath: st.conflict.path });
         return;
       }
@@ -605,8 +723,10 @@ class Syncer {
 
     if (text === null) {
       if (remote.revision > st.revision) {
-        // Deleted here but changed online since: it comes back.
-        st.hash = await this.writeRemote(kind, e.id, st.path, await this.fetchRemote(kind, e.id, true));
+        // Deleted here but changed online since: it comes back (unless a file is back already).
+        const hash = await this.writeRemote(kind, e.id, st.path, await this.fetchRemote(kind, e.id, true), null);
+        if (hash === null) return;
+        st.hash = hash;
         st.revision = remote.revision;
         this.report.pulled.push({ kind, id: e.id, title, path: st.path });
       } else this.report.deletedLocally.push({ kind, id: e.id, title, path: st.path });
@@ -615,7 +735,7 @@ class Syncer {
     }
 
     if (!st.hash) {
-      // Unknown what the file was synced from (state lost, or just merged): the same as online means in step.
+      // Unknown what the file was synced from (state lost, just merged, or just created): the same as online means in step.
       const r = remote.text !== undefined ? remote : await this.fetchRemote(kind, e.id, true);
       if (contentHash(kind, text) === remoteHash(kind, r)) {
         st.hash = contentHash(kind, text);
@@ -634,7 +754,10 @@ class Syncer {
     if (remoteChanged && !localChanged) {
       const r = remote.text !== undefined ? remote : await this.fetchRemote(kind, e.id, true);
       const fm = kind === "note" ? parseFrontMatter(text).data : {};
-      st.hash = await this.writeRemote(kind, e.id, st.path, r, fm);
+      const hash = await this.writeRemote(kind, e.id, st.path, r, text, fm);
+      // Edited here while the online version was on its way: changed in both places.
+      if (hash === null) return this.conflict(kind, e.id, st, title);
+      st.hash = hash;
       st.revision = r.revision;
       st.updatedAt = r.updatedAt ?? e.updatedAt;
       this.report.pulled.push({ kind, id: e.id, title, path: st.path });
@@ -645,8 +768,10 @@ class Syncer {
     if (!saved) return this.conflict(kind, e.id, st, title);
     st.revision = saved.revision;
     st.updatedAt = saved.updatedAt;
+    // What was sent; an edit made since then differs from it, so the next sync pushes that too.
     st.hash = contentHash(kind, text);
     this.report.pushed.push({ kind, id: e.id, title, path: st.path });
+    await this.checkpoint();
   }
 
   /** A file renamed or moved here: rename the item, and move it to the folder it's now in. */
@@ -667,12 +792,19 @@ class Syncer {
 
   private async syncStack(e: Entry, dir: string) {
     const name = e.name ?? e.title ?? "";
+    // Its note and canvas always come from Octonote, never from the state: a state
+    // from someone else could otherwise point a stack at any note you can edit.
+    const s = await this.ctx.api.get<{ noteId: string | null; canvasId: string | null }>(`/stacks/${e.id}`);
+    const noteId = s.noteId && /^pag_/.test(s.noteId) ? s.noteId : null;
+    const canvasId = s.canvasId && /^cnv_/.test(s.canvasId) ? s.canvasId : null;
     let st = this.state.stacks[e.id];
-    if (!st || st.noteId === null || st.canvasId === null) {
-      const s = await this.ctx.api.get<{ noteId: string | null; canvasId: string | null }>(`/stacks/${e.id}`);
-      st = this.state.stacks[e.id] = { ...(st ?? { path: dir }), name, noteId: s.noteId, canvasId: s.canvasId };
-      if (!this.report.renamed.some((r) => r.id === e.id) && !(await exists(this.abs(st.path)))) this.report.pulled.push({ kind: "stack", id: e.id, title: name, path: dir });
+    if (!st) {
+      st = this.state.stacks[e.id] = { path: dir, name, noteId, canvasId };
+      if (!this.report.renamed.some((r) => r.id === e.id) && !(await this.exists(st.path))) this.report.pulled.push({ kind: "stack", id: e.id, title: name, path: dir });
     }
+    st.noteId = noteId;
+    st.canvasId = canvasId;
+    for (const [id, m] of Object.entries(this.state.items)) if (m.stackId === e.id && id !== noteId && id !== canvasId) delete this.state.items[id];
     delete st.removedOnline;
     if ((st as StackState & { localMoved?: boolean }).localMoved) {
       const base = baseOf(st.path);
@@ -681,10 +813,7 @@ class Syncer {
       if ((e.folderId ?? null) !== folderId) await this.ctx.api.post(`/stacks/${e.id}/move`, { projectId: this.c.project.id, folderId });
     } else if (st.path !== dir) {
       const from = st.path;
-      if ((await exists(this.abs(from))) && !(await exists(this.abs(dir)))) {
-        await mkdir(path.dirname(this.abs(dir)), { recursive: true });
-        await rename(this.abs(from), this.abs(dir));
-      }
+      if ((await this.exists(from)) && !(await this.exists(dir))) await this.move(from, dir);
       for (const m of Object.values(this.state.items))
         if (m.stackId === e.id) {
           m.path = joinRel(dir, baseOf(m.path));
@@ -692,15 +821,17 @@ class Syncer {
         }
       st.path = dir;
       this.report.renamed.push({ kind: "stack", id: e.id, title: name, path: dir, from, online: true });
+      await this.checkpoint();
     }
     st.name = name;
     st.folderId = e.folderId ?? null;
     st.updatedAt = e.updatedAt;
+    await this.inspect(st.path);
     await mkdir(this.abs(st.path), { recursive: true });
-    const marker = this.abs(joinRel(st.path, STACK_MARKER));
-    if ((await readText(marker)) !== markerText(e.id)) await writeFile(marker, markerText(e.id));
-    if (st.noteId) await this.syncFile("note", { id: st.noteId, title: name }, joinRel(st.path, STACK_NOTE), e.id);
-    if (st.canvasId) await this.syncFile("canvas", { id: st.canvasId, title: name }, joinRel(st.path, STACK_CANVAS), e.id);
+    const marker = joinRel(st.path, STACK_MARKER);
+    if ((await this.read(marker)) !== markerText(e.id)) await this.write(marker, markerText(e.id));
+    if (noteId) await this.syncFile("note", { id: noteId, title: name }, joinRel(st.path, STACK_NOTE), e.id);
+    if (canvasId) await this.syncFile("canvas", { id: canvasId, title: name }, joinRel(st.path, STACK_CANVAS), e.id);
   }
 
   // --------------------------------------------------- gone online
@@ -709,7 +840,7 @@ class Syncer {
   private async markRemoved(seen: Set<string>) {
     for (const [id, st] of Object.entries(this.state.stacks)) {
       if (seen.has(id)) continue;
-      if (!(await exists(this.abs(st.path)))) {
+      if (!(await this.exists(st.path))) {
         delete this.state.stacks[id];
         continue;
       }
@@ -718,7 +849,7 @@ class Syncer {
     }
     for (const [id, st] of Object.entries(this.state.items)) {
       if (st.stackId ? seen.has(st.stackId) : seen.has(id)) continue;
-      if (!(await exists(this.abs(st.path)))) {
+      if (!(await this.exists(st.path))) {
         delete this.state.items[id];
         continue;
       }
@@ -729,42 +860,72 @@ class Syncer {
 
   // --------------------------------------------------- new here
 
+  /**
+   * The item made online goes into the state at once, with no hash (content
+   * not synced yet), before its content is sent: if that fails, the next sync
+   * sends it again instead of making the item a second time.
+   */
+  private async adopt(kind: FileKind, row: { id: string; title?: string; revision?: number; updatedAt?: string }, rel: string, extra: Partial<FileState>) {
+    const revision = typeof row.revision === "number" ? row.revision : (await this.fetchRemote(kind, row.id, false)).revision;
+    const st: FileState = { kind, path: rel, title: row.title ?? "", revision, hash: "", updatedAt: row.updatedAt, ...extra };
+    this.state.items[row.id] = st;
+    await this.checkpoint();
+    return st;
+  }
+
+  /** Sends a new item's file as its content, on the revision it was made at. */
+  private async pushNew(kind: FileKind, id: string, st: FileState) {
+    const text = await this.read(st.path);
+    if (text === null) return;
+    if (kind === "note" && !parseFrontMatter(text).body.trim()) return;
+    const saved = await this.push(kind, id, st.path, text, st.revision);
+    if (!saved) return this.conflict(kind, id, st, st.title);
+    st.revision = saved.revision;
+    st.updatedAt = saved.updatedAt;
+    st.hash = contentHash(kind, text);
+    await this.checkpoint();
+  }
+
   private async createNewLocal(snap: Snapshot, claimed: Set<string>) {
     const project = this.c.project.id;
     const place = (dir: string) => {
       const folderId = this.folderIdOf(dir);
       return { projectId: project, ...(folderId ? { folderId } : {}) };
     };
+    type Made = { id: string; title: string; revision?: number; updatedAt: string };
     for (const file of [...snap.files].sort()) {
       if (claimed.has(file)) continue;
       const c = classify(baseOf(file))!;
       if (dirOf(file) && !this.folderIdOf(dirOf(file))) continue; // its folder couldn't be made (reported)
       await this.guard(file, async () => {
-        const text = (await readText(this.abs(file))) ?? "";
+        const text = (await this.read(file)) ?? "";
         const ws = await this.workspace();
+        const folderId = this.folderIdOf(dirOf(file));
         if (c.kind === "note") {
           const { data, body } = parseFrontMatter(text);
           const title = (data.title?.trim() || c.base).slice(0, 120);
-          const page = await this.ctx.api.post<{ id: string; title: string; revision: number; updatedAt: string }>(`/workspaces/${ws}/pages`, {
-            title,
-            ...place(dirOf(file)),
-            ...(body.trim() ? { markdown: body } : {}),
-          });
-          const written = withFrontMatter({ ...data, octonote: page.id, title: page.title, revision: String(page.revision), updatedAt: page.updatedAt }, body);
-          await writeFile(this.abs(file), written);
-          this.state.items[page.id] = { kind: "note", path: file, title: page.title, revision: page.revision, hash: contentHash("note", written), updatedAt: page.updatedAt, folderId: this.folderIdOf(dirOf(file)) };
+          // Made empty, then filled like any push: markdown the server refuses (a bad ```quiz, say)
+          // is reported on this item instead of leaving an empty note online on every sync.
+          const page = await this.ctx.api.post<Made>(`/workspaces/${ws}/pages`, { title, ...place(dirOf(file)) });
+          const st = await this.adopt("note", page, file, { folderId });
           this.report.created.push({ kind: "note", id: page.id, title: page.title, path: file });
+          // The id in the front matter, so the file is still this note if it's moved (or the state lost).
+          await this.replace(file, text, withFrontMatter({ ...data, octonote: page.id, title: page.title, revision: String(st.revision) }, body));
+          await this.pushNew("note", page.id, st);
         } else if (c.kind === "canvas") {
-          const document = parseDocument("canvas", text);
-          const made = await this.ctx.api.post<{ id: string }>(`/workspaces/${ws}/canvases`, { title: c.base.slice(0, 120), ...place(dirOf(file)) });
-          const row = await this.ctx.api.patch<{ id: string; title: string; revision: number; updatedAt: string }>(`/canvases/${made.id}`, { document });
-          this.state.items[row.id] = { kind: "canvas", path: file, title: row.title, revision: row.revision, hash: contentHash("canvas", text), updatedAt: row.updatedAt, folderId: this.folderIdOf(dirOf(file)) };
-          this.report.created.push({ kind: "canvas", id: row.id, title: row.title, path: file });
+          parseDocument("canvas", text);
+          const made = await this.ctx.api.post<Made>(`/workspaces/${ws}/canvases`, { title: c.base.slice(0, 120), ...place(dirOf(file)) });
+          const st = await this.adopt("canvas", made, file, { folderId });
+          this.report.created.push({ kind: "canvas", id: made.id, title: made.title, path: file });
+          await this.pushNew("canvas", made.id, st);
         } else {
           const document = parseDocument("deck", text);
-          const row = await this.ctx.api.post<{ id: string; title: string; revision: number; updatedAt: string }>(`/workspaces/${ws}/decks`, { title: c.base.slice(0, 120), ...place(dirOf(file)), document });
-          this.state.items[row.id] = { kind: "deck", path: file, title: row.title, revision: row.revision, hash: contentHash("deck", text), updatedAt: row.updatedAt, folderId: this.folderIdOf(dirOf(file)) };
+          // One call: the deck is made with its document, or not at all.
+          const row = await this.ctx.api.post<Made>(`/workspaces/${ws}/decks`, { title: c.base.slice(0, 120), ...place(dirOf(file)), document });
+          const st = await this.adopt("deck", row, file, { folderId });
+          st.hash = contentHash("deck", text);
           this.report.created.push({ kind: "deck", id: row.id, title: row.title, path: file });
+          await this.checkpoint();
         }
       });
     }
@@ -779,44 +940,47 @@ class Syncer {
   }
 
   private async createStack(dir: string, place: { projectId: string; folderId?: string }) {
-    const noteText = await readText(this.abs(joinRel(dir, STACK_NOTE)));
-    const canvasText = await readText(this.abs(joinRel(dir, STACK_CANVAS)));
+    const noteRel = joinRel(dir, STACK_NOTE);
+    const canvasRel = joinRel(dir, STACK_CANVAS);
+    const hasNote = (await this.read(noteRel)) !== null;
+    const canvasText = await this.read(canvasRel);
     // Check the canvas before making anything, so a bad file doesn't leave half a stack.
-    const document = canvasText !== null ? parseDocument("canvas", canvasText) : null;
+    if (canvasText !== null) parseDocument("canvas", canvasText);
     const ws = await this.workspace();
     const name = baseOf(dir).slice(0, 120);
     const s = await this.ctx.api.post<{ id: string; name: string; updatedAt: string; noteId: string | null; canvasId: string | null }>(`/workspaces/${ws}/stacks`, { name, ...place });
     this.state.stacks[s.id] = { path: dir, name: s.name, noteId: s.noteId, canvasId: s.canvasId, updatedAt: s.updatedAt, folderId: place.folderId ?? null };
-    await writeFile(this.abs(joinRel(dir, STACK_MARKER)), markerText(s.id));
+    await this.checkpoint();
+    await this.write(joinRel(dir, STACK_MARKER), markerText(s.id));
     this.report.created.push({ kind: "stack", id: s.id, title: s.name, path: dir });
     if (s.noteId) {
-      const rel = joinRel(dir, STACK_NOTE);
-      if (noteText !== null) {
-        const { data, body } = parseFrontMatter(noteText);
-        const page = await this.ctx.api.put<{ revision: number; updatedAt: string }>(`/pages/${s.noteId}/markdown`, { markdown: body });
-        const written = withFrontMatter({ ...data, octonote: s.noteId, revision: String(page.revision), updatedAt: page.updatedAt }, body);
-        await writeFile(this.abs(rel), written);
-        this.state.items[s.noteId] = { kind: "note", path: rel, title: s.name, revision: page.revision, hash: contentHash("note", written), updatedAt: page.updatedAt, stackId: s.id };
-      } else await this.syncFile("note", { id: s.noteId, title: s.name }, rel, s.id);
+      if (hasNote) await this.pushNew("note", s.noteId, await this.adopt("note", { id: s.noteId, title: s.name }, noteRel, { stackId: s.id }));
+      else await this.syncFile("note", { id: s.noteId, title: s.name }, noteRel, s.id);
     }
     if (s.canvasId) {
-      const rel = joinRel(dir, STACK_CANVAS);
-      if (document !== null) {
-        const row = await this.ctx.api.patch<{ revision: number; updatedAt: string }>(`/canvases/${s.canvasId}`, { document });
-        this.state.items[s.canvasId] = { kind: "canvas", path: rel, title: s.name, revision: row.revision, hash: contentHash("canvas", canvasText!), updatedAt: row.updatedAt, stackId: s.id };
-      } else await this.syncFile("canvas", { id: s.canvasId, title: s.name }, rel, s.id);
+      if (canvasText !== null) await this.pushNew("canvas", s.canvasId, await this.adopt("canvas", { id: s.canvasId, title: s.name }, canvasRel, { stackId: s.id }));
+      else await this.syncFile("canvas", { id: s.canvasId, title: s.name }, canvasRel, s.id);
     }
   }
 
   private async writeReadme() {
-    const file = this.abs(README);
-    const current = await readText(file);
+    const current = await this.read(README);
     // Ours (or missing): keep it current. Someone else's: leave it.
-    if (current === null || (current.startsWith(SYNC_README_MARK) && current !== SYNC_README)) await writeFile(file, SYNC_README);
+    if (current === null || (current.startsWith(SYNC_README_MARK) && current !== SYNC_README)) await this.write(README, SYNC_README);
   }
 }
 
-/** Canvas / deck JSON checked like `canvas push` / `deck push` do, before it's sent. */
+/**
+ * The minimum the server asks of every canvas item (canvases.service's
+ * isCanvasItemShape): an object with a non-empty string `id` and `type`.
+ */
+function isCanvasItemShape(item: unknown): boolean {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+  const { id, type } = item as { id?: unknown; type?: unknown };
+  return typeof id === "string" && id.length > 0 && typeof type === "string" && type.length > 0;
+}
+
+/** Canvas / deck JSON checked like `canvas push` / `deck push` (and the server) do, before it's sent. */
 export function parseDocument(kind: "canvas" | "deck", text: string): unknown {
   const code = kind === "canvas" ? "INVALID_CANVAS" : "INVALID_DECK";
   let doc: unknown;
@@ -837,5 +1001,9 @@ export function parseDocument(kind: "canvas" | "deck", text: string): unknown {
         : "That JSON isn't an Octonote deck (it needs a `version` and a `slides` list).",
       code,
     );
+  if (kind === "canvas") {
+    const bad = (d!.items as unknown[]).findIndex((it) => !isCanvasItemShape(it));
+    if (bad !== -1) throw new CliError(`Canvas item ${bad} must be an object with a string id and type.`, code);
+  }
   return doc;
 }

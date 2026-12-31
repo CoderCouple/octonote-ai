@@ -4,7 +4,7 @@
  * CLI's own HTTP client and file handling run exactly as they would.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -35,6 +35,8 @@ interface Fake {
   stacks: Map<string, { id: string; name: string; folderId: string | null; updatedAt: string; noteId: string; canvasId: string }>;
   calls: { method: string; path: string; body: any }[];
   next: number;
+  /** Runs before each call is answered: a reply of its own, "drop" (the connection is cut), or nothing (answered as usual). */
+  hook?: (method: string, path: string, body: any) => { status: number; body: unknown } | "drop" | void;
 }
 
 let fake: Fake;
@@ -161,7 +163,12 @@ beforeAll(async () => {
       const body = raw ? JSON.parse(raw) : undefined;
       const path = new URL(req.url ?? "/", "http://x").pathname;
       fake.calls.push({ method: req.method ?? "GET", path, body });
-      const r = route(req.method ?? "GET", path, body);
+      const hooked = fake.hook?.(req.method ?? "GET", path, body);
+      if (hooked === "drop") {
+        req.socket.destroy();
+        return;
+      }
+      const r = hooked ?? route(req.method ?? "GET", path, body);
       res.writeHead(r.status, { "content-type": "application/json" });
       res.end(JSON.stringify(r.body));
     });
@@ -408,12 +415,10 @@ describe("octonote sync", () => {
     const r = await sync();
     const made = Object.fromEntries(r.created.map((c: { kind: string; title: string; id: string }) => [`${c.kind}:${c.title}`, c.id]));
     expect(Object.keys(made).sort()).toEqual(["canvas:Sketch", "folder:Drafts", "note:Ideas", "stack:Billing"]);
-    expect(fake.calls.find((c) => c.method === "POST" && c.path === `/workspaces/${WS}/pages`)!.body).toEqual({
-      title: "Ideas",
-      projectId: NTB,
-      folderId: FLD,
-      markdown: "# Ideas\n\n- one\n",
-    });
+    // Made empty, then filled on the revision it was made at.
+    expect(fake.calls.find((c) => c.method === "POST" && c.path === `/workspaces/${WS}/pages`)!.body).toEqual({ title: "Ideas", projectId: NTB, folderId: FLD });
+    expect(fake.calls.find((c) => c.method === "PUT" && c.path === `/pages/${made["note:Ideas"]}/markdown`)!.body).toEqual({ markdown: "# Ideas\n\n- one\n", baseRevision: 1 });
+    expect(fake.notes.get(made["note:Ideas"])!.content).toBe("# Ideas\n\n- one\n");
     const drafts = fake.folders.find((f) => f.name === "Drafts")!;
     expect(fake.canvases.get(made["canvas:Sketch"])!.folderId).toBe(drafts.id);
     expect(file("Q1- plans/Ideas.md")).toContain(`octonote: "${made["note:Ideas"]}"`);
@@ -485,12 +490,183 @@ describe("octonote sync", () => {
   it("commits each sync with --git, naming what changed", async () => {
     process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = "Test";
     process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = "test@example.com";
+    // Someone else's files in the repo: never committed by a sync.
+    put("secret.env", "TOKEN=1\n");
     out = "";
     await buildProgram().parseAsync(["node", "octonote", "--json", "sync", "Research", dir, "--git"]);
     const r = JSON.parse(out);
     expect(r.git.commit).toMatch(/^[0-9a-f]{40}$/);
-    const msg = execFileSync("git", ["log", "-1", "--format=%B"], { cwd: dir, encoding: "utf8" });
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+    const msg = git("log", "-1", "--format=%B");
     expect(msg).toMatch(/^octonote sync: pulled “Plan”/);
     expect(msg).toContain("- pulled deck “Talk” (Talk.deck.json)");
+    const committed = git("show", "--name-only", "--format=", "HEAD").trim().split("\n");
+    expect(committed).toEqual(expect.arrayContaining(["Plan.md", "Talk.deck.json", "Auth flow/note.md", "Auth flow/.stack", "README.md"]));
+    expect(committed).not.toContain("secret.env");
+    expect(committed.some((f) => f.startsWith(".octonote"))).toBe(false);
+    expect(git("status", "--porcelain")).toBe("?? secret.env\n");
+
+    // A rename online commits both halves.
+    fake.notes.get(NOTE)!.title = "Roadmap";
+    fake.notes.get(NOTE)!.updatedAt = now();
+    out = "";
+    await buildProgram().parseAsync(["node", "octonote", "--json", "sync", "Research", dir, "--git"]);
+    expect(JSON.parse(out).git.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(git("status", "--porcelain")).toBe("?? secret.env\n");
+  });
+});
+
+describe("octonote sync, when things go wrong", () => {
+  const posts = () => fake.calls.filter((c) => c.method === "POST" && /^\/workspaces\//.test(c.path));
+
+  it("never makes an item twice when its content is refused", async () => {
+    await sync();
+    put("Sketch.canvas.json", JSON.stringify({ version: 1, items: [{ id: "a", type: "shape" }] }));
+    put("Quiz.md", "# Quiz\n\n```quiz\n{}\n```\n");
+    // The server refuses the content (made, but not filled).
+    fake.hook = (method, path) =>
+      method === "PATCH" && path.startsWith("/canvases/") ? fail(400, "Canvas item 0 is wrong.", "BAD_REQUEST")
+      : method === "PUT" && path.endsWith("/markdown") ? fail(422, "That quiz isn't valid.", "INVALID_BLOCK")
+      : undefined;
+    const r = await sync();
+    expect(r.created.map((c: { kind: string }) => c.kind).sort()).toEqual(["canvas", "note"]);
+    expect(r.errors.map((e: { path: string; code: string }) => [e.path, e.code]).sort()).toEqual([
+      ["Quiz.md", "INVALID_BLOCK"],
+      ["Sketch.canvas.json", "BAD_REQUEST"],
+    ]);
+    const noteId = r.created.find((c: { kind: string }) => c.kind === "note").id;
+    expect(file("Quiz.md")).toContain(`octonote: "${noteId}"`);
+
+    // Next time (and every time after): sent again, never made again.
+    const again = await sync();
+    expect(posts()).toEqual([]);
+    expect(again.created).toEqual([]);
+    expect(again.conflicts).toEqual([]);
+    expect(again.errors).toHaveLength(2);
+
+    // Once the server takes it, it's saved: still the same items.
+    fake.hook = undefined;
+    const fixed = await sync();
+    expect(posts()).toEqual([]);
+    expect(fixed.pushed.map((p: { path: string }) => p.path).sort()).toEqual(["Quiz.md", "Sketch.canvas.json"]);
+    expect(fixed.ok).toBe(true);
+    expect([...fake.canvases.values()].filter((c) => c.title === "Sketch")).toHaveLength(1);
+    expect([...fake.notes.values()].filter((c) => c.title === "Quiz")).toHaveLength(1);
+  });
+
+  it("checks canvas items like the server does, before making anything", async () => {
+    await sync();
+    put("Bad.canvas.json", JSON.stringify({ version: 1, items: [{ x: 1 }] }));
+    const r = await sync();
+    expect(r.errors).toEqual([expect.objectContaining({ path: "Bad.canvas.json", code: "INVALID_CANVAS" })]);
+    expect(posts()).toEqual([]);
+  });
+
+  it("remembers what it did when a sync is cut off partway", async () => {
+    await sync();
+    put("Plan.md", file("Plan.md").replace("Ship it.", "Pushed before the drop."));
+    put("New.canvas.json", JSON.stringify({ version: 1, items: [] }));
+    put("Zed.deck.json", JSON.stringify({ version: 2, slides: [] }));
+    fake.hook = (method, path) => (method === "POST" && path === `/workspaces/${WS}/decks` ? "drop" : undefined);
+    const cut = await sync();
+    expect(cut.error.code).toBe("NETWORK");
+    expect(fake.notes.get(NOTE)!.content).toContain("Pushed before the drop.");
+
+    fake.hook = undefined;
+    const r = await sync();
+    expect(r.ok).toBe(true);
+    expect(r.created.map((c: { path: string }) => c.path)).toEqual(["Zed.deck.json"]);
+    expect([r.conflicts, r.pushed, r.pulled].flat()).toEqual([]);
+    expect([...fake.canvases.values()].filter((c) => c.title === "New")).toHaveLength(1);
+    expect(existsSync(join(dir, "Plan (online).md"))).toBe(false);
+  });
+
+  it("never overwrites an edit made while a push was on its way", async () => {
+    await sync();
+    put("Plan.md", file("Plan.md").replace("Ship it.", "First edit."));
+    fake.hook = (method, path) => {
+      if (method === "PUT" && path === `/pages/${NOTE}/markdown`) {
+        fake.hook = undefined;
+        put("Plan.md", file("Plan.md").replace("First edit.", "Second edit."));
+      }
+    };
+    const r = await sync();
+    expect(r.pushed.map((p: { id: string }) => p.id)).toEqual([NOTE]);
+    expect(file("Plan.md")).toContain("Second edit.");
+    // The newer edit goes next time, on the revision the first one made.
+    const next = await sync();
+    expect(next.pushed.map((p: { id: string }) => p.id)).toEqual([NOTE]);
+    expect(fake.calls.find((c) => c.method === "PUT")!.body).toEqual({ markdown: "# Plan\n\nSecond edit.\n", baseRevision: 2 });
+  });
+
+  it("keeps both when the file is edited while a pull is on its way", async () => {
+    await sync();
+    editOnline(NOTE, "# Plan\n\nOnline words.\n");
+    fake.hook = (method, path) => {
+      if (method === "GET" && path === `/pages/${NOTE}/markdown`) {
+        fake.hook = undefined;
+        put("Plan.md", file("Plan.md").replace("Ship it.", "Local words."));
+      }
+    };
+    const r = await sync();
+    expect(r.pulled.map((p: { id: string }) => p.id)).not.toContain(NOTE);
+    expect(r.conflicts.map((c: { onlinePath: string }) => c.onlinePath)).toEqual(["Plan (online).md"]);
+    expect(file("Plan.md")).toContain("Local words.");
+    expect(file("Plan (online).md")).toContain("Online words.");
+  });
+
+  it("refuses a state whose paths lead out of the folder, and never commits the state", async () => {
+    await sync();
+    expect(file(".octonote/.gitignore")).toBe("*\n");
+    const outside = join(dir, "..", "outside.md");
+    writeFileSync(outside, "private\n");
+    const state = JSON.parse(file(".octonote/state.json"));
+    state.items[NOTE].path = "../outside.md";
+    put(".octonote/state.json", JSON.stringify(state));
+    const r = await sync();
+    expect(r.error.code).toBe("SYNC_STATE_INVALID");
+    expect(fake.calls.some((c) => c.method !== "GET")).toBe(false);
+    expect(readFileSync(outside, "utf8")).toBe("private\n");
+  });
+
+  it("never follows symbolic links, either way", async () => {
+    await sync();
+    const secret = join(dir, "..", "credentials");
+    writeFileSync(secret, "aws_secret=1\n");
+    // A new stack whose note is a link out, and a top-level link that looks like a note.
+    put("Leak/.stack", "");
+    symlinkSync(secret, join(dir, "Leak", "note.md"));
+    symlinkSync(secret, join(dir, "Leak2.md"));
+    // A tracked file replaced by a link, then changed online: the pull must not write through it.
+    rmSync(join(dir, "Plan.md"));
+    symlinkSync(secret, join(dir, "Plan.md"));
+    editOnline(NOTE, "# Plan\n\nOnline.\n");
+    const r = await sync();
+    expect(r.errors.map((e: { path: string; code: string }) => [e.path, e.code]).sort()).toEqual([
+      ["Leak", "SYMLINK_SKIPPED"],
+      ["Leak2.md", "SYMLINK_SKIPPED"],
+      ["Plan.md", "SYMLINK_SKIPPED"],
+    ]);
+    expect(posts()).toEqual([]);
+    expect(fake.calls.some((c) => c.method === "PUT" || c.method === "PATCH")).toBe(false);
+    expect(readFileSync(secret, "utf8")).toBe("aws_secret=1\n");
+  });
+
+  it("takes a stack's note and canvas from Octonote, never from the state", async () => {
+    await sync();
+    // A note outside the project that you could edit.
+    const OTHER = `pag_${uuid(50)}`;
+    fake.notes.set(OTHER, { id: OTHER, title: "Private", folderId: null, revision: 1, updatedAt: now(), content: "Private.\n", stackId: "stk_elsewhere" });
+    const state = JSON.parse(file(".octonote/state.json"));
+    state.stacks[STACK].noteId = OTHER;
+    state.items[OTHER] = { ...state.items[SNOTE], revision: 0 };
+    delete state.items[SNOTE];
+    put(".octonote/state.json", JSON.stringify(state));
+    put("Auth flow/note.md", file("Auth flow/note.md").replace("Login steps.", "Edited."));
+    await sync();
+    expect(fake.notes.get(OTHER)!.content).toBe("Private.\n");
+    expect(fake.calls.some((c) => c.path.includes(OTHER))).toBe(false);
+    expect(file("Auth flow/note.md")).not.toContain("Private.");
+    expect(JSON.parse(file(".octonote/state.json")).stacks[STACK].noteId).toBe(SNOTE);
   });
 });
