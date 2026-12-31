@@ -7,6 +7,7 @@ import {
   parseShellPath,
   PATH_MARKER,
   projectFolderName,
+  launchDirFrom,
   resolveCwd,
   spawnTarget,
   type FsProbe,
@@ -117,6 +118,21 @@ describe("resolveCwd", () => {
     expect(projectFolderName("../../etc")).toBeNull();
     expect(projectFolderName("a/b")).toBeNull();
     expect(projectFolderName("  Q1 plan ")).toBe("Q1 plan");
+  });
+
+  it("uses the folder the app was started from before the project folder", () => {
+    const fs = fakeFs(["/code/app", "/Users/me/Octonote/Research"]);
+    const project = { id: "ntb_1", name: "Research" };
+    expect(resolveCwd({ cwd: null, project }, home, fs, "/code/app")).toBe("/code/app");
+    expect(resolveCwd({ cwd: null, project }, home, fs, "/gone")).toBe("/Users/me/Octonote/Research");
+  });
+
+  it("knows the launch folder: INIT_CWD from pnpm, never / from the Dock", () => {
+    expect(launchDirFrom({ INIT_CWD: "/code/app" }, "/repo/apps/desktop")).toBe("/code/app");
+    expect(launchDirFrom({}, "/code/app")).toBe("/code/app");
+    expect(launchDirFrom({}, "/")).toBeNull();
+    expect(launchDirFrom({ OCTONOTE_TERMINAL_DIR: "/w", INIT_CWD: "/x" }, "/")).toBe("/w");
+    expect(launchDirFrom({ OCTONOTE_TERMINAL_DIR: "rel" }, "/")).toBeNull();
   });
 });
 

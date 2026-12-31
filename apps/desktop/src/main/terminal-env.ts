@@ -84,21 +84,39 @@ export function projectFolderName(name: string): string | null {
 
 /**
  * The session's working directory: the page's cwd when it is an existing
- * absolute directory, else ~/Octonote/<project name> when that exists, else home.
+ * absolute directory, else the folder the app was started from (when it was
+ * started from a terminal), else ~/Octonote/<project name> when that exists,
+ * else home.
  */
 export function resolveCwd(
   req: Pick<OpenRequest, "cwd" | "project">,
   home: string,
   fs: FsProbe,
+  launchDir: string | null = null,
 ): string {
   if (req.cwd && path.isAbsolute(req.cwd) && fs.isDirectory(req.cwd))
     return req.cwd;
+  if (launchDir && fs.isDirectory(launchDir)) return launchDir;
   const folder = req.project ? projectFolderName(req.project.name) : null;
   if (folder) {
     const dir = path.join(home, "Octonote", folder);
     if (fs.isDirectory(dir)) return dir;
   }
   return home;
+}
+
+/**
+ * The folder the app was started from, or null when it was opened from the
+ * Dock or Finder (whose working directory is "/"). pnpm runs scripts from the
+ * package's folder, so the folder the person typed the command in is INIT_CWD.
+ */
+export function launchDirFrom(
+  env: Record<string, string | undefined>,
+  cwd: string,
+): string | null {
+  const dir = env.OCTONOTE_TERMINAL_DIR || env.INIT_CWD || cwd;
+  if (!dir || !path.isAbsolute(dir) || dir === "/") return null;
+  return dir;
 }
 
 /**

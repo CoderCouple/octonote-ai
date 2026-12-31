@@ -29,6 +29,7 @@ signing Mac; never commit certificates or keys.
 |---|---|---|
 | `OCTONOTE_WEB_URL` | runtime | Web origin to load (https, or http on localhost). Default `https://octonote.ai`. |
 | `OCTONOTE_AUTH_HOSTS` | runtime | Extra Supabase auth hosts allowed in the window (their `/auth/v1/` pages only), comma-separated (`*.example.com` works) — for another Supabase project. Local Supabase on 127.0.0.1 is allowed next to a local web app. |
+| `OCTONOTE_TERMINAL_DIR` | runtime | Folder terminals start in. Default: the folder you started the app from (`INIT_CWD` under pnpm), else `~/Octonote/<project>` when synced, else home. Opening from the Dock starts in home. |
 | `OCTONOTE_AUTO_UPDATE=1` | runtime | Turns on auto-update (packaged builds only). Off until the feed is hosted. |
 | `OCTONOTE_UPDATE_URL` | build | electron-updater feed (generic provider). Default `https://octonote.ai/desktop/updates` (not hosted yet). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | build | Developer ID Application certificate (.p12) for signing. |

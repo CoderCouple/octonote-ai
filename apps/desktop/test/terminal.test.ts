@@ -45,6 +45,7 @@ function setup(opts: { latePath?: Promise<string>; failSpawns?: number } = {}) {
     userPath: () => opts.latePath ?? Promise.resolve("/usr/bin:/bin"),
     fs: { isDirectory: () => false, isExecutable: () => false },
     home: () => "/home/me",
+    launchDir: () => null,
     env: () => ({ SHELL: "/bin/zsh" }),
     platform: "darwin",
   };

@@ -17,6 +17,7 @@ import { realFs, userPath } from "./shell-path";
 import {
   buildTerminalEnv,
   parseOpenOptions,
+  launchDirFrom,
   resolveCwd,
   spawnTarget,
   splitInput,
@@ -58,6 +59,8 @@ export interface TerminalDeps {
   userPath(): Promise<string>;
   fs: FsProbe;
   home(): string;
+  /** The folder the app was started from, if any. */
+  launchDir(): string | null;
   env(): Record<string, string | undefined>;
   platform: NodeJS.Platform;
 }
@@ -67,6 +70,7 @@ const realDeps: TerminalDeps = {
   userPath,
   fs: realFs,
   home: () => os.homedir(),
+  launchDir: () => launchDirFrom(process.env, process.cwd()),
   env: () => process.env,
   platform: process.platform,
 };
@@ -132,7 +136,7 @@ export class TerminalManager {
           name: "xterm-256color",
           cols: req.cols,
           rows: req.rows,
-          cwd: resolveCwd(req, this.deps.home(), this.deps.fs),
+          cwd: resolveCwd(req, this.deps.home(), this.deps.fs, this.deps.launchDir()),
           env,
         });
       } catch (err) {
