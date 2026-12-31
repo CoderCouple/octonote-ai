@@ -55,6 +55,7 @@ import {
 } from "@/features/folders/components/folder-dnd";
 import type { DropPlan } from "@/features/folders/lib/dnd";
 import { createResource, moveLibraryItem } from "@/features/library/operations";
+import { selectFocusedItem, useIdeMounted, useIdeStore } from "@/features/ide/ide-store";
 import { cn } from "@/lib/utils";
 
 interface Entry {
@@ -224,9 +225,16 @@ export function NavFolders({ workspaceId }: { workspaceId: string }) {
     if (plan.parentId) openWhileDragging(plan.parentId);
   }
 
+  // In the IDE the highlighted row is the focused tab, not the page.
+  const ide = useIdeMounted();
+  const ideFocusedId = useIdeStore((s) => selectFocusedItem(s)?.id ?? null);
   const itemRows = (items: Entry[]) =>
     items.map((e) => (
-      <EntryRow key={e.id} entry={e} active={pathname === e.href || pathname.startsWith(`${e.href}/`)} />
+      <EntryRow
+        key={e.id}
+        entry={e}
+        active={ide ? ideFocusedId === e.id : pathname === e.href || pathname.startsWith(`${e.href}/`)}
+      />
     ));
 
   /** A folder inside a project: click opens or closes it here, double-click opens it on the project page. */
@@ -338,8 +346,19 @@ function useOpenOnHold(holding: boolean, open: () => void) {
   }, [holding]);
 }
 
-/** An item in the tree; it drags to folders of its own project (items in no project don't drag). */
+/**
+ * An item in the tree; it drags to folders of its own project (items in no project don't drag).
+ * While the IDE is open a click opens it as a tab (alt-click: side by side);
+ * cmd/ctrl/shift-click and middle-click still open the page as usual.
+ */
 function EntryRow({ entry, active }: { entry: Entry; active: boolean }) {
+  const ide = useIdeMounted();
+  const openItem = useIdeStore((s) => s.openItem);
+  const onClick = (e: React.MouseEvent) => {
+    if (!ide || entry.kind === "studio" || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    openItem({ kind: entry.kind, id: entry.id, title: entry.title }, { side: e.altKey });
+  };
   const drag = useFolderDraggable(
     `nav-item:${entry.kind}:${entry.id}`,
     {
@@ -353,7 +372,7 @@ function EntryRow({ entry, active }: { entry: Entry; active: boolean }) {
   return (
     <SidebarMenuSubItem ref={drag.setNodeRef} {...drag.pointer} className={cn(drag.isDragging && "opacity-40")}>
       <SidebarMenuSubButton asChild isActive={active}>
-        <Link href={entry.href} title={entry.title || "Untitled"} draggable={false} {...drag.handle}>
+        <Link href={entry.href} title={entry.title || "Untitled"} draggable={false} {...drag.handle} onClick={onClick}>
           <entry.icon strokeWidth={1.8} />
           <span>{entry.title || "Untitled"}</span>
         </Link>

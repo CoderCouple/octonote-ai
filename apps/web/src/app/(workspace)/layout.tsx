@@ -20,6 +20,8 @@ import { UpgradeNudge, WorkspaceBadgeSetting } from "@/features/billing";
 import { FeedbackProvider } from "@/features/feedback";
 import { AppAnalyticsGate } from "@/lib/product-analytics/app-analytics-gate";
 import { ChatPanel, ChatProvider, ChatToggle } from "@/features/chat";
+// By path, not the barrel: the barrel brings the IDE's editors along.
+import { IdeTerminalButton } from "@/features/ide/terminal-button";
 
 /** App pages never belong in search results. */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -67,12 +69,13 @@ export default async function WorkspaceLayout({
         user={me.user}
       />
       <SidebarInset>
-        {/* Slim top bar: sidebar toggle, where you are, Ask AI and Create. Theme lives in the profile menu. */}
+        {/* Slim top bar: sidebar toggle, where you are, Ask AI, Terminal (in the IDE only) and Create. Theme lives in the profile menu. */}
         <header className="bg-background flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger className="text-muted-foreground hover:text-foreground-strong size-8" />
           <Separator orientation="vertical" className="mr-1 !h-4" />
           <WorkspaceBreadcrumbs workspaceName={active.workspace.name} />
           <ChatToggle />
+          <IdeTerminalButton />
           <CreateButton workspaceId={active.workspace.id} />
         </header>
         <div className="flex-1 overflow-auto">{children}</div>
