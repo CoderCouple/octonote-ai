@@ -80,7 +80,7 @@ export function emailLocalPart(email: string): string {
 export class MeService {
   constructor(
     @Inject(DRIZZLE) private readonly db: Database,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
   ) {}
 
   async sync(

@@ -62,7 +62,7 @@ export class PromotionsService {
     private readonly planLimits: PlanLimitsService,
     private readonly workspaces: WorkspacesService,
     @Inject(STRIPE_CLIENT) private readonly stripe: Stripe | null,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
   ) {}
 
   // --- Using a code ----------------------------------------------------------

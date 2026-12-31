@@ -2,7 +2,7 @@
  * UI preferences for the signed-in user. One row per user, lazy-created on
  * first read so cold-start /me/preferences always returns a usable record.
  */
-import { Injectable, Optional } from "@nestjs/common";
+import { Injectable, Optional, Inject } from "@nestjs/common";
 import { ProductAnalytics } from "../common/product-analytics.service";
 import type { UserPreferenceUpdate } from "../api/v1/request/preferences.request";
 import { NotFound } from "../common/error/error-factory";
@@ -13,7 +13,7 @@ import { toUserPreference, type UserPreference } from "../model/user-preference.
 export class PreferencesService {
   constructor(
     private readonly prefsRepo: UserPreferencesRepository,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
   ) {}
 
   async getOrCreate(userId: string): Promise<UserPreference> {

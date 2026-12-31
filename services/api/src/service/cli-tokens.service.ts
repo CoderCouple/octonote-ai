@@ -2,7 +2,7 @@
  * CLI / agent tokens: create (plaintext returned once), list, revoke, and
  * verify — the auth guards call verify() for `ont_…` bearer tokens.
  */
-import { Injectable, Optional } from "@nestjs/common";
+import { Injectable, Optional, Inject } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
 import { NotFound } from "../common/error/error-factory";
 import { ProductAnalytics } from "../common/product-analytics.service";
@@ -50,7 +50,7 @@ export class CliTokensService {
   constructor(
     private readonly repo: CliTokensRepository,
     private readonly usersRepo: UsersRepository,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
   ) {}
 
   async list(userId: string): Promise<CliTokenDto[]> {

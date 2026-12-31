@@ -56,8 +56,8 @@ export class BillingService {
     @Inject(STRIPE_CLIENT) private readonly stripe: Stripe | null,
     @Inject(BILLING_CONFIG) private readonly config: BillingConfig,
     private readonly promotions: PromotionsService,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
-    @Optional() private readonly partners: PartnersService | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(PartnersService) private readonly partners: PartnersService | null = null,
   ) {}
 
   async summary(workspaceId: string, actorUserId: string): Promise<BillingSummary> {

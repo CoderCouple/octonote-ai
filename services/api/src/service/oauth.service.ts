@@ -12,7 +12,7 @@
  * The consent screen lives on the web app; it approves through this service
  * with the person's own web session.
  */
-import { Injectable, Optional } from "@nestjs/common";
+import { Injectable, Optional, Inject } from "@nestjs/common";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { NotFound } from "../common/error/error-factory";
 import { ProductAnalytics } from "../common/product-analytics.service";
@@ -91,7 +91,7 @@ export class OAuthService {
   constructor(
     private readonly repo: OAuthRepository,
     private readonly users: UsersRepository,
-    @Optional() private readonly analytics: ProductAnalytics | null = null,
+    @Optional() @Inject(ProductAnalytics) private readonly analytics: ProductAnalytics | null = null,
   ) {}
 
   // --- Discovery -----------------------------------------------------------
