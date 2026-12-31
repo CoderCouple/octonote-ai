@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { CreateButton } from "@/components/create-dialog";
-import { WorkspaceBreadcrumbs } from "@/components/workspace-breadcrumbs";
 import { Separator } from "@/components/ui/separator";
 import {
   SidebarInset,
@@ -22,6 +21,7 @@ import { AppAnalyticsGate } from "@/lib/product-analytics/app-analytics-gate";
 import { ChatPanel, ChatProvider, ChatToggle } from "@/features/chat";
 // By path, not the barrel: the barrel brings the IDE's editors along.
 import { IdeTerminalButton } from "@/features/ide/terminal-button";
+import { HideInIde, TopBarIdeActions, TopBarIdeShare, TopBarStart } from "@/features/ide/top-bar";
 import { CommandPalette } from "@/features/command-palette";
 
 /** App pages never belong in search results. */
@@ -70,14 +70,19 @@ export default async function WorkspaceLayout({
         user={me.user}
       />
       <SidebarInset>
-        {/* Slim top bar: sidebar toggle, where you are, Ask AI, Terminal (in the IDE only) and Create. Theme lives in the profile menu. */}
+        {/* Slim top bar: sidebar toggle, where you are, Ask AI, Terminal (in the IDE only) and Create. Theme lives in the profile menu.
+            In the IDE it is the only bar: tabs replace the breadcrumbs, the focused item's tools and Share join it, and Create moves to the tabs' "+". */}
         <header className="bg-background flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger className="text-muted-foreground hover:text-foreground-strong size-8" />
           <Separator orientation="vertical" className="mr-1 !h-4" />
-          <WorkspaceBreadcrumbs workspaceName={active.workspace.name} />
+          <TopBarStart workspaceName={active.workspace.name} />
+          <TopBarIdeActions />
           <ChatToggle />
           <IdeTerminalButton />
-          <CreateButton workspaceId={active.workspace.id} />
+          <TopBarIdeShare />
+          <HideInIde>
+            <CreateButton workspaceId={active.workspace.id} />
+          </HideInIde>
         </header>
         <div className="flex-1 overflow-auto">{children}</div>
         <UpgradeNudge workspaceId={active.workspace.id} />

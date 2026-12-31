@@ -24,6 +24,7 @@ import { NotesPane } from "@/features/notes";
 import { getNoteClientApi } from "@/features/notes/api/notes-client-api";
 import type { Page } from "@/features/notes/types";
 import { StackSplitView } from "@/features/stacks";
+import { TopBarPortal } from "./top-bar";
 import { getStackClientApi } from "@/features/stacks/api/stacks-client-api";
 import { savesSettled } from "@/lib/pending-saves";
 import { useIdeStore, type IdeItem, type IdeKind } from "./ide-store";
@@ -193,6 +194,15 @@ export function ItemView({
           myRole={loaded.data.stack.myRole ?? "viewer"}
           user={user}
           onRename={onRename}
+          // One top bar: the stack's tools and Share join it while its group is focused.
+          chrome={(tools, share) =>
+            active ? (
+              <>
+                <TopBarPortal slot="item">{tools}</TopBarPortal>
+                <TopBarPortal slot="share">{share}</TopBarPortal>
+              </>
+            ) : null
+          }
         />
       );
     case "deck":

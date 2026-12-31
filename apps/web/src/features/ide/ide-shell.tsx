@@ -22,7 +22,7 @@ import {
   Presentation,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,6 +50,7 @@ import {
   type IdeKind,
 } from "./ide-store";
 import { ItemView, useIdeItemQuery } from "./item-view";
+import { TopBarPortal } from "./top-bar";
 
 export const KIND_ICON: Record<IdeKind, LucideIcon> = {
   page: FileText,
@@ -85,6 +86,7 @@ export function IdeShell({
   const split = useIdeStore((s) => s.split);
   const terminalOpen = useIdeStore((s) => s.terminalOpen);
   const historyOpen = useIdeStore((s) => s.historyOpen);
+  const focusedIndex = useIdeStore((s) => s.focused);
   const ready = useIdeStore((s) => s.workspaceId === workspaceId);
   const focusedItem = useIdeStore(selectFocusedItem);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -116,6 +118,19 @@ export function IdeShell({
 
   return (
     <div className="relative flex h-full min-h-0">
+      {/* The IDE has no bars of its own: tabs, side-by-side, History and Share
+          live in the app's top bar (features/ide/top-bar.tsx). */}
+      <TopBarPortal slot="tabs">
+        {groups.map((g, i) => (
+          <Fragment key={g.id}>
+            {i === 1 ? <span aria-hidden className="bg-border mx-1 h-5 w-px shrink-0" /> : null}
+            <TabStrip index={i} focused={focusedIndex === i} two={two} workspaceId={workspaceId} panelId={`ide-panel-${g.id}`} />
+          </Fragment>
+        ))}
+      </TopBarPortal>
+      <TopBarPortal slot="actions">
+        <GroupActions />
+      </TopBarPortal>
       <div className="flex min-w-0 flex-1 flex-col">
         <div ref={areaRef} className="flex min-h-0 flex-1 max-md:flex-col">
           {/* Keyed by the group's id, so the second group moving left keeps its editor. */}
@@ -237,13 +252,6 @@ function EditorGroup({
       onPointerDownCapture={() => focusGroup(index)}
       onFocusCapture={() => focusGroup(index)}
     >
-      <TabStrip
-        index={index}
-        focused={focused}
-        two={two}
-        workspaceId={workspaceId}
-        panelId={panelId}
-      />
       {/* Absolutely filled, so editors that size to h-full get a definite height. */}
       <div
         id={panelId}
@@ -363,9 +371,7 @@ function TabStrip({
   const activate = useIdeStore((s) => s.activate);
   const closeTab = useIdeStore((s) => s.closeTab);
   const openItem = useIdeStore((s) => s.openItem);
-  const toggleHistory = useIdeStore((s) => s.toggleHistory);
-  const historyOpen = useIdeStore((s) => s.historyOpen);
-  const activeItem = group.tabs.find((t) => t.id === group.active) ?? null;
+  const focusGroup = useIdeStore((s) => s.focusGroup);
   const listRef = useRef<HTMLDivElement>(null);
 
   const tabEls = () =>
@@ -401,50 +407,63 @@ function TabStrip({
   };
 
   return (
-    <div className="bg-background flex h-12 shrink-0 items-center gap-1 border-b px-2">
-      <div className="flex min-w-0 flex-1 items-center gap-0.5">
-        <div
-          ref={listRef}
-          role="tablist"
-          aria-label={two ? `Open items, group ${index + 1}` : "Open items"}
-          onKeyDown={onKeyDown}
-          className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-        >
-          {group.tabs.map((tab) => (
-            <Tab
-              key={tab.id}
-              tab={tab}
-              domId={tabDomId(group.id, tab.id)}
-              panelId={panelId}
-              active={tab.id === group.active}
-              dim={!focused && two}
-              onActivate={() => activate(index, tab.id)}
-              onClose={() => closeTab(index, tab.id)}
-              onSide={() => openItem(tab, { side: true })}
-            />
-          ))}
-        </div>
-        {/* Outside the tablist: only tabs belong in it. */}
-        <NewItemMenu
-          workspaceId={workspaceId}
-          onCreated={(item) => openItem(item)}
-        />
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {activeItem ? (
-          <IconButton
-            label={two ? "Move to the other side" : "Open side by side"}
-            icon={Columns2}
-            onClick={() => openItem(activeItem, { side: true })}
+    <div
+      className={cn("flex min-w-0 items-center gap-0.5", !focused && two && "opacity-80")}
+      onPointerDownCapture={() => focusGroup(index)}
+    >
+      <div
+        ref={listRef}
+        role="tablist"
+        aria-label={two ? `Open items, group ${index + 1}` : "Open items"}
+        onKeyDown={onKeyDown}
+        className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+      >
+        {group.tabs.map((tab) => (
+          <Tab
+            key={tab.id}
+            tab={tab}
+            domId={tabDomId(group.id, tab.id)}
+            panelId={panelId}
+            active={tab.id === group.active}
+            dim={!focused && two}
+            onActivate={() => activate(index, tab.id)}
+            onClose={() => closeTab(index, tab.id)}
+            onSide={() => openItem(tab, { side: true })}
           />
-        ) : null}
-        {/* One History button, on the right-most strip. */}
-        {index === (two ? 1 : 0) ? (
-          <HistoryButton open={historyOpen} onClick={toggleHistory} />
-        ) : null}
-        {activeItem ? <TabShare item={activeItem} /> : null}
+        ))}
       </div>
+      {/* Outside the tablist: only tabs belong in it. */}
+      <NewItemMenu
+        workspaceId={workspaceId}
+        onCreated={(item) => openItem(item)}
+      />
     </div>
+  );
+}
+
+/** Side by side and History for the focused group, then Share in its own slot. */
+function GroupActions() {
+  const two = useIdeStore((s) => s.groups.length === 2);
+  const activeItem = useIdeStore(selectFocusedItem);
+  const openItem = useIdeStore((s) => s.openItem);
+  const toggleHistory = useIdeStore((s) => s.toggleHistory);
+  const historyOpen = useIdeStore((s) => s.historyOpen);
+  return (
+    <>
+      {activeItem ? (
+        <IconButton
+          label={two ? "Move to the other side" : "Open side by side"}
+          icon={Columns2}
+          onClick={() => openItem(activeItem, { side: true })}
+        />
+      ) : null}
+      <HistoryButton open={historyOpen} onClick={toggleHistory} />
+      {activeItem ? (
+        <TopBarPortal slot="share">
+          <TabShare item={activeItem} />
+        </TopBarPortal>
+      ) : null}
+    </>
   );
 }
 

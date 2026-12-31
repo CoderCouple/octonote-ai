@@ -49,7 +49,7 @@ function extractText(content: unknown): string {
  * `{ blocks: [...] }` for read-only wrappers, but older rows are the
  * bare array. Handle both.
  */
-function toBlockArray(document: unknown): unknown[] {
+export function toBlockArray(document: unknown): unknown[] {
   if (Array.isArray(document)) return document;
   if (
     document &&
@@ -145,4 +145,16 @@ export function metadataLine(input: {
     );
   }
   return parts.join(" · ");
+}
+
+/**
+ * True when the note opens with a level-1 heading (what agents and pasted
+ * markdown usually start with). The editor then skips its big title, which
+ * would only repeat it; the title stays in the bar above.
+ */
+export function startsWithTitleHeading(document: unknown): boolean {
+  const first = toBlockArray(document)[0] as
+    | { type?: unknown; props?: { level?: unknown } }
+    | undefined;
+  return first?.type === "heading" && Number(first.props?.level ?? 1) === 1;
 }

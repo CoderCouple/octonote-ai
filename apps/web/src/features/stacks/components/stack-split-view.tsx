@@ -4,12 +4,7 @@
  * A stack: its note and canvas side by side, or either one alone.
  * The chosen view persists as the stack's `settings.defaultView`.
  */
-import {
-  Columns2,
-  FileText,
-  LayoutGrid,
-  Rows2,
-} from "lucide-react";
+import { Columns2, FileText, LayoutGrid, Rows2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EditableTitle } from "@/components/editable-title";
@@ -40,6 +35,11 @@ interface StackSplitViewProps {
   user?: CommentAuthor | null;
   /** Called after a rename is saved (the IDE's tab follows it). */
   onRename?: (title: string) => void;
+  /**
+   * The IDE has one top bar: given this, the stack draws no header and hands
+   * its tools (layout switch, Make deck, badge) and Share to it instead.
+   */
+  chrome?: (tools: React.ReactNode, share: React.ReactNode) => React.ReactNode;
 }
 
 export function StackSplitView({
@@ -51,6 +51,7 @@ export function StackSplitView({
   leading,
   user,
   onRename,
+  chrome,
 }: StackSplitViewProps) {
   const editable = can.edit(myRole);
   const [view, setView] = useState<StackView>(
@@ -78,64 +79,82 @@ export function StackSplitView({
     }
   }
 
+  const layoutSwitch = (
+    <ToggleGroup
+      type="single"
+      size="sm"
+      variant="outline"
+      value={view}
+      onValueChange={(v) => v && changeView(v as StackView)}
+      aria-label="Layout"
+    >
+      <ToggleGroupItem value="notes" aria-label="Note only">
+        <FileText className="size-3.5" />
+      </ToggleGroupItem>
+      <ToggleGroupItem value="split" aria-label="Note and canvas together">
+        {/* Phones held upright stack the panes, so the icon follows. */}
+        <Columns2 className="size-3.5 max-md:portrait:hidden" />
+        <Rows2 className="hidden size-3.5 max-md:portrait:block" />
+      </ToggleGroupItem>
+      <ToggleGroupItem value="canvas" aria-label="Canvas only">
+        <LayoutGrid className="size-3.5" />
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+  const tools = (
+    <>
+      {chrome ? layoutSwitch : null}
+      {editable ? (
+        <MakeDeckButton
+          kind="stack"
+          id={stack.id}
+          title={name}
+          workspaceId={stack.workspaceId}
+          projectId={stack.projectId}
+        />
+      ) : null}
+      <PublishedViaBadge kind="stack" id={stack.id} />
+    </>
+  );
+  const share = (
+    <ShareDialog
+      kind="stack"
+      id={stack.id}
+      title={name}
+      myRole={myRole}
+      initialLinkAccess={stack.linkAccess}
+      initialLinkRole={stack.linkRole}
+    />
+  );
+
   const showNote = view === "notes" || view === "split";
   const showCanvas = view === "canvas" || view === "split";
 
   return (
     <div className="flex h-full flex-col">
-      <FocusHeader
-        leading={leading}
-        icon={Columns2}
-        title={
-          editable ? (
-            <EditableTitle
-              value={name}
-              onSave={rename}
-              placeholder="Untitled stack"
-            />
-          ) : (
-            <span className="truncate text-sm font-medium">{name}</span>
-          )
-        }
-        center={
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            value={view}
-            onValueChange={(v) => v && changeView(v as StackView)}
-            aria-label="Layout"
-          >
-            <ToggleGroupItem value="notes" aria-label="Note only">
-              <FileText className="size-3.5" />
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="split"
-              aria-label="Note and canvas together"
-            >
-              {/* Phones held upright stack the panes, so the icon follows. */}
-              <Columns2 className="size-3.5 max-md:portrait:hidden" />
-              <Rows2 className="hidden size-3.5 max-md:portrait:block" />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="canvas" aria-label="Canvas only">
-              <LayoutGrid className="size-3.5" />
-            </ToggleGroupItem>
-          </ToggleGroup>
-        }
-      >
-        {editable ? (
-          <MakeDeckButton kind="stack" id={stack.id} title={name} workspaceId={stack.workspaceId} projectId={stack.projectId} />
-        ) : null}
-        <PublishedViaBadge kind="stack" id={stack.id} />
-        <ShareDialog
-          kind="stack"
-          id={stack.id}
-          title={name}
-          myRole={myRole}
-          initialLinkAccess={stack.linkAccess}
-          initialLinkRole={stack.linkRole}
-        />
-      </FocusHeader>
+      {chrome ? (
+        chrome(tools, share)
+      ) : (
+        <FocusHeader
+          leading={leading}
+          icon={Columns2}
+          title={
+            editable ? (
+              <EditableTitle
+                value={name}
+                onSave={rename}
+                placeholder="Untitled stack"
+              />
+            ) : (
+              <span className="truncate text-sm font-medium">{name}</span>
+            )
+          }
+          center={layoutSwitch}
+        >
+          {tools}
+          {share}
+        </FocusHeader>
+      )}
       {/* Panes stay mounted across layout changes so the canvas and BlockNote don't reload.
           Split is side by side, except on a phone held upright (narrow + portrait),
           where the panes stack: note on top, canvas below. */}
@@ -150,7 +169,12 @@ export function StackSplitView({
           }
         >
           {note ? (
-            <NotesPane note={note} myRole={myRole} showShare={false} />
+            <NotesPane
+              note={note}
+              myRole={myRole}
+              showShare={false}
+              hideDocumentTitle
+            />
           ) : (
             <Missing label="This stack's note was removed." />
           )}
@@ -165,7 +189,12 @@ export function StackSplitView({
           }
         >
           {canvas ? (
-            <CanvasPane canvas={canvas} myRole={myRole} showShare={false} user={user} />
+            <CanvasPane
+              canvas={canvas}
+              myRole={myRole}
+              showShare={false}
+              user={user}
+            />
           ) : (
             <Missing label="This stack's canvas was removed." />
           )}

@@ -71,3 +71,7 @@ export const tab = (scope: Page | ReturnType<Page["locator"]>, title: string) =>
 /** The single editor, or one of two groups side by side (1-based). */
 export const editorGroup = (page: Page, n?: 1 | 2) =>
   page.getByRole("region", { name: n ? `Editor group ${n}` : "Editor", exact: true });
+
+/** One group's tabs, which live in the app's top bar (1-based; none = the only group). */
+export const groupTabs = (page: Page, n?: 1 | 2) =>
+  page.getByRole("tablist", { name: n ? `Open items, group ${n}` : "Open items", exact: true });

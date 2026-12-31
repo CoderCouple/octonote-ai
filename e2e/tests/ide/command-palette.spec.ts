@@ -3,7 +3,7 @@
  * tab (⌘↵ opens it beside the current one), and offers the IDE's commands.
  */
 import { expect, test } from "../../helpers/fixtures";
-import { editorGroup, makeProject, openIde, tab } from "./_ide";
+import { editorGroup, makeProject, openIde, tab, groupTabs } from "./_ide";
 
 const palette = (page: import("@playwright/test").Page) =>
   page.getByRole("combobox", { name: "Search items and commands" });
@@ -30,8 +30,8 @@ test("⌘K finds an item and opens it as a tab", async ({ page, api, enter }) =>
   await palette(page).fill(canvas.title);
   await expect(page.getByRole("option", { name: new RegExp(canvas.title) })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(tab(editorGroup(page, 2), canvas.title)).toHaveAttribute("aria-selected", "true");
-  await expect(tab(editorGroup(page, 1), note.title)).toBeVisible();
+  await expect(tab(groupTabs(page, 2), canvas.title)).toHaveAttribute("aria-selected", "true");
+  await expect(tab(groupTabs(page, 1), note.title)).toBeVisible();
 });
 
 test("the sidebar's Search row opens the same palette, with the IDE's commands", async ({ page, api, enter }) => {

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { EditableTitle } from "@/components/editable-title";
 import { FocusHeader } from "@/components/focus-header";
 import { NoteTitle } from "./note-title";
+import { startsWithTitleHeading } from "../lib/derive-published-meta";
 import { SaveIndicator, type SaveState } from "@/components/save-indicator";
 import { Toggle } from "@/components/ui/toggle";
 import {
@@ -35,6 +36,11 @@ interface NotesPaneProps {
   leading?: React.ReactNode;
   /** Called after a rename is saved (the IDE's tab follows it). */
   onRename?: (title: string) => void;
+  /**
+   * Skip the big title in the page (a stack's note: the pane bar already
+   * names it). It is also skipped when the note opens with its own H1.
+   */
+  hideDocumentTitle?: boolean;
 }
 
 export function NotesPane({
@@ -43,6 +49,7 @@ export function NotesPane({
   showShare = true,
   leading,
   onRename,
+  hideDocumentTitle = false,
 }: NotesPaneProps) {
   const editable = can.edit(myRole);
   const [raw, setRaw] = useState(false);
@@ -53,6 +60,10 @@ export function NotesPane({
     editorApi.current = api;
   }, []);
   const { style: typographyStyle } = useNoteTypography();
+  // Decided once from the loaded note, so typing a heading doesn't make the title jump.
+  const [skipTitle] = useState(
+    () => hideDocumentTitle || startsWithTitleHeading(note.document),
+  );
 
   async function rename(next: string) {
     const prev = title;
@@ -116,7 +127,13 @@ export function NotesPane({
           </TooltipContent>
         </Tooltip>
         {showShare && editable ? (
-          <MakeDeckButton kind="page" id={note.id} title={title} workspaceId={note.workspaceId} projectId={note.projectId} />
+          <MakeDeckButton
+            kind="page"
+            id={note.id}
+            title={title}
+            workspaceId={note.workspaceId}
+            projectId={note.projectId}
+          />
         ) : null}
         {showShare ? (
           <ShareDialog
@@ -144,27 +161,31 @@ export function NotesPane({
           onSaveStateChange={setSaveState}
           onEditorReady={onEditorReady}
           header={
-            <div className="mx-auto max-w-[calc(var(--reader-content-width)+108px)] px-[54px] pt-12 pb-6">
-              <NoteTitle
-                value={title}
-                editable={editable}
-                onChange={setTitle}
-                onPasteBody={(markdown) =>
-                  editorApi.current?.insertMarkdownAtStart(markdown)
-                }
-                onSave={async (next) => {
-                  setTitle(next);
-                  try {
-                    await updateNoteClientApi(note.id, { title: next });
-                    onRename?.(next);
-                  } catch (err) {
-                    toast.error(
-                      err instanceof Error ? err.message : "Couldn't rename.",
-                    );
+            skipTitle ? (
+              <div aria-hidden className="pt-12" />
+            ) : (
+              <div className="mx-auto max-w-[calc(var(--reader-content-width)+108px)] px-[54px] pt-12 pb-6">
+                <NoteTitle
+                  value={title}
+                  editable={editable}
+                  onChange={setTitle}
+                  onPasteBody={(markdown) =>
+                    editorApi.current?.insertMarkdownAtStart(markdown)
                   }
-                }}
-              />
-            </div>
+                  onSave={async (next) => {
+                    setTitle(next);
+                    try {
+                      await updateNoteClientApi(note.id, { title: next });
+                      onRename?.(next);
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error ? err.message : "Couldn't rename.",
+                      );
+                    }
+                  }}
+                />
+              </div>
+            )
           }
         />
       </div>
