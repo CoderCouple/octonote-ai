@@ -50,14 +50,20 @@ export function restoreVersionApi(versionId: string, itemIds?: string[]) {
 }
 
 /**
- * Bring one item back to an older revision: a normal content save of that
- * revision's document on top of the current one, so it bumps the revision and
- * a change made meanwhile is refused with 409 instead of being overwritten.
+ * Whether the API can restore one item to one of its own revisions. That has
+ * to be a server endpoint: the server first marks the newest snapshot as
+ * kept (saves within a few minutes share one snapshot, so a plain save of the
+ * old document would overwrite the latest edits in history). Until history-api
+ * ships `POST /<kind>/:id/revisions/:rev/restore`, the drawer only restores
+ * through saved versions (POST /versions/:id/restore, which does this).
  */
-export function restoreRevisionApi(kind: RevisedKind, id: string, content: RevisionContent, baseRevision: number) {
-  return restoreApi.patch<{ revision?: number }>(`/${SEGMENT[kind]}/${id}`, {
-    document: content.document,
-    ...(kind === "page" && typeof content.contentMd === "string" ? { contentMd: content.contentMd } : {}),
-    baseRevision,
-  });
+export const SINGLE_REVISION_RESTORE = false;
+
+/**
+ * Bring one item back to an older revision. `baseRevision` is the revision
+ * the person was looking at as "now": a change made meanwhile is refused with
+ * 409 instead of being overwritten.
+ */
+export function restoreRevisionApi(kind: RevisedKind, id: string, revision: number, baseRevision: number) {
+  return restoreApi.post<{ revision: number }>(`/${SEGMENT[kind]}/${id}/revisions/${revision}/restore`, { baseRevision });
 }

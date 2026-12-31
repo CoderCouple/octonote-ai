@@ -6,18 +6,33 @@
  * item as it was (with what changed since marked on the page), and restore
  * the whole version or just this item. Restoring is a normal save, so open
  * editors reload in place and it can be undone from here again.
+ *
+ * A stack has no history of its own: its note and canvas each keep theirs,
+ * and a version lists them as a page and a canvas carrying `stackId`.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@octonote/api-client";
 import { ChevronLeft, FileText, Layers, PenLine, Presentation, Shapes, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clientApi } from "@/lib/api/client-fetch";
+import { followLive } from "@/lib/live/live-hub";
 import { cn } from "@/lib/utils";
 import {
+  SINGLE_REVISION_RESTORE,
   getRevisionApi,
   historyKeys,
   listRevisionsApi,
@@ -28,18 +43,44 @@ import {
 } from "../api";
 import { contentLines, diffLines, diffStats, type DiffOp } from "../lib/diff";
 import { relativeTime, whoLabel } from "../lib/format";
-import type { HistoryItemRef, RevisedKind, Revision, Version, VersionItem, VersionItemKind } from "../types";
+import type { HistoryItemRef, OpenItemKind, RevisedKind, Revision, Version, VersionItem } from "../types";
 
 type AccessRole = "owner" | "editor" | "viewer";
 
-const KIND_WORD: Record<VersionItemKind, string> = { page: "note", canvas: "canvas", deck: "deck", stack: "stack" };
-const KIND_ICON: Record<VersionItemKind, typeof FileText> = { page: FileText, canvas: Shapes, deck: Presentation, stack: Layers };
-const ITEM_SEGMENT: Record<VersionItemKind, string> = { page: "pages", canvas: "canvases", deck: "decks", stack: "stacks" };
+const KIND_WORD: Record<OpenItemKind, string> = { page: "note", canvas: "canvas", deck: "deck", stack: "stack" };
+const KIND_ICON: Record<RevisedKind, typeof FileText> = { page: FileText, canvas: Shapes, deck: Presentation };
+const ITEM_SEGMENT: Record<OpenItemKind, string> = { page: "pages", canvas: "canvases", deck: "decks", stack: "stacks" };
 
-const isRevised = (kind: VersionItemKind): kind is RevisedKind => kind !== "stack";
+/** While the drawer is open its lists refresh this often (this tab's own autosaves never come over the live stream). */
+const REFRESH_MS = 15_000;
+
 const canEdit = (role: AccessRole | undefined) => role === "owner" || role === "editor";
 
-type Selection = { type: "version"; version: Version } | { type: "revision"; revision: Revision };
+/** One item with revisions: the open note/canvas/deck, or one half of the open stack. */
+interface Target {
+  kind: RevisedKind;
+  id: string;
+  /** Shown for a stack's halves ("Note", "Canvas"); null for a lone item. */
+  part: string | null;
+}
+
+type Selection = { type: "version"; version: Version } | { type: "revision"; target: Target; revision: Revision };
+
+const selectionKey = (s: Selection) => (s.type === "version" ? `v:${s.version.id}` : `r:${s.target.id}:${s.revision.revision}`);
+
+/** The open item's entries in a version: itself, or a stack's note and canvas. */
+function itemsInVersion(version: Version, item: HistoryItemRef): VersionItem[] {
+  return item.kind === "stack" ? version.items.filter((i) => i.stackId === item.id) : version.items.filter((i) => i.id === item.id);
+}
+
+function revisionsQuery(target: Target) {
+  return {
+    queryKey: historyKeys.revisions(target.kind, target.id),
+    queryFn: () => listRevisionsApi(target.kind, target.id),
+    refetchInterval: REFRESH_MS,
+    refetchOnWindowFocus: true,
+  } as const;
+}
 
 export interface HistoryDrawerProps {
   /** The project the open item is in; null for a standalone item (no project versions then). */
@@ -50,20 +91,65 @@ export interface HistoryDrawerProps {
 }
 
 export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) {
+  const qc = useQueryClient();
   const [selected, setSelected] = useState<Selection | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const detailRef = useRef<HTMLParagraphElement>(null);
+  const rowRefs = useRef(new Map<string, HTMLButtonElement>());
+  /** The row to focus again after Back; null = the heading. */
+  const returnTo = useRef<string | null>(null);
+  const firstRender = useRef(true);
+
+  // Opening moves focus into the drawer; closing gives it back (normally to the History button).
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    headingRef.current?.focus();
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
 
   // A different tab shows its own history.
-  useEffect(() => setSelected(null), [item?.id, projectId]);
-
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (selected) setSelected(null);
-      else onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selected, onClose]);
+    returnTo.current = null;
+    setSelected(null);
+  }, [item?.id, projectId]);
+
+  // Keep focus on something visible as the view changes: the detail title, or the row it came from.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    if (selected) detailRef.current?.focus();
+    else (returnTo.current ? rowRefs.current.get(returnTo.current) : null)?.focus() ?? headingRef.current?.focus();
+  }, [selected]);
+
+  const open = useCallback((s: Selection) => {
+    returnTo.current = selectionKey(s);
+    setSelected(s);
+  }, []);
+  const back = useCallback(() => setSelected(null), []);
+  const afterRestore = useCallback(() => {
+    returnTo.current = null;
+    setSelected(null);
+  }, []);
+  const setRowRef = useCallback(
+    (key: string) => (el: HTMLButtonElement | null) => {
+      if (el) rowRefs.current.set(key, el);
+      else rowRefs.current.delete(key);
+    },
+    [],
+  );
+
+  // Escape only when focus is in the drawer, so it never steals one meant for the editor, canvas or a popover.
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (selected) back();
+    else onClose();
+  };
 
   const me = useQuery({
     queryKey: ["me", "id"],
@@ -76,11 +162,12 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
     enabled: !!projectId,
     staleTime: 60_000,
   });
-  // A standalone item: its own role decides whether it can be restored.
+  // A standalone item: its own role decides whether it can be restored. A stack: also the ids of its pair.
   const itemMeta = useQuery({
-    queryKey: ["history", "item-role", item?.kind, item?.id],
-    queryFn: () => clientApi.get<{ myRole?: AccessRole }>(`/${ITEM_SEGMENT[item!.kind]}/${item!.id}`),
-    enabled: !projectId && !!item,
+    queryKey: ["history", "item-meta", item?.kind, item?.id],
+    queryFn: () =>
+      clientApi.get<{ myRole?: AccessRole; noteId?: string | null; canvasId?: string | null }>(`/${ITEM_SEGMENT[item!.kind]}/${item!.id}`),
+    enabled: !!item && (!projectId || item.kind === "stack"),
     staleTime: 60_000,
   });
 
@@ -90,25 +177,41 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
   const canEditItem = canEditProject || canEdit(itemMeta.data?.myRole);
   const projectName = project.data?.project.name;
 
+  const targets = useMemo<Target[]>(() => {
+    if (!item) return [];
+    if (item.kind !== "stack") return [{ kind: item.kind, id: item.id, part: null }];
+    const pair = itemMeta.data;
+    const list: Target[] = [];
+    if (pair?.noteId) list.push({ kind: "page", id: pair.noteId, part: "Note" });
+    if (pair?.canvasId) list.push({ kind: "canvas", id: pair.canvasId, part: "Canvas" });
+    return list;
+  }, [item, itemMeta.data]);
+
+  // Changes made elsewhere (another tab, the CLI, an agent) refresh the open item's revisions at once.
+  useEffect(() => {
+    const offs = targets.map((t) =>
+      followLive(t.id, () => {
+        void qc.invalidateQueries({ queryKey: historyKeys.revisions(t.kind, t.id) });
+      }),
+    );
+    return () => offs.forEach((off) => off());
+  }, [targets, qc]);
+
   const versions = useQuery({
     queryKey: historyKeys.versions(projectId ?? ""),
     queryFn: () => listVersionsApi(projectId!),
     enabled: !!projectId,
+    refetchOnWindowFocus: true,
   });
-  const revisedItem = item && isRevised(item.kind) ? { kind: item.kind, id: item.id } : null;
-  const revisions = useQuery({
-    queryKey: historyKeys.revisions(revisedItem?.kind ?? "page", revisedItem?.id ?? ""),
-    queryFn: () => listRevisionsApi(revisedItem!.kind, revisedItem!.id),
-    enabled: !!revisedItem,
-  });
-  const currentRevision = revisions.data?.[0]?.revision ?? null;
 
   return (
     <aside
       aria-label="History"
+      onKeyDown={onKeyDown}
       className={cn(
-        "bg-popover text-popover-foreground border-border fixed right-3 bottom-3 z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
-        "top-[calc(env(safe-area-inset-top,0px)+3.75rem)] w-[min(420px,calc(100vw-1.5rem))]",
+        "bg-popover text-popover-foreground border-border fixed right-3 z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
+        // Under the top bar (3rem) and the tab strip (3rem), so the tab strip's History, side-by-side and Share stay usable.
+        "top-[calc(env(safe-area-inset-top,0px)+6.75rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] w-[min(420px,calc(100vw-1.5rem))]",
         "animate-in slide-in-from-right-4 fade-in-0 duration-200",
       )}
     >
@@ -117,15 +220,17 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
           <Button
             variant="ghost"
             size="icon"
-            className="text-muted-foreground hover:text-foreground-strong -ml-2 size-8 shrink-0 rounded-lg"
+            className="text-muted-foreground hover:text-foreground-strong hover:bg-accent -ml-2 size-8 shrink-0 rounded-lg"
             aria-label="Back to history"
-            onClick={() => setSelected(null)}
+            onClick={back}
           >
             <ChevronLeft className="size-4" />
           </Button>
         ) : null}
         <div className="min-w-0 flex-1">
-          <h2 className="text-foreground-strong text-sm font-semibold">History</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-foreground-strong text-sm font-semibold outline-none">
+            History
+          </h2>
           <p className="text-muted-foreground truncate text-xs">
             {projectId
               ? `${projectName ?? (project.isError ? "Project" : "…")} · whole project`
@@ -137,7 +242,7 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
         <Button
           variant="ghost"
           size="icon"
-          className="text-muted-foreground hover:text-foreground-strong -mr-2 size-8 shrink-0 rounded-lg"
+          className="text-muted-foreground hover:text-foreground-strong hover:bg-accent -mr-2 size-8 shrink-0 rounded-lg"
           aria-label="Close history"
           onClick={onClose}
         >
@@ -148,14 +253,16 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {selected ? (
           <SelectionDetail
+            key={selectionKey(selected)}
+            titleRef={detailRef}
             selection={selected}
             item={item}
+            targets={targets}
             projectId={projectId}
             myUserId={myUserId}
-            currentRevision={currentRevision}
             canRestoreProject={canEditProject}
             canRestoreItem={canEditItem}
-            onDone={() => setSelected(null)}
+            onDone={afterRestore}
           />
         ) : (
           <div className="flex flex-col gap-6 px-4 py-4">
@@ -166,40 +273,45 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
                   query={versions}
                   empty={canEditProject ? "No versions yet. Save one to mark a point you can come back to." : "No versions yet."}
                   render={(list) =>
-                    list.map((v) => (
-                      <Row
-                        key={v.id}
-                        title={v.message || "Untitled version"}
-                        meta={`${whoLabel(v.createdBy, v.via, v.agent, myUserId)} · ${relativeTime(v.createdAt)}`}
-                        onClick={() => setSelected({ type: "version", version: v })}
-                      />
-                    ))
+                    list.map((v) => {
+                      const s: Selection = { type: "version", version: v };
+                      return (
+                        <Row
+                          key={v.id}
+                          buttonRef={setRowRef(selectionKey(s))}
+                          title={v.message || "Untitled version"}
+                          meta={`${whoLabel(v.createdBy, v.via, v.agent, myUserId)} · ${relativeTime(v.createdAt)}`}
+                          onClick={() => open(s)}
+                        />
+                      );
+                    })
                   }
                 />
               </Section>
             ) : null}
             {item ? (
-              revisedItem ? (
+              item.kind === "stack" && targets.length === 0 ? (
                 <Section title={`${item.title || "Untitled"} · recent changes`}>
-                  <QueryList
-                    query={revisions}
-                    empty={`No saved changes to this ${KIND_WORD[item.kind]} yet.`}
-                    render={(list) =>
-                      list.map((r, i) => (
-                        <Row
-                          key={r.revision}
-                          title={i === 0 ? "Current version" : `Change ${r.revision}`}
-                          meta={`${whoLabel(r.savedBy, r.via, r.agent, myUserId)} · ${relativeTime(r.savedAt)}`}
-                          onClick={() => setSelected({ type: "revision", revision: r })}
-                        />
-                      ))
-                    }
-                  />
+                  {itemMeta.isError ? (
+                    <p className="text-muted-foreground px-2 py-1 text-sm">{errorText(itemMeta.error, "Couldn't load history.")}</p>
+                  ) : itemMeta.isPending ? (
+                    <ListSkeleton />
+                  ) : (
+                    <p className="text-muted-foreground px-2 py-1 text-sm">No saved changes to this stack yet.</p>
+                  )}
                 </Section>
               ) : (
-                <p className="text-muted-foreground text-xs">
-                  A stack&apos;s changes are kept on its note and canvas: open either to see them.
-                </p>
+                targets.map((t) => (
+                  <RevisionList
+                    key={t.id}
+                    target={t}
+                    title={`${item.title || "Untitled"}${t.part ? ` · ${t.part.toLowerCase()}` : ""} · recent changes`}
+                    empty={`No saved changes to this ${t.part ? t.part.toLowerCase() : KIND_WORD[item.kind]} yet.`}
+                    myUserId={myUserId}
+                    setRowRef={setRowRef}
+                    onOpen={open}
+                  />
+                ))
               )
             ) : null}
             {!projectId && !item ? (
@@ -250,7 +362,7 @@ function SaveVersionForm({ projectId }: { projectId: string }) {
           <PenLine className="size-3.5" />
           Start a draft
         </Button>
-        <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">Coming soon</span>
+        <span className="bg-accent text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">Coming soon</span>
       </div>
     </form>
   );
@@ -268,6 +380,59 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
+function RevisionList({
+  target,
+  title,
+  empty,
+  myUserId,
+  setRowRef,
+  onOpen,
+}: {
+  target: Target;
+  title: string;
+  empty: string;
+  myUserId: string | null;
+  setRowRef: (key: string) => (el: HTMLButtonElement | null) => void;
+  onOpen: (s: Selection) => void;
+}) {
+  const revisions = useQuery(revisionsQuery(target));
+  return (
+    <Section title={title}>
+      <QueryList
+        query={revisions}
+        empty={empty}
+        render={(list) =>
+          list.map((r, i) => {
+            const s: Selection = { type: "revision", target, revision: r };
+            return (
+              <Row
+                key={r.revision}
+                buttonRef={setRowRef(selectionKey(s))}
+                title={i === 0 ? "Current version" : `Change ${r.revision}`}
+                meta={`${whoLabel(r.savedBy, r.via, r.agent, myUserId)} · ${relativeTime(r.savedAt)}`}
+                onClick={() => onOpen(s)}
+              />
+            );
+          })
+        }
+      />
+    </Section>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="flex flex-col gap-2 px-2 py-1" aria-busy="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="flex flex-col gap-1.5 py-1">
+          <Skeleton className="h-3.5 w-2/3" />
+          <Skeleton className="h-3 w-1/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function QueryList<T>({
   query,
   empty,
@@ -277,22 +442,12 @@ function QueryList<T>({
   empty: string;
   render: (list: T[]) => ReactNode;
 }) {
-  if (query.isPending)
-    return (
-      <div className="flex flex-col gap-2 px-2 py-1" aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="flex flex-col gap-1.5 py-1">
-            <Skeleton className="h-3.5 w-2/3" />
-            <Skeleton className="h-3 w-1/3" />
-          </div>
-        ))}
-      </div>
-    );
-  if (query.isError)
+  if (query.isPending) return <ListSkeleton />;
+  if (query.isError && !query.data)
     return (
       <div className="text-muted-foreground flex items-center gap-2 px-2 py-1 text-sm">
         <span>{errorText(query.error, "Couldn't load history.")}</span>
-        <Button variant="ghost" size="sm" className="h-7 rounded-lg px-2" onClick={() => void query.refetch()}>
+        <Button variant="ghost" size="sm" className="hover:bg-accent h-7 rounded-lg px-2" onClick={() => void query.refetch()}>
           Try again
         </Button>
       </div>
@@ -301,12 +456,23 @@ function QueryList<T>({
   return <>{render(query.data)}</>;
 }
 
-function Row({ title, meta, onClick }: { title: string; meta: string; onClick: () => void }) {
+function Row({
+  title,
+  meta,
+  onClick,
+  buttonRef,
+}: {
+  title: string;
+  meta: string;
+  onClick: () => void;
+  buttonRef?: (el: HTMLButtonElement | null) => void;
+}) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick}
-      className="hover:bg-muted focus-visible:bg-muted flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-2 text-left outline-none"
+      className="hover:bg-accent focus-visible:bg-accent focus-visible:ring-ring flex w-full flex-col items-start gap-0.5 rounded-lg px-2 py-2 text-left outline-none focus-visible:ring-2"
     >
       <span className="text-foreground-strong w-full truncate text-sm">{title}</span>
       <span className="text-muted-foreground w-full truncate text-xs">{meta}</span>
@@ -317,20 +483,22 @@ function Row({ title, meta, onClick }: { title: string; meta: string; onClick: (
 // --- A selected version or revision ------------------------------------------
 
 function SelectionDetail({
+  titleRef,
   selection,
   item,
+  targets,
   projectId,
   myUserId,
-  currentRevision,
   canRestoreProject,
   canRestoreItem,
   onDone,
 }: {
+  titleRef: Ref<HTMLParagraphElement>;
   selection: Selection;
   item: HistoryItemRef | null;
+  targets: Target[];
   projectId: string | null;
   myUserId: string | null;
-  currentRevision: number | null;
   canRestoreProject: boolean;
   canRestoreItem: boolean;
   onDone: () => void;
@@ -339,21 +507,23 @@ function SelectionDetail({
   const [confirm, setConfirm] = useState<"version" | "item" | null>(null);
 
   const version = selection.type === "version" ? selection.version : null;
-  const versionItem: VersionItem | undefined = version && item ? version.items.find((i) => i.id === item.id) : undefined;
-  // Which revision of the open item to preview.
-  const previewRevision = selection.type === "revision" ? selection.revision.revision : (versionItem?.revision ?? null);
-  const previewKind = item && isRevised(item.kind) ? item.kind : null;
+  const revisionTarget = selection.type === "revision" ? selection.target : null;
+  // The open item's entries in this version (a stack has two: its note and canvas).
+  const versionParts = useMemo(() => (version && item ? itemsInVersion(version, item) : []), [version, item]);
+
+  const targetRevisions = useQuery({ ...revisionsQuery(revisionTarget ?? { kind: "page", id: "", part: null }), enabled: !!revisionTarget });
+  const currentRevision = targetRevisions.data?.[0]?.revision ?? null;
+  const isCurrent = selection.type === "revision" && selection.revision.revision === currentRevision;
 
   const restore = useMutation({
     mutationFn: async (scope: "version" | "item") => {
-      if (version) return restoreVersionApi(version.id, scope === "item" && item ? [item.id] : undefined);
-      // A single revision: save its content on top of the current one.
-      if (!item || !previewKind || previewRevision === null || currentRevision === null) throw new Error("Nothing to restore.");
-      const content = await qc.fetchQuery({
-        queryKey: historyKeys.revision(previewKind, item.id, previewRevision),
-        queryFn: () => getRevisionApi(previewKind, item.id, previewRevision),
-      });
-      return restoreRevisionApi(previewKind, item.id, content, currentRevision);
+      if (version) return restoreVersionApi(version.id, scope === "item" ? versionParts.map((p) => p.id) : undefined);
+      if (!revisionTarget || selection.type !== "revision") throw new Error("Nothing to restore.");
+      // Restore on top of what's there now, not what the list showed when it was loaded.
+      const fresh = await qc.fetchQuery({ ...revisionsQuery(revisionTarget), staleTime: 0 });
+      const base = fresh[0]?.revision;
+      if (base === undefined) throw new Error("Nothing to restore.");
+      return restoreRevisionApi(revisionTarget.kind, revisionTarget.id, selection.revision.revision, base);
     },
     onSuccess: (_res, scope) => {
       void qc.invalidateQueries({ queryKey: historyKeys.all });
@@ -370,20 +540,34 @@ function SelectionDetail({
   });
 
   const title =
-    selection.type === "version" ? selection.version.message || "Untitled version" : previewRevision === currentRevision ? "Current version" : `Change ${previewRevision}`;
+    selection.type === "version"
+      ? selection.version.message || "Untitled version"
+      : `${selection.target.part ? `${selection.target.part} · ` : ""}${isCurrent ? "Current version" : `Change ${selection.revision.revision}`}`;
   const meta =
     selection.type === "version"
       ? `${whoLabel(selection.version.createdBy, selection.version.via, selection.version.agent, myUserId)} · ${relativeTime(selection.version.createdAt)}`
       : `${whoLabel(selection.revision.savedBy, selection.revision.via, selection.revision.agent, myUserId)} · ${relativeTime(selection.revision.savedAt)}`;
 
-  const isCurrent = selection.type === "revision" && previewRevision === currentRevision;
   const canRestoreVersion = !!version && canRestoreProject && !!projectId;
-  const canRestoreThis = !isCurrent && !!item && canRestoreItem && (version ? !!versionItem : previewKind !== null);
+  const canRestoreThis =
+    !!item && canRestoreItem && (version ? versionParts.length > 0 : SINGLE_REVISION_RESTORE && !isCurrent && currentRevision !== null);
+
+  // What to preview: each of the open item's entries in the version, or the one selected revision.
+  const previews: { target: Target; revision: number }[] = version
+    ? versionParts.map((p) => ({
+        target: targets.find((t) => t.id === p.id) ?? { kind: p.kind, id: p.id, part: null },
+        revision: p.revision,
+      }))
+    : selection.type === "revision"
+      ? [{ target: selection.target, revision: selection.revision.revision }]
+      : [];
 
   return (
     <div className="flex flex-col gap-4 px-4 py-4">
-      <div className="min-w-0">
-        <p className="text-foreground-strong text-sm font-medium break-words">{title}</p>
+      <div className="min-w-0" aria-live="polite">
+        <p ref={titleRef} tabIndex={-1} className="text-foreground-strong text-sm font-medium break-words outline-none">
+          {title}
+        </p>
         <p className="text-muted-foreground text-xs">{meta}</p>
       </div>
 
@@ -413,9 +597,15 @@ function SelectionDetail({
         </div>
       ) : null}
 
-      {previewKind && item && previewRevision !== null && currentRevision !== null ? (
-        <RevisionPreview kind={previewKind} id={item.id} revision={previewRevision} current={currentRevision} />
-      ) : item && version && !versionItem ? (
+      {selection.type === "revision" && !SINGLE_REVISION_RESTORE && !isCurrent && canRestoreItem && projectId ? (
+        <p className="text-muted-foreground text-xs">To bring this back, restore a saved version of the project.</p>
+      ) : null}
+
+      {previews.length > 0 ? (
+        previews.map((p) => (
+          <RevisionPreview key={p.target.id} target={p.target} revision={p.revision} showPart={previews.length > 1} />
+        ))
+      ) : item && version ? (
         <p className="text-muted-foreground text-sm">“{item.title || "Untitled"}” wasn&apos;t in the project when this version was saved.</p>
       ) : null}
 
@@ -436,7 +626,7 @@ function ConfirmRestore({
   onConfirm: () => void;
 }) {
   return (
-    <div role="alertdialog" aria-label="Confirm restore" className="bg-muted/60 border-border flex flex-col gap-3 rounded-lg border p-3">
+    <div role="alertdialog" aria-label="Confirm restore" className="bg-accent border-border flex flex-col gap-3 rounded-lg border p-3">
       <div className="text-sm">
         <p className="text-foreground-strong">{text}</p>
         <p className="text-muted-foreground mt-1 text-xs">
@@ -444,7 +634,7 @@ function ConfirmRestore({
         </p>
       </div>
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" className="rounded-lg" onClick={onCancel} disabled={pending}>
+        <Button size="sm" variant="ghost" className="hover:bg-background rounded-lg" onClick={onCancel} disabled={pending}>
           Cancel
         </Button>
         <Button size="sm" className="rounded-lg" onClick={onConfirm} disabled={pending} autoFocus>
@@ -460,11 +650,12 @@ function VersionItems({ items }: { items: VersionItem[] }) {
   return (
     <Section title={`In this version · ${items.length}`}>
       {items.map((i) => {
-        const Icon = KIND_ICON[i.kind];
+        const Icon = i.stackId ? Layers : KIND_ICON[i.kind];
         return (
           <div key={`${i.kind}:${i.id}`} className="flex items-center gap-2 px-2 py-1.5 text-sm">
             <Icon className="text-muted-foreground size-3.5 shrink-0" />
             <span className="text-foreground min-w-0 flex-1 truncate">{i.title || "Untitled"}</span>
+            {i.stackId ? <span className="text-foreground-subtle shrink-0 text-xs">{KIND_WORD[i.kind]}</span> : null}
           </div>
         );
       })}
@@ -474,22 +665,26 @@ function VersionItems({ items }: { items: VersionItem[] }) {
 
 // --- Preview with changes ----------------------------------------------------
 
-function RevisionPreview({ kind, id, revision, current }: { kind: RevisedKind; id: string; revision: number; current: number }) {
+function RevisionPreview({ target, revision, showPart }: { target: Target; revision: number; showPart: boolean }) {
+  const { kind, id } = target;
   const [showChanges, setShowChanges] = useState(true);
+  // "Now" is the newest revision, kept fresh while the drawer is open.
+  const revisions = useQuery(revisionsQuery(target));
+  const current = revisions.data?.[0]?.revision ?? null;
   const then = useQuery({
     queryKey: historyKeys.revision(kind, id, revision),
     queryFn: () => getRevisionApi(kind, id, revision),
     staleTime: Infinity,
   });
   const now = useQuery({
-    queryKey: historyKeys.revision(kind, id, current),
-    queryFn: () => getRevisionApi(kind, id, current),
-    enabled: current !== revision,
+    queryKey: historyKeys.revision(kind, id, current ?? -1),
+    queryFn: () => getRevisionApi(kind, id, current!),
+    enabled: current !== null && current !== revision,
     staleTime: Infinity,
   });
 
   const ops = useMemo<DiffOp[] | null>(() => {
-    if (!then.data) return null;
+    if (!then.data || current === null) return null;
     const before = contentLines(kind, then.data);
     if (current === revision) return before.map((text) => ({ type: "same", text }));
     if (!now.data) return null;
@@ -497,8 +692,9 @@ function RevisionPreview({ kind, id, revision, current }: { kind: RevisedKind; i
     return diffLines(before, contentLines(kind, now.data));
   }, [kind, then.data, now.data, current, revision]);
 
-  if (then.isError || now.isError)
-    return <p className="text-muted-foreground text-sm">{errorText(then.error ?? now.error, "Couldn't load this version.")}</p>;
+  const failed = then.isError || now.isError || (revisions.isError && !revisions.data);
+  if (failed)
+    return <p className="text-muted-foreground text-sm">{errorText(then.error ?? now.error ?? revisions.error, "Couldn't load this version.")}</p>;
   if (!ops)
     return (
       <div className="flex flex-col gap-2" aria-busy="true">
@@ -511,15 +707,16 @@ function RevisionPreview({ kind, id, revision, current }: { kind: RevisedKind; i
   const stats = diffStats(ops);
   const shown = showChanges ? ops : ops.filter((o) => o.type !== "added");
   const changed = current !== revision;
+  const summary = changed ? (stats.added || stats.removed ? `Since then: ${stats.added} added · ${stats.removed} removed` : "Same as now") : "As it is now";
 
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <h3 className="text-muted-foreground min-w-0 flex-1 truncate text-xs font-medium">
-          {changed ? (stats.added || stats.removed ? `Since then: ${stats.added} added · ${stats.removed} removed` : "Same as now") : "As it is now"}
+          {showPart && target.part ? `${target.part} · ${summary}` : summary}
         </h3>
         {changed && (stats.added || stats.removed) ? (
-          <div className="bg-muted flex rounded-lg p-0.5 text-xs" role="group" aria-label="Preview mode">
+          <div className="bg-accent flex rounded-lg p-0.5 text-xs" role="group" aria-label="Preview mode">
             <ModeButton active={showChanges} onClick={() => setShowChanges(true)}>
               Changes
             </ModeButton>
@@ -544,7 +741,8 @@ function RevisionPreview({ kind, id, revision, current }: { kind: RevisedKind; i
               key={i}
               className={cn(
                 "-mx-1.5 rounded px-1.5 break-words whitespace-pre-wrap",
-                showChanges && op.type === "added" && "bg-muted text-foreground-strong",
+                // Added since: a tint plus a hairline on the left, so it reads in both themes without relying on the tint alone.
+                showChanges && op.type === "added" && "bg-accent text-foreground-strong border-foreground-subtle rounded-l-none border-l-2",
                 op.type === "removed" && (showChanges ? "text-muted-foreground line-through" : ""),
               )}
             >
@@ -567,7 +765,7 @@ function ModeButton({ active, onClick, children }: { active: boolean; onClick: (
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "rounded-md px-2 py-0.5",
+        "focus-visible:ring-ring rounded-md px-2 py-0.5 outline-none focus-visible:ring-2",
         active ? "bg-background text-foreground-strong font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
       )}
     >
@@ -590,4 +788,3 @@ function errorText(err: unknown, fallback: string): string {
 function capitalise(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-

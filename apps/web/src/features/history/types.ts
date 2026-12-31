@@ -7,15 +7,21 @@
 /** Where a save came from. */
 export type Via = "web" | "cli" | "mcp" | "mobile";
 
-/** Kinds that can appear in a version. */
-export type VersionItemKind = "page" | "canvas" | "deck" | "stack";
-
 /** Kinds that keep their own revisions (a stack's history is its note's and canvas's). */
 export type RevisedKind = "page" | "canvas" | "deck";
 
+/**
+ * Kinds that appear in a version. The server never sends "stack": a stack's
+ * note and canvas come back as a page and a canvas carrying `stackId`.
+ */
+export type VersionItemKind = RevisedKind;
+
+/** What a tab can show: a stack is opened as one item even though its history is its pair's. */
+export type OpenItemKind = RevisedKind | "stack";
+
 /** The item the drawer is opened on (the active tab), or null for the project alone. */
 export interface HistoryItemRef {
-  kind: VersionItemKind;
+  kind: OpenItemKind;
   id: string;
   title: string;
 }
@@ -25,6 +31,8 @@ export interface VersionItem {
   id: string;
   title: string;
   revision: number;
+  /** Set for a stack's note and canvas: the stack they belong to. */
+  stackId?: string | null;
 }
 
 /** A named snapshot of every item in a project. Ids are "ver_…". */
@@ -56,5 +64,5 @@ export interface RevisionContent {
 }
 
 export interface RestoreResult {
-  restored: { kind: VersionItemKind; id: string; revision: number }[];
+  restored: { kind: RevisedKind; id: string; revision: number }[];
 }

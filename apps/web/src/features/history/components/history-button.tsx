@@ -24,7 +24,7 @@ export function HistoryButton({
       onClick={onClick}
       className={cn(
         "h-8 gap-1.5 rounded-lg px-2 text-sm font-normal sm:px-2.5",
-        open ? "bg-muted text-foreground-strong font-medium" : "text-muted-foreground hover:text-foreground-strong",
+        open ? "bg-accent text-foreground-strong font-medium" : "text-muted-foreground hover:text-foreground-strong",
         className,
       )}
     >
