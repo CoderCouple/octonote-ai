@@ -49,6 +49,9 @@ import {
 import { Code2, FileDown, MoreHorizontal, NotebookText, Play, Presentation, Redo2, TriangleAlert, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ApiError } from "@octonote/api-client";
+import { STALE_REVISION } from "@octonote/shared";
+import { ConflictBar } from "@/components/live/conflict-bar";
 import { EditableTitle } from "@/components/editable-title";
 import { FocusHeader } from "@/components/focus-header";
 import { SaveIndicator, type SaveState } from "@/components/save-indicator";
@@ -60,8 +63,9 @@ import { CanvasReferenceContext } from "@/features/notes/blocks/canvas-reference
 import { NoteWorkspaceContext } from "@/features/notes/blocks/interactive-block";
 import { can, PublishedViaBadge, ShareDialog, type AccessRole } from "@/features/sharing";
 import { clientApi } from "@/lib/api/client-fetch";
+import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { trackSave } from "@/lib/pending-saves";
-import { updateDeckClientApi } from "../api/decks-client-api";
+import { getDeckClientApi, updateDeckClientApi } from "../api/decks-client-api";
 import { useHistory } from "../lib/history";
 import { useSlideRenderers } from "../lib/renderers";
 import type { Deck } from "../types";
@@ -103,6 +107,9 @@ const isTyping = (target: EventTarget | null) =>
 export function DeckEditor({ deck: initial, myRole, leading, active = true, onRename }: DeckEditorProps) {
   const editable = can.edit(myRole);
   const history = useHistory<DeckDocument>(toDeckDocument(initial.document));
+  // A stable handle for the live-update callbacks (`history` is a new object every render).
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const deck = history.value;
   const [title, setTitle] = useState(initial.title);
   const [index, setIndex] = useState(0);
@@ -125,27 +132,46 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true, onRe
   }, [slide]);
 
   // ---- saving: the whole deck, a moment after the last change; one save at a time ----
+  // Saves carry the revision they were made on, so a change made elsewhere (History's
+  // Restore, the CLI, an agent) is never overwritten without asking.
   const pending = useRef<DeckDocument | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(false);
+  const revision = useRef<number | undefined>(initial.revision);
+  /** Set while a version from the server goes in, so it isn't saved straight back. */
+  const applyingRemote = useRef(false);
+  const [conflict, setConflict] = useState<{ by: string } | null>(null);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
   const flush = useCallback(async () => {
-    if (inFlight.current || !pending.current) return;
+    if (inFlight.current || !pending.current || conflictRef.current) return;
     const document = pending.current;
     pending.current = null;
     inFlight.current = true;
     setSaveState("saving");
     try {
       // Tracked, so a view opening this deck next waits for it (lib/pending-saves).
-      await trackSave(initial.id, updateDeckClientApi(initial.id, { document }));
+      const saved = await trackSave(
+        initial.id,
+        updateDeckClientApi(initial.id, { document, ...(revision.current !== undefined ? { baseRevision: revision.current } : {}) }),
+      );
+      if (typeof saved?.revision === "number") revision.current = saved.revision;
       setSaveState(pending.current ? "saving" : "saved");
     } catch (err) {
-      console.error("Deck save failed", err);
       pending.current ??= document;
-      setSaveState("error");
-      toast.error(err instanceof Error ? err.message : "Couldn't save the deck.");
+      if (err instanceof ApiError && err.code === STALE_REVISION) {
+        // Changed elsewhere since this editor loaded it: the person picks a side.
+        conflictRef.current = conflictRef.current ?? { by: "Someone" };
+        setConflict((c) => c ?? { by: "Someone" });
+        setSaveState("idle");
+      } else {
+        console.error("Deck save failed", err);
+        setSaveState("error");
+        toast.error(err instanceof Error ? err.message : "Couldn't save the deck.");
+      }
     } finally {
       inFlight.current = false;
-      if (pending.current) void flush();
+      if (pending.current && !conflictRef.current) void flush();
     }
   }, [initial.id]);
   const first = useRef(true);
@@ -154,8 +180,13 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true, onRe
       first.current = false;
       return;
     }
+    if (applyingRemote.current) {
+      applyingRemote.current = false;
+      return;
+    }
     if (!editable) return;
     pending.current = deck;
+    if (conflictRef.current) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
   }, [deck, editable, flush]);
@@ -170,6 +201,70 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true, onRe
       void flush();
     };
   }, [flush]);
+
+  /** Puts a version from the server in the editor (one undo step back to what was here). */
+  const applyRemote = useCallback(
+    (latest: Deck) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      pending.current = null;
+      if (typeof latest.revision === "number") revision.current = latest.revision;
+      const next = toDeckDocument(latest.document);
+      // (history.change ignores a value it already holds; the save effect then never runs.)
+      if (Object.is(next, historyRef.current.current.current)) return;
+      applyingRemote.current = true;
+      historyRef.current.change(next);
+    },
+    [],
+  );
+
+  // Changes made elsewhere: reload when nothing here is unsaved, otherwise ask.
+  useEffect(() => {
+    return followLive(initial.id, (change) => {
+      if (!change.fields.includes("document") || change.revision === null) return;
+      if (revision.current !== undefined && change.revision <= revision.current) return;
+      const by = describeOrigin(change.origin, null);
+      const unsaved = () => !!pending.current || inFlight.current;
+      if (unsaved()) {
+        setConflict({ by });
+        return;
+      }
+      void getDeckClientApi(initial.id).then(
+        (latest) => {
+          // Edited meanwhile: ask instead.
+          if (unsaved()) return setConflict({ by });
+          applyRemote(latest);
+          toast(`Updated by ${by}`, editable ? { action: { label: "Undo", onClick: () => void historyRef.current.undo() } } : undefined);
+        },
+        () => undefined,
+      );
+    });
+  }, [initial.id, applyRemote, editable]);
+
+  const keepMine = useCallback(async () => {
+    try {
+      const latest = await getDeckClientApi(initial.id);
+      if (typeof latest.revision === "number") revision.current = latest.revision;
+      pending.current = historyRef.current.current.current;
+      conflictRef.current = null;
+      setConflict(null);
+      await flush();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save the deck.");
+    }
+  }, [initial.id, flush]);
+
+  const loadTheirs = useCallback(async () => {
+    try {
+      const latest = await getDeckClientApi(initial.id);
+      conflictRef.current = null;
+      setConflict(null);
+      applyRemote(latest);
+      setSaveState("saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't load the latest version.");
+    }
+  }, [initial.id, applyRemote]);
 
   // ---- changes ----
   const changeSlide = useCallback(
@@ -512,7 +607,8 @@ export function DeckEditor({ deck: initial, myRole, leading, active = true, onRe
               onToggleHidden={(i) => history.change((d) => updateSlide(d, d.slides[i]!.id, (s) => ({ ...s, hidden: s.hidden ? undefined : true })))}
               onMove={(from, to) => history.change((d) => moveSlide(d, from, to))}
             />
-            <main className="bg-muted/30 flex min-w-0 flex-1 flex-col">
+            <main className="bg-muted/30 relative flex min-w-0 flex-1 flex-col">
+              {conflict ? <ConflictBar what="deck" by={conflict.by} onKeepMine={() => void keepMine()} onLoadTheirs={() => void loadTheirs()} /> : null}
               {editable ? <InsertBar aspect={deck.aspect} deckId={initial.id} workspaceId={initial.workspaceId} onInsert={insert} /> : null}
               {editable && outside.length ? (
                 <div role="status" className="flex items-center justify-center gap-3 border-b bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">

@@ -14,6 +14,8 @@ export interface Deck {
   /** Stored deck; read it through `toDeckDocument`, which repairs anything odd. */
   document: DeckDocument | unknown;
   source: DeckSource | null;
+  /** Bumped on every document save; sent back as `baseRevision`. Older API versions don't send it. */
+  revision?: number;
   linkAccess: "restricted" | "anyone_with_link";
   linkRole: "viewer" | "editor";
   publicSlug: string | null;

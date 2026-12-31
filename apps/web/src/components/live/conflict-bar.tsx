@@ -12,7 +12,7 @@ export function ConflictBar({
   onKeepMine,
   onLoadTheirs,
 }: {
-  what: "note" | "canvas";
+  what: "note" | "canvas" | "deck";
   by: string;
   onKeepMine: () => void;
   onLoadTheirs: () => void;
