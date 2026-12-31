@@ -156,6 +156,19 @@ publishing stay on the project, and everything in its folders follows it):
   octonote folder delete <fld_…|path> --yes    # what's inside moves up a level; nothing is deleted
 Every create (note, canvas, stack, deck) takes --folder too.
 
+## Work on a project as local files
+  octonote sync "Name" [dir]          # default dir ~/Octonote/<project>; --watch keeps it running
+The folder mirrors the project: folders are directories, a note is
+\`<title>.md\` (front matter: octonote id + revision), a canvas
+\`<title>.canvas.json\` (octodraw JSON), a deck \`<title>.deck.json\`, a stack a
+directory with note.md + canvas.canvas.json + .stack. Edit the files, then sync
+again: edits are pushed, online changes pulled, new files become items in the
+folder they're in, renames/moves follow both ways. Deletes are only reported.
+Changed in both places → \`conflicts\` in the JSON and exit code 1: the online
+version is in "<name> (online).md"; merge it into the file, delete the
+"(online)" file, sync again. Never delete .octonote/ (it maps files to items).
+--git commits each sync (on by default in a git repo).
+
 ## Publish and share
   octonote publish <id>        # → publicUrl (a public, read-only page)
   octonote unpublish <id>

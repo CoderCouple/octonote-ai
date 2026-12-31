@@ -11,6 +11,7 @@ octonote folder create "Q1/Research" --project "Architecture"   # makes Q1 too i
 octonote note create "Plan" --file plan.md --project "Architecture" --folder "Q1/Research"
 octonote move pag_… --folder "Q1"                                # a folder of its own project
 octonote project show "Architecture"                             # items and the folder tree
+octonote sync "Architecture" --watch                             # the project as files in ~/Octonote/Architecture
 ```
 
 ## project list
@@ -113,3 +114,21 @@ octonote folder delete <folder> [options]
 | <code>&lt;folder&gt;</code> | folder id (fld_…) or path (with --project) (required) |
 | <code>-p, --project &lt;project&gt;</code> | the project, when the folder is a path |
 | <code>-y, --yes</code> | required: confirms the delete (agents: only when the user asked) |
+
+## sync
+
+Sync a project with a local folder, both ways: notes as .md, canvases and decks as JSON, folders as directories
+
+```bash
+octonote sync <project> [dir] [options]
+```
+
+| Argument or option | What it does |
+| --- | --- |
+| <code>&lt;project&gt;</code> | project id (ntb_…) or exact name (required) |
+| <code>&lt;dir&gt;</code> | the folder (default: ~/Octonote/&lt;project name&gt;) (optional) |
+| <code>--once</code> | sync once and exit (the default) |
+| <code>--watch</code> | keep syncing: local edits after a short pause, Octonote every --interval seconds |
+| <code>--interval &lt;seconds&gt;</code> | with --watch: how often to check Octonote (default: 30) |
+| <code>--git</code> | commit each sync that changed something (git init if needed; on by default in a git repo) |
+| <code>--no-git</code> | never commit, even in a git repo |

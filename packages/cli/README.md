@@ -38,6 +38,7 @@ octonote stack create <name> --note doc.md --canvas-mermaid flow.mmd | show
 octonote deck create|from|show|pull|push
 octonote project list|create|show          # projects are folders
 octonote folder list|create|rename|move|delete   # folders inside a project (--folder "Q1/Research" on creates and move)
+octonote sync <project> [dir] [--watch] [--git]  # a project as a local folder, both ways (default ~/Octonote/<project>)
 octonote list | search | open | move | delete --yes
 octonote publish | unpublish | share --email … --role viewer|editor | share --link view|edit|off
 octonote guide | setup claude|codex [--global] [--skill]
