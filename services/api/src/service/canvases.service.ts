@@ -3,7 +3,7 @@
  * project); a stack's canvas is created with the stack and can't be
  * deleted or moved on its own.
  */
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { CanvasCreate, CanvasUpdate } from "../api/v1/request/canvas.request";
 import { ChangeEventsService } from "../common/change-events.service";
 import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
@@ -15,6 +15,7 @@ import { emptyOctodrawDocument, isOctodrawDocument } from "@octonote/content/ser
 import { ProjectPlacement, projectChanged } from "./lib/project-placement";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
+import { RevisionSnapshotsService } from "../common/revision-snapshots.service";
 import { FiguresService } from "./figures.service";
 import { documentWithFigureLinks, withFigureLinks } from "./lib/figure-urls";
 
@@ -51,6 +52,8 @@ export class CanvasesService {
     private readonly changeEvents: ChangeEventsService,
     private readonly planLimits: PlanLimitsService,
     private readonly figures: FiguresService,
+    /** Version history; absent in some tests. */
+    @Optional() @Inject(RevisionSnapshotsService) private readonly snapshots?: RevisionSnapshotsService,
   ) {}
 
   /** Who can be @mentioned in the canvas's comments: people with access, names only. Editors only. */
@@ -150,6 +153,7 @@ export class CanvasesService {
     }
     if (patch.document !== undefined) {
       await this.figures.syncCanvasRows(canvasId, access.workspaceId, patch.document, actorUserId);
+      await this.snapshots?.afterSave("canvas", updated, actorUserId);
     }
     await this.changeEvents.record({
       workspaceId: access.workspaceId,

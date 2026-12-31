@@ -3,7 +3,7 @@
  * a stack's note is created with the stack and can't be deleted or
  * moved on its own.
  */
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { PageCreate, PageUpdate } from "../api/v1/request/page.request";
 import { ChangeEventsService } from "../common/change-events.service";
 import { BadRequest, NotFound, StaleRevision } from "../common/error/error-factory";
@@ -17,6 +17,7 @@ import { ComposeAiService } from "./compose-ai.service";
 import { FiguresService } from "./figures.service";
 import { WorkspacesService } from "./workspaces.service";
 import { PlanLimitsService } from "../common/plan-limits.service";
+import { RevisionSnapshotsService } from "../common/revision-snapshots.service";
 
 const MEMBER_ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 
@@ -31,6 +32,8 @@ export class PagesService {
     private readonly planLimits: PlanLimitsService,
     private readonly figures: FiguresService,
     private readonly interactive: ComposeAiService,
+    /** Version history; absent in some tests. */
+    @Optional() @Inject(RevisionSnapshotsService) private readonly snapshots?: RevisionSnapshotsService,
   ) {}
 
   async listStandalone(workspaceId: string, actorUserId: string): Promise<PageSummaryRow[]> {
@@ -116,6 +119,7 @@ export class PagesService {
       throw NotFound("Page not found.");
     }
     if (document !== undefined) await this.figures.syncNoteEmbeds(pageId, document, actorUserId);
+    if (content) await this.snapshots?.afterSave("page", updated, actorUserId);
 
     // Document bodies are large and saved on every debounce; audit the fact, not the content.
     await this.changeEvents.record({

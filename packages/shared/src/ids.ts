@@ -50,6 +50,10 @@ export const ID_PREFIXES = {
   deck: "dck",
   /** A folder inside a project (organisation only: never shared or published on its own). */
   folder: "fld",
+  /** A saved version of a whole project (its items' revisions at one moment). */
+  projectVersion: "ver",
+  /** One stored snapshot of a note's, canvas's or deck's content. */
+  itemRevision: "irv",
 } as const;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];

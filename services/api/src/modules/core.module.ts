@@ -11,6 +11,8 @@ import { BILLING_ENFORCED, PlanLimitsService } from "../common/plan-limits.servi
 import { DatabaseModule } from "../db/database.module";
 import { CanvasesRepository } from "../db/repository/canvases.repository";
 import { DecksRepository } from "../db/repository/decks.repository";
+import { HistoryRepository } from "../db/repository/history.repository";
+import { RevisionSnapshotsService } from "../common/revision-snapshots.service";
 import { CliTokensRepository } from "../db/repository/cli-tokens.repository";
 import { OAuthRepository } from "../db/repository/oauth.repository";
 import { ChangeEventsRepository } from "../db/repository/change-events.repository";
@@ -34,6 +36,7 @@ import { WorkspacesService } from "../service/workspaces.service";
 const providers = [
   CanvasesRepository,
   DecksRepository,
+  HistoryRepository,
   ChangeEventsRepository,
   CliTokensRepository,
   OAuthRepository,
@@ -50,6 +53,8 @@ const providers = [
   WorkspacesRepository,
   ChangeEventsService,
   LiveEventsService,
+  // Version history snapshots, taken on content saves.
+  RevisionSnapshotsService,
   // Verifies `ont_…` bearer tokens for the auth guards.
   CliTokensService,
   SupportAccessService,

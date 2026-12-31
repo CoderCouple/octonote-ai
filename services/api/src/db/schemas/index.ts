@@ -29,3 +29,4 @@ export * from "./collections";
 export * from "./studio";
 export * from "./extension-connect";
 export * from "./decks";
+export * from "./history";

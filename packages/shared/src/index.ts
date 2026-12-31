@@ -521,6 +521,7 @@ export * from "./feedback";
 export * from "./studio";
 export * from "./decks";
 export * from "./live";
+export * from "./history";
 export * from "./support-access";
 export * from "./billing";
 

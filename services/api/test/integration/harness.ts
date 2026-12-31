@@ -22,6 +22,9 @@ import type { Database } from "../../src/db/database.module";
 import { CanvasesRepository } from "../../src/db/repository/canvases.repository";
 import { DecksRepository } from "../../src/db/repository/decks.repository";
 import { DecksService } from "../../src/service/decks.service";
+import { HistoryRepository } from "../../src/db/repository/history.repository";
+import { RevisionSnapshotsService } from "../../src/common/revision-snapshots.service";
+import { HistoryService } from "../../src/service/history.service";
 import { ProjectsRepository } from "../../src/db/repository/projects.repository";
 import { FoldersRepository } from "../../src/db/repository/folders.repository";
 import { FoldersService } from "../../src/service/folders.service";
@@ -297,13 +300,15 @@ export async function createHarness() {
   const partners = new PartnersService(db, promotions, planLimits, adminAudit);
 
   const figures = new FiguresService(db, permissions, workspaces, sharingRepo, changeEvents, supabase as never, planLimits);
+  const historyRepo = new HistoryRepository(db);
+  const snapshots = new RevisionSnapshotsService(historyRepo);
   const services = {
     cliTokens: new CliTokensService(new CliTokensRepository(db), new UsersRepository(db), productAnalytics),
     oauth: new OAuthService(new OAuthRepository(db), new UsersRepository(db), productAnalytics),
     permissions,
     placement,
     workspaces,
-    pages: new PagesService(pagesRepo, permissions, placement, workspaces, changeEvents, planLimits, figures, new ComposeAiService()),
+    pages: new PagesService(pagesRepo, permissions, placement, workspaces, changeEvents, planLimits, figures, new ComposeAiService(), snapshots),
     canvases: new CanvasesService(
       canvasesRepo,
       permissions,
@@ -312,6 +317,7 @@ export async function createHarness() {
       changeEvents,
       planLimits,
       figures,
+      snapshots,
     ),
     stacks: new StacksService(
       stacksRepo,
@@ -337,7 +343,7 @@ export async function createHarness() {
       foldersRepo,
     ),
     folders: new FoldersService(foldersRepo, permissions, workspaces, changeEvents),
-    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, stacksRepo, projectsRepo, foldersRepo, new ComposeAiService()),
+    decks: new DecksService(decksRepo, permissions, placement, workspaces, changeEvents, pagesRepo, canvasesRepo, stacksRepo, projectsRepo, foldersRepo, new ComposeAiService(), snapshots),
     shares: new SharesService(
       sharingRepo,
       permissions,
@@ -411,10 +417,11 @@ export async function createHarness() {
   const admin = new AdminService(db, supabase as never, planLimits, services.billing, adminAudit);
   const support = new SupportAccessService(db, adminAudit);
   const noteComments = new NoteCommentsService(db, services.pages, permissions);
+  const history = new HistoryService(historyRepo, snapshots, permissions, changeEvents, pagesRepo, canvasesRepo, decksRepo, services.pages, services.canvases, services.decks);
   const noteMarkdown = new NoteMarkdownService(services.pages);
   const canvasDiagrams = new CanvasDiagramService(services.canvases);
   const feedback = new FeedbackService(db, supabase as never, email as unknown as EmailService, planLimits, adminAudit);
-  return { pg, db, live, usersRepo: new UsersRepository(db), email, feedback, support, noteComments, supabase, stripe, signIn, noteMarkdown, canvasDiagrams, activity, adminMetrics, adminEngagement, adminTraffic, adminExplore, adminAudit, admin, partners, crm, crmMailer, productAnalytics, posthog, ...services };
+  return { pg, db, live, history, snapshots, usersRepo: new UsersRepository(db), email, feedback, support, noteComments, supabase, stripe, signIn, noteMarkdown, canvasDiagrams, activity, adminMetrics, adminEngagement, adminTraffic, adminExplore, adminAudit, admin, partners, crm, crmMailer, productAnalytics, posthog, ...services };
 }
 
 export type Harness = Awaited<ReturnType<typeof createHarness>>;
