@@ -68,12 +68,13 @@ octonote deck show dck_…                       # an outline of every slide`,
     title: "Projects",
     blurb:
       "Folders for notes, canvases, stacks and decks, with folders of their own inside (up to 10 levels). Refer to a project by exact name or id, and to a folder by id or path.",
-    match: (n) => n.startsWith("project ") || n.startsWith("folder "),
+    match: (n) => n.startsWith("project ") || n.startsWith("folder ") || n === "sync",
     example: `octonote project create "Architecture"
 octonote folder create "Q1/Research" --project "Architecture"   # makes Q1 too if missing
 octonote note create "Plan" --file plan.md --project "Architecture" --folder "Q1/Research"
 octonote move pag_… --folder "Q1"                                # a folder of its own project
-octonote project show "Architecture"                             # items and the folder tree`,
+octonote project show "Architecture"                             # items and the folder tree
+octonote sync "Architecture" --watch                             # the project as files in ~/Octonote/Architecture`,
   },
   {
     slug: "organise",

@@ -22,6 +22,7 @@ import { registerNote } from "./commands/note.js";
 import { registerProject } from "./commands/project.js";
 import { registerSharing } from "./commands/sharing.js";
 import { registerStack } from "./commands/stack.js";
+import { registerSync } from "./commands/sync.js";
 import { resolveConfig } from "./core/config.js";
 import { DOCS_URL, gettingStarted } from "./guide/getting-started.js";
 import { VERSION } from "./version.js";
@@ -70,6 +71,7 @@ export function buildProgram() {
   registerStack(program);
   registerProject(program);
   registerFolder(program);
+  registerSync(program);
   registerItems(program);
   registerSharing(program);
   registerCollection(program);
