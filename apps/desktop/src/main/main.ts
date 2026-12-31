@@ -4,11 +4,16 @@
  * Security model (keep it):
  * - The renderer is sandboxed with context isolation and no Node. The only
  *   native reach is the preload bridge (window.octonoteDesktop), which the
- *   preload exposes only on the Octonote web origin and which main checks
- *   again on every message (main frame, same origin).
- * - The window shows the web origin and the sign-in pages the OAuth round trip
- *   needs; every other link opens in the system browser (http(s) only), and no
- *   page can open new windows, attach webviews or get device permissions.
+ *   preload exposes only on the IDE (/ide on the Octonote web origin) and
+ *   which main checks again on every message (main frame, still on /ide).
+ *   An in-page navigation into or out of /ide reloads the page, so a document
+ *   that isn't the IDE never holds the bridge.
+ * - The window shows the web origin and our Supabase auth pages (/auth/v1/
+ *   only); social sign-in itself runs in the system browser and comes back
+ *   through octonote://auth/callback. Every other link opens in the system
+ *   browser (http(s) only), and no page can open new windows, attach webviews
+ *   or get device permissions.
+ * - Deep links open only a short list of paths, never with a fragment.
  */
 import {
   app,
@@ -27,6 +32,7 @@ import { TerminalManager, type SessionSink } from "./terminal";
 import { startAutoUpdate } from "./updater";
 import {
   authHosts,
+  bridgeAllowed,
   canOpenExternally,
   DEEP_LINK_SCHEME,
   deepLinkFromArgv,
@@ -36,6 +42,7 @@ import {
   isAppUrl,
   navigationDecision,
   resolveWebUrl,
+  systemBrowserSignIn,
 } from "./url-policy";
 
 const web = resolveWebUrl(process.env.OCTONOTE_WEB_URL);
@@ -109,6 +116,13 @@ app.on("web-contents-created", (_event, contents) => {
     return { action: "deny" };
   });
   const guard = (event: { preventDefault(): void }, url: string) => {
+    // Google / Apple / Microsoft sign-in: in the system browser, back via octonote://auth/callback.
+    const signIn = systemBrowserSignIn(url, policy);
+    if (signIn) {
+      event.preventDefault();
+      openExternal(signIn);
+      return;
+    }
     const decision = navigationDecision(url, policy);
     if (decision === "allow") return;
     event.preventDefault();
@@ -117,16 +131,29 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-navigate", guard);
   contents.on("will-redirect", guard);
   contents.on("will-attach-webview", (event) => event.preventDefault());
+
+  // The preload decides once per document whether to expose the bridge (only
+  // on /ide). pushState can move a document into or out of /ide, so when it
+  // does, load the new URL for real: the bridge then matches the page again.
+  let bridged = false;
+  contents.on("did-navigate", (_event, url) => {
+    bridged = bridgeAllowed(url, web.origin);
+  });
+  contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (isMainFrame && bridgeAllowed(url, web.origin) !== bridged)
+      void contents.loadURL(url);
+  });
 });
 
-// ── Terminal IPC (main frame on the web origin only) ────────────────────────
+// ── Terminal IPC (main frame of the IDE only) ───────────────────────────────
 
+/** Checked on every message: the URL can have changed (pushState) since the page loaded. */
 function trusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
   return (
     !!frame &&
     frame === event.sender.mainFrame &&
-    isAppUrl(frame.url, web.origin)
+    bridgeAllowed(frame.url, web.origin)
   );
 }
 

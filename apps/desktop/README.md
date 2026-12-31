@@ -28,7 +28,7 @@ signing Mac; never commit certificates or keys.
 | Variable | Where | What |
 |---|---|---|
 | `OCTONOTE_WEB_URL` | runtime | Web origin to load (https, or http on localhost). Default `https://octonote.ai`. |
-| `OCTONOTE_AUTH_HOSTS` | runtime | Extra sign-in hosts allowed in the window, comma-separated (`*.example.com` works). |
+| `OCTONOTE_AUTH_HOSTS` | runtime | Extra Supabase auth hosts allowed in the window (their `/auth/v1/` pages only), comma-separated (`*.example.com` works) — for another Supabase project. Local Supabase on 127.0.0.1 is allowed next to a local web app. |
 | `OCTONOTE_AUTO_UPDATE=1` | runtime | Turns on auto-update (packaged builds only). Off until the feed is hosted. |
 | `OCTONOTE_UPDATE_URL` | build | electron-updater feed (generic provider). Default `https://octonote.ai/desktop/updates` (not hosted yet). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | build | Developer ID Application certificate (.p12) for signing. |
@@ -39,16 +39,29 @@ signing Mac; never commit certificates or keys.
 - Renderer: `contextIsolation`, `sandbox`, no `nodeIntegration`, no webviews, no
   new windows. Device permissions are refused; only clipboard writes and
   fullscreen, and only for the web origin.
-- **Only the Octonote web origin gets the bridge.** The preload exposes
-  `window.octonoteDesktop` only when `location.origin` is exactly that origin,
-  and main checks every IPC message again (main frame, same origin).
-- Navigation: the web origin and the sign-in hosts (Supabase, Google, Apple,
-  Microsoft) load in the window — sign-in pages never get the bridge. Every
+- **Only the IDE gets the bridge.** The preload exposes `window.octonoteDesktop`
+  only when the page is `/ide` (or under it) on exactly the web origin, and main
+  checks every IPC message again (main frame, URL still on `/ide`). Published
+  pages (`/pub`), studio (`/s/`), figure (`/f/`) and marketing pages, which show
+  other people's content, never get it. When `pushState` moves a page into or
+  out of `/ide`, main loads that URL for real, so the bridge always matches the
+  document (leaving the IDE ends its terminals).
+- Navigation: the web origin and our Supabase auth server's `/auth/v1/` pages
+  (`auth.octonote.ai`, the project's `supabase.co` host) load in the window —
+  never other Supabase projects or Storage, which serve anyone's HTML. Every
   other link goes to the system browser, and only when it is http(s).
-  (Google may refuse sign-in inside an embedded browser; email code sign-in
-  always works.)
-- `octonote://` deep links map onto paths of the web origin only
-  (`octonote://ide/stk_123` → `<web>/ide/stk_123`).
+- **Social sign-in runs in the system browser** (Google refuses embedded
+  browsers). When the login page navigates to Supabase's `/auth/v1/authorize`,
+  main opens it in the browser with `redirect_to=octonote://auth/callback?next=…`
+  (Supabase allows `octonote://**`). The deep link loads
+  `<web>/auth/callback?code=…` in the window, which finishes the PKCE exchange
+  with the verifier cookie only this window has — so a forged callback link
+  can't sign the app into another account. Email code sign-in stays in the window.
+- `octonote://` deep links map onto a short list of paths on the web origin
+  (`/ide…`, `/workspace`, `/n/`, `/c/`, `/d/`, `/stack/`, `/project/`,
+  `/auth/callback`), query kept, fragment always dropped. Never `/embed/enter`,
+  `/support-enter`, `/admin-enter` or `/cli/connect`: any website can fire a
+  deep link, and those take tokens from the fragment (login CSRF).
 - Single instance: a second launch (or a deep link) focuses the running window.
 
 ## Terminals
@@ -63,8 +76,11 @@ signing Mac; never commit certificates or keys.
   `TERM=xterm-256color`, `OCTONOTE_PROJECT=<project id>` and
   `OCTONOTE_AGENT=<command>`. The app never reads the CLI token: the `octonote`
   CLI picks it up from its own config after `octonote login`.
-- At most 8 sessions, input frames up to 64 KB (same caps as the relay).
-  Sessions belong to the window that opened them and end when it reloads or closes.
+- At most 8 sessions (opens that race each hold a slot while they wait for the
+  login shell's PATH). Input goes to the pty in pieces of at most 64 KB, so a
+  large paste arrives whole; writes over 4 MB are refused.
+  Sessions belong to the window that opened them and end when it reloads,
+  navigates or closes — an open still starting when that happens starts nothing.
 - `agents.detect()` looks for `claude`, `codex` and `gemini` on that PATH.
 
 ## Entitlements
