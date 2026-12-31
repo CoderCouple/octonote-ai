@@ -9,6 +9,7 @@
 !**/.env.example
 # Not needed to build apps/web.
 apps/mobile
+apps/desktop
 services
 supabase/.temp
 **/node_modules
