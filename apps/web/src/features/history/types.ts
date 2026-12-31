@@ -65,4 +65,6 @@ export interface RevisionContent {
 
 export interface RestoreResult {
   restored: { kind: RevisedKind; id: string; revision: number }[];
+  /** Items that couldn't be written back (changed again meanwhile, no longer editable…), with why. Older APIs leave it out. */
+  skipped?: { kind: RevisedKind; id: string; reason: string }[];
 }

@@ -12,7 +12,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@octonote/api-client";
-import { ChevronLeft, FileText, Layers, PenLine, Presentation, Shapes, X } from "lucide-react";
+import { ChevronLeft, FileText, Layers, Presentation, Shapes, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -44,6 +44,7 @@ import {
 import { contentLines, diffLines, diffStats, type DiffOp } from "../lib/diff";
 import { relativeTime, whoLabel } from "../lib/format";
 import type { HistoryItemRef, OpenItemKind, RevisedKind, Revision, Version, VersionItem } from "../types";
+import type { PagePreview } from "./diff-overlay";
 
 type AccessRole = "owner" | "editor" | "viewer";
 
@@ -88,9 +89,14 @@ export interface HistoryDrawerProps {
   /** The active tab's item, or null when only the project is open. */
   item: HistoryItemRef | null;
   onClose: () => void;
+  /**
+   * The selected version or revision, ready to show on the page (DiffOverlay),
+   * or null when nothing is selected. Called with null when the drawer closes.
+   */
+  onPreviewChange?: (preview: PagePreview | null) => void;
 }
 
-export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) {
+export function HistoryDrawer({ projectId, item, onClose, onPreviewChange }: HistoryDrawerProps) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<Selection | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -130,6 +136,14 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
     setSelected(s);
   }, []);
   const back = useCallback(() => setSelected(null), []);
+  const previewCb = useRef(onPreviewChange);
+  previewCb.current = onPreviewChange;
+  const showPreview = useCallback((p: PagePreview | null) => previewCb.current?.(p), []);
+  // Nothing selected (or the drawer gone): nothing previewed on the page.
+  useEffect(() => {
+    if (!selected) showPreview(null);
+  }, [selected, showPreview]);
+  useEffect(() => () => showPreview(null), [showPreview]);
   const afterRestore = useCallback(() => {
     returnTo.current = null;
     setSelected(null);
@@ -209,9 +223,10 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
       aria-label="History"
       onKeyDown={onKeyDown}
       className={cn(
-        "bg-popover text-popover-foreground border-border fixed right-3 z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
-        // Under the top bar (3rem) and the tab strip (3rem), so the tab strip's History, side-by-side and Share stay usable.
-        "top-[calc(env(safe-area-inset-top,0px)+6.75rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] w-[min(420px,calc(100vw-1.5rem))]",
+        // Placed in the IDE area's overlay layer (IdeShell), not the window, so it never covers the chat panel.
+        "bg-popover text-popover-foreground border-border absolute right-3 z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
+        // Under the tab strip (3rem), so its History, side-by-side and Share stay usable.
+        "top-[3.75rem] bottom-3 w-[min(420px,calc(100%-1.5rem))]",
         "animate-in slide-in-from-right-4 fade-in-0 duration-200",
       )}
     >
@@ -263,6 +278,8 @@ export function HistoryDrawer({ projectId, item, onClose }: HistoryDrawerProps) 
             canRestoreProject={canEditProject}
             canRestoreItem={canEditItem}
             onDone={afterRestore}
+            onPreview={showPreview}
+            onExit={back}
           />
         ) : (
           <div className="flex flex-col gap-6 px-4 py-4">
@@ -356,13 +373,6 @@ function SaveVersionForm({ projectId }: { projectId: string }) {
         <Button type="submit" size="sm" className="h-9 shrink-0 rounded-lg" disabled={!message.trim() || save.isPending}>
           {save.isPending ? "Saving…" : "Save version"}
         </Button>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="ghost" size="sm" disabled className="text-muted-foreground -ml-2 h-7 gap-1.5 rounded-lg px-2">
-          <PenLine className="size-3.5" />
-          Start a draft
-        </Button>
-        <span className="bg-accent text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">Coming soon</span>
       </div>
     </form>
   );
@@ -492,6 +502,8 @@ function SelectionDetail({
   canRestoreProject,
   canRestoreItem,
   onDone,
+  onPreview,
+  onExit,
 }: {
   titleRef: Ref<HTMLParagraphElement>;
   selection: Selection;
@@ -502,9 +514,24 @@ function SelectionDetail({
   canRestoreProject: boolean;
   canRestoreItem: boolean;
   onDone: () => void;
+  onPreview: (preview: PagePreview | null) => void;
+  onExit: () => void;
 }) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState<"version" | "item" | null>(null);
+  /** Each preview's diff once loaded, by item id (for the page overlay). */
+  const [opsById, setOpsById] = useState<Record<string, DiffOp[]>>({});
+  const reportOps = useCallback((id: string, ops: DiffOp[] | null) => {
+    setOpsById((m) => {
+      if (ops === null) {
+        if (!(id in m)) return m;
+        const rest = { ...m };
+        delete rest[id];
+        return rest;
+      }
+      return m[id] === ops ? m : { ...m, [id]: ops };
+    });
+  }, []);
 
   const version = selection.type === "version" ? selection.version : null;
   const revisionTarget = selection.type === "revision" ? selection.target : null;
@@ -525,9 +552,18 @@ function SelectionDetail({
       if (base === undefined) throw new Error("Nothing to restore.");
       return restoreRevisionApi(revisionTarget.kind, revisionTarget.id, selection.revision.revision, base);
     },
-    onSuccess: (_res, scope) => {
+    onSuccess: (res, scope) => {
       void qc.invalidateQueries({ queryKey: historyKeys.all });
-      toast(scope === "version" ? "Project restored" : `${capitalise(KIND_WORD[item?.kind ?? "page"])} restored`);
+      const skipped = "skipped" in res ? (res.skipped ?? []) : [];
+      if ("restored" in res && skipped.length > 0) {
+        const total = res.restored.length + skipped.length;
+        const reasons = [...new Set(skipped.map((s) => s.reason))].join("; ");
+        toast.warning(
+          `Restored ${res.restored.length} of ${total}. ${skipped.length === 1 ? "1 item" : `${skipped.length} items`} couldn't be restored: ${reasons}`,
+        );
+      } else {
+        toast(scope === "version" ? "Project restored" : `${capitalise(KIND_WORD[item?.kind ?? "page"])} restored`);
+      }
       onDone();
     },
     onError: (err) => {
@@ -561,6 +597,25 @@ function SelectionDetail({
     : selection.type === "revision"
       ? [{ target: selection.target, revision: selection.revision.revision }]
       : [];
+
+  // Show it on the page too, once every part has loaded.
+  const previewKey = previews.map((p) => `${p.target.id}:${p.revision}`).join(",");
+  const exitRef = useRef(onExit);
+  exitRef.current = onExit;
+  useEffect(() => {
+    if (previews.length === 0 || previews.some((p) => !opsById[p.target.id])) return onPreview(null);
+    onPreview({
+      title,
+      sections: previews.map((p) => ({
+        key: p.target.id,
+        part: previews.length > 1 ? p.target.part : null,
+        kind: p.target.kind,
+        ops: opsById[p.target.id]!,
+      })),
+      exit: () => exitRef.current(),
+    });
+    // `previews` is rebuilt every render; previewKey names what it holds.
+  }, [previewKey, opsById, title, onPreview]);
 
   return (
     <div className="flex flex-col gap-4 px-4 py-4">
@@ -597,13 +652,15 @@ function SelectionDetail({
         </div>
       ) : null}
 
-      {selection.type === "revision" && !SINGLE_REVISION_RESTORE && !isCurrent && canRestoreItem && projectId ? (
-        <p className="text-muted-foreground text-xs">To bring this back, restore a saved version of the project.</p>
-      ) : null}
-
       {previews.length > 0 ? (
         previews.map((p) => (
-          <RevisionPreview key={p.target.id} target={p.target} revision={p.revision} showPart={previews.length > 1} />
+          <RevisionPreview
+            key={p.target.id}
+            target={p.target}
+            revision={p.revision}
+            showPart={previews.length > 1}
+            onOps={reportOps}
+          />
         ))
       ) : item && version ? (
         <p className="text-muted-foreground text-sm">“{item.title || "Untitled"}” wasn&apos;t in the project when this version was saved.</p>
@@ -665,7 +722,17 @@ function VersionItems({ items }: { items: VersionItem[] }) {
 
 // --- Preview with changes ----------------------------------------------------
 
-function RevisionPreview({ target, revision, showPart }: { target: Target; revision: number; showPart: boolean }) {
+function RevisionPreview({
+  target,
+  revision,
+  showPart,
+  onOps,
+}: {
+  target: Target;
+  revision: number;
+  showPart: boolean;
+  onOps?: (id: string, ops: DiffOp[] | null) => void;
+}) {
   const { kind, id } = target;
   const [showChanges, setShowChanges] = useState(true);
   // "Now" is the newest revision, kept fresh while the drawer is open.
@@ -691,6 +758,10 @@ function RevisionPreview({ target, revision, showPart }: { target: Target; revis
     // Read as "what changed since then": lines added since are tinted, lines gone since are struck through.
     return diffLines(before, contentLines(kind, now.data));
   }, [kind, then.data, now.data, current, revision]);
+  useEffect(() => {
+    onOps?.(id, ops);
+  }, [onOps, id, ops]);
+  useEffect(() => () => onOps?.(id, null), [onOps, id]);
 
   const failed = then.isError || now.isError || (revisions.isError && !revisions.data);
   if (failed)

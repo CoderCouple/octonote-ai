@@ -152,11 +152,18 @@ export function IdeShell({
           </div>
         )}
       </div>
-      {/* History slot: a drawer on the right. A filled slot (HistoryDrawer)
-          floats over the editor itself and is only passed while open. */}
-      {history !== undefined ? (
-        history
-      ) : (
+      {/* Filled History and agent-card slots float over the IDE area (never the
+          chat panel beside it), in a layer that is also their size container
+          (`@container/ide`), so they place themselves by the IDE's width, not
+          the window's. The layer only takes clicks on its children. */}
+      {history || agentCard ? (
+        <div className="pointer-events-none absolute inset-0 z-40 overflow-hidden @container/ide [&>*]:pointer-events-auto">
+          {history || null}
+          {agentCard ?? null}
+        </div>
+      ) : null}
+      {/* History slot placeholder: a column on the right while nothing fills it. */}
+      {history !== undefined ? null : (
         <div
           className={cn(
             "grid shrink-0 transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
@@ -173,8 +180,6 @@ export function IdeShell({
           </aside>
         </div>
       )}
-      {/* Agent changes slot: the card positions itself (fixed, top right). */}
-      {agentCard ?? null}
     </div>
   );
 }

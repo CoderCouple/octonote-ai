@@ -7,6 +7,7 @@
  * loses an edit, and a tab that mounts again waits for that save before it
  * loads (lib/pending-saves).
  */
+import { ApiError } from "@octonote/api-client";
 import type { CommentAuthor } from "@octonote/octodraw";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -120,24 +121,35 @@ export function ItemView({
     if (loaded) retitle(item.id, loadedTitle(loaded));
   }, [loaded, item.id, retitle]);
 
-  if (query.isError) {
+  if (query.isError && !query.isFetching) {
+    // Only a 404/403 means it's gone; offline, timeouts and 5xx can be retried.
+    const status = query.error instanceof ApiError ? query.error.status : undefined;
+    const gone = status === 404 || status === 403;
     return (
       <div className="grid h-full place-items-center p-8">
-        <div className="max-w-xs text-center">
+        <div role="alert" className="max-w-xs text-center">
           <p className="text-foreground-strong text-sm font-medium">
-            This can&apos;t be opened
+            {gone ? "This can’t be opened" : "Couldn’t load this"}
           </p>
           <p className="text-muted-foreground mt-1 text-sm">
-            It may have been deleted, or you no longer have access.
+            {gone
+              ? "It may have been deleted, or you no longer have access."
+              : "Check your connection and try again."}
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-4"
-            onClick={() => closeTab(group, item.id)}
-          >
-            Close tab
-          </Button>
+          <div className="mt-4 flex justify-center gap-2">
+            {gone ? null : (
+              <Button size="sm" onClick={() => void query.refetch()}>
+                Retry
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => closeTab(group, item.id)}
+            >
+              Close tab
+            </Button>
+          </div>
         </div>
       </div>
     );

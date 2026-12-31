@@ -8,9 +8,9 @@
  */
 import type { CommentAuthor } from "@octonote/octodraw";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AgentChangesCard } from "@/features/agent-changes";
-import { HistoryDrawer } from "@/features/history";
+import { DiffOverlay, HistoryDrawer, type PagePreview } from "@/features/history";
 import { TerminalPanel } from "@/features/terminal";
 import { clientApi } from "@/lib/api/client-fetch";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,7 @@ export function IdeWorkbench({
   const toggleTerminal = useIdeStore((s) => s.toggleTerminal);
   const groups = useIdeStore((s) => s.groups);
   const project = useFocusedProject(focused);
+  const [preview, setPreview] = useState<PagePreview | null>(null);
 
   // The agent card follows every open note and canvas (decks it skips), plus the focused stack's pair.
   const loaded = useIdeItemQuery(focused, false).data;
@@ -58,20 +59,26 @@ export function IdeWorkbench({
       }
       history={
         historyOpen ? (
-          <HistoryDrawer
-            // A fresh drawer per item, so a selection never outlives its tab.
-            key={focused ? `${focused.kind}:${focused.id}` : "none"}
-            projectId={project?.id ?? null}
-            item={focused ? { kind: focused.kind, id: focused.id, title: focused.title } : null}
-            onClose={toggleHistory}
-          />
+          <>
+            {/* The selected version, read-only on the page with what changed marked. */}
+            {preview ? <DiffOverlay preview={preview} /> : null}
+            <HistoryDrawer
+              // A fresh drawer per item, so a selection never outlives its tab.
+              key={focused ? `${focused.kind}:${focused.id}` : "none"}
+              projectId={project?.id ?? null}
+              item={focused ? { kind: focused.kind, id: focused.id, title: focused.title } : null}
+              onClose={toggleHistory}
+              onPreviewChange={setPreview}
+            />
+          </>
         ) : null
       }
       agentCard={
         <AgentChangesCard
           followIds={followIds}
-          // Left of the History drawer while it's open (both sit top right).
-          className={cn(historyOpen && "sm:right-[calc(min(420px,100vw-1.5rem)+1.5rem)]")}
+          // While History is open: left of the drawer where both fit (sizes from the IDE
+          // area, not the window); where they don't, the card waits until History closes.
+          className={cn(historyOpen && "@min-[820px]/ide:right-[calc(420px+1.5rem)]! @max-[820px]/ide:hidden!")}
         />
       }
     />

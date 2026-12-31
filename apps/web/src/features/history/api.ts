@@ -50,14 +50,13 @@ export function restoreVersionApi(versionId: string, itemIds?: string[]) {
 }
 
 /**
- * Whether the API can restore one item to one of its own revisions. That has
- * to be a server endpoint: the server first marks the newest snapshot as
- * kept (saves within a few minutes share one snapshot, so a plain save of the
- * old document would overwrite the latest edits in history). Until history-api
- * ships `POST /<kind>/:id/revisions/:rev/restore`, the drawer only restores
- * through saved versions (POST /versions/:id/restore, which does this).
+ * Whether the API can restore one item to one of its own revisions
+ * (`POST /<kind>/:id/revisions/:rev/restore`). It's a server endpoint because
+ * the server first marks the newest snapshot as kept (saves within a few
+ * minutes share one snapshot, so a plain save of the old document would
+ * overwrite the latest edits in history).
  */
-export const SINGLE_REVISION_RESTORE = false;
+export const SINGLE_REVISION_RESTORE = true;
 
 /**
  * Bring one item back to an older revision. `baseRevision` is the revision

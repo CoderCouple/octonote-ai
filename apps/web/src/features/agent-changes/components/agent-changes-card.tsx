@@ -53,11 +53,12 @@ export function AgentChangesCard({ followIds, className }: { followIds: readonly
           aria-label="Changes made by agents"
           onKeyDown={onKeyDown}
           className={cn(
-            "bg-popover text-popover-foreground border-border fixed z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
+            // Placed in the IDE area's overlay layer (IdeShell), not the window, so it never covers the chat panel.
+            "bg-popover text-popover-foreground border-border absolute z-40 flex flex-col overflow-hidden rounded-xl border shadow-lg",
             // Phones: docked at the bottom, clear of the title and first lines.
-            "inset-x-4 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] max-h-[60vh]",
-            // Wider: top right, below the 48px header and the 48px tab strip.
-            "sm:inset-x-auto sm:top-[calc(env(safe-area-inset-top,0px)+6.5rem)] sm:right-4 sm:bottom-auto sm:max-h-[min(70vh,560px)] sm:w-[360px]",
+            "inset-x-4 bottom-4 max-h-[60%]",
+            // Wider: top right, below the 48px tab strip.
+            "sm:inset-x-auto sm:top-14 sm:right-4 sm:bottom-auto sm:max-h-[min(70%,560px)] sm:w-[min(360px,calc(100%-2rem))]",
             className,
           )}
         >

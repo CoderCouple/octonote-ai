@@ -4,6 +4,9 @@ const AGENT_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   "gemini-cli": "Gemini CLI",
+  // Older terminal hosts sent the command name.
+  claude: "Claude Code",
+  gemini: "Gemini CLI",
 };
 
 /** "Claude Code", "Codex"; an unknown agent keeps the name it sent. */
