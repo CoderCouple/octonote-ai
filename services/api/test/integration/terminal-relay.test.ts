@@ -8,7 +8,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { and, eq } from "drizzle-orm";
 import { TerminalController } from "../../src/api/v1/controller/terminal.controller";
@@ -255,7 +255,8 @@ describe("signing in", () => {
     const [row] = await h.cliTokens.list(alice.id);
     await h.cliTokens.revoke(row!.id, alice.id);
     expect((await c.closed).code).toBe(TERMINAL_CLOSE.expired);
-    expect(relay.listHosts(alice.id)).toEqual([]);
+    // The client can see the close before the relay's own close handler runs.
+    await vi.waitFor(() => expect(relay.listHosts(alice.id)).toEqual([]));
   });
 });
 
