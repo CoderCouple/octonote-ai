@@ -20,7 +20,7 @@ const EMPTY = new Map<string, AgentChange>();
 export function useAgentChanges() {
   const pending = useSyncExternalStore(store.subscribe, store.getPending, () => EMPTY);
   const groups = useMemo(() => groupChanges(pending.values()), [pending]);
-  return { count: pending.size, groups };
+  return { count: pending.size, groups, pending };
 }
 
 /** Re-renders when titles arrive. */
@@ -48,10 +48,23 @@ async function refreshSnapshot(id: string, kind: AgentChangeKind) {
     const item = await fetchItem(id, kind);
     store.setTitle(id, item.title);
     // An editor opened meanwhile: it reports from here on.
-    if (!store.restorer(id)) store.setSnapshot(id, item);
+    const snap = store.snapshot(id);
+    if (!store.restorer(id) && (!snap || snap.revision <= item.revision)) store.setSnapshot(id, item);
   } catch {
     // No access any more, or offline: changes to it just can't be undone here.
   }
+}
+
+const queues = new Map<string, Promise<void>>();
+
+/** Runs `task` after the ones already queued for `id`. */
+function queue(id: string, task: () => Promise<void>): Promise<void> {
+  const next = (queues.get(id) ?? Promise.resolve()).then(task, task);
+  queues.set(id, next);
+  void next.finally(() => {
+    if (queues.get(id) === next) queues.delete(id);
+  });
+  return next;
 }
 
 /**
@@ -70,20 +83,24 @@ export function useFollowAgentChanges(ids: readonly string[]) {
       offs.push(
         followLive(id, (change) => {
           const content = change.fields.includes("document") || change.fields.includes("contentMd");
-          if (!content || change.revision === null) return;
-          if (store.restorer(id)) return; // the open editor reports it
-          const snap = store.snapshot(id);
-          if (snap && change.revision <= snap.revision) return;
-          if (!isAgentOrigin(change.origin)) {
-            store.dismiss(id);
-            void refreshSnapshot(id, kind);
-            return;
-          }
-          // Only a snapshot from just before this change is a true "before".
-          const before = snap && snap.revision === change.revision - 1 ? snap : null;
-          void fetchItem(id, kind)
-            .then((latest) => {
+          const revision = change.revision;
+          if (!content || revision === null) return;
+          // One event at a time per item, so each sees the snapshot the one before it left.
+          void queue(id, async () => {
+            if (store.restorer(id)) return; // the open editor reports it
+            const snap = store.snapshot(id);
+            if (snap && revision <= snap.revision) return;
+            if (!isAgentOrigin(change.origin)) {
+              store.dismiss(id);
+              await refreshSnapshot(id, kind);
+              return;
+            }
+            // Only a snapshot from just before this change is a true "before".
+            const before = snap && snap.revision === revision - 1 ? snap : null;
+            try {
+              const latest = await fetchItem(id, kind);
               store.setTitle(id, latest.title);
+              if (store.restorer(id)) return; // an editor opened meanwhile and reports from here on
               store.reportRemoteApply({
                 id,
                 kind,
@@ -93,8 +110,10 @@ export function useFollowAgentChanges(ids: readonly string[]) {
                 revision: latest.revision,
                 at: change.at,
               });
-            })
-            .catch(() => undefined);
+            } catch {
+              // No access any more, or offline.
+            }
+          });
         }),
       );
     }
@@ -110,8 +129,12 @@ export function useFollowAgentChanges(ids: readonly string[]) {
   }, [key]);
 }
 
-/** Undo one change; resolves when it's saved (or handed to the open editor). */
-export async function undoAgentChange(change: AgentChange) {
+/**
+ * Undo one change; resolves when it's saved (or handed to the open editor).
+ * Throws ChangedSinceError when it would go over newer work: call again with
+ * the error's revision once the person has confirmed.
+ */
+export async function undoAgentChange(change: AgentChange, confirmedRevision?: number) {
   const revision = await restoreChange(change, {
     restorer: store.restorer(change.id),
     save: (c, before, baseRevision) =>
@@ -123,7 +146,7 @@ export async function undoAgentChange(change: AgentChange) {
           })
         : updateCanvasClientApi(c.id, { document: before.document, baseRevision }),
     latestRevision: async (c) => (await fetchItem(c.id, c.kind)).revision,
-  });
+  }, confirmedRevision);
   if (revision !== null && change.before) store.setSnapshot(change.id, { ...change.before, revision });
   store.dismiss(change.id);
 }

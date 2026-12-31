@@ -11,14 +11,14 @@ import {
   type OctoCanvasHandle,
 } from "@octonote/octodraw";
 import { ApiError } from "@octonote/api-client";
-import { STALE_REVISION } from "@octonote/shared";
+import { STALE_REVISION, type LiveOrigin } from "@octonote/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConflictBar } from "@/components/live/conflict-bar";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { exportWatermark } from "@/components/made-with-badge";
 import type { SaveState } from "@/components/save-indicator";
-import { agentChangesStore } from "@/features/agent-changes/lib/agent-changes-store";
+import { agentChangesStore, ChangedSinceError } from "@/features/agent-changes/lib/agent-changes-store";
 import { uploadNoteImage } from "@/features/notes/lib/upload-image";
 import {
   getCanvasClientApi,
@@ -194,6 +194,8 @@ export function OctoCanvas({
   const [conflict, setConflict] = useState<{ by: string } | null>(null);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
+  /** Who made the change the open conflict is about (reported on "Load theirs"). */
+  const conflictOrigin = useRef<{ origin: LiveOrigin; at: string } | null>(null);
 
   const save = useCallback(async () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -210,6 +212,8 @@ export function OctoCanvas({
       savedDoc.current = sending;
       revision.current = saved.revision;
       onSaveStateRef.current?.("saved");
+      // The person's own edit (never echoed back here): an agent's Undo would now take it too.
+      agentChangesStore.markLocalEdit(canvasId);
       scheduleThumbnail();
       scheduleFigureSync();
     } catch (err) {
@@ -253,9 +257,27 @@ export function OctoCanvas({
       if (revision.current !== undefined && event.revision <= revision.current) return;
       const by = describeOrigin(event.origin, userId ?? null);
       const dirty = () => saving.current || docRef.current !== savedDoc.current;
-      if (dirty()) return setConflict({ by });
+      // Unsaved edits here: ask, and still list the change on the review card (no Undo from there yet).
+      const askFirst = (latest?: { document?: unknown; revision: number }) => {
+        setConflict({ by });
+        conflictOrigin.current = { origin: event.origin, at: event.at };
+        if (readOnly) return;
+        const report = (l: { document?: unknown; revision: number }) =>
+          agentChangesStore.reportRemoteApply({
+            id: canvasId,
+            kind: "canvas",
+            origin: event.origin,
+            before: null,
+            after: { document: toCanvasDocument(l.document) },
+            revision: l.revision,
+            at: event.at,
+          });
+        if (latest) report(latest);
+        else void getCanvasClientApi(canvasId).then(report, () => undefined);
+      };
+      if (dirty()) return askFirst();
       void getCanvasClientApi(canvasId).then((latest) => {
-        if (dirty()) return setConflict({ by });
+        if (dirty()) return askFirst(latest);
         const before = docRef.current;
         applyRemote(latest.document, latest.revision);
         if (readOnly) return;
@@ -277,7 +299,14 @@ export function OctoCanvas({
   // The review card's Undo puts an old document back through here, as a normal (saved) edit.
   useEffect(() => {
     if (readOnly) return;
-    return agentChangesStore.registerRestorer(canvasId, (before) => change(toCanvasDocument(before.document)));
+    return agentChangesStore.registerRestorer(canvasId, (before) => {
+      // Unsaved edits here would be replaced too: refuse, and the card says so.
+      if (saving.current || conflictRef.current || docRef.current !== savedDoc.current) {
+        agentChangesStore.markLocalEdit(canvasId);
+        throw new ChangedSinceError(null);
+      }
+      change(toCanvasDocument(before.document));
+    });
   }, [canvasId, readOnly, change]);
 
   const keepMine = useCallback(async () => {
@@ -285,6 +314,7 @@ export function OctoCanvas({
     revision.current = latest.revision;
     setConflict(null);
     conflictRef.current = null;
+    conflictOrigin.current = null;
     await save();
   }, [canvasId, save]);
 
@@ -294,9 +324,23 @@ export function OctoCanvas({
     saveTimer.current = null;
     setConflict(null);
     conflictRef.current = null;
+    const before = docRef.current;
     applyRemote(latest.document, latest.revision);
     onSaveStateRef.current?.("saved");
-  }, [canvasId, applyRemote]);
+    // What was here (unsaved edits included) is what the card's Undo puts back.
+    const cause = conflictOrigin.current;
+    conflictOrigin.current = null;
+    if (cause && !readOnly)
+      agentChangesStore.reportRemoteApply({
+        id: canvasId,
+        kind: "canvas",
+        origin: cause.origin,
+        before: { document: before },
+        after: { document: toCanvasDocument(latest.document) },
+        revision: latest.revision,
+        at: cause.at,
+      });
+  }, [canvasId, applyRemote, readOnly]);
 
   useEffect(() => {
     if (readOnly) return;
@@ -329,7 +373,7 @@ export function OctoCanvas({
           void updateCanvasClientApi(canvasId, {
             document: docRef.current,
             ...(revision.current !== undefined ? { baseRevision: revision.current } : {}),
-          }).catch(() => undefined);
+          }).then(() => agentChangesStore.markLocalEdit(canvasId), () => undefined);
       }
       if (thumbTimer.current) clearTimeout(thumbTimer.current);
       if (figureTimer.current) clearTimeout(figureTimer.current);

@@ -9,6 +9,10 @@
  * by the card itself. While a card is shown, editors leave the "Updated by …
  * · Undo" toast to it (`reportRemoteApply` returns true).
  *
+ * Saves made from this tab never come back on the live stream, so editors
+ * also call `markLocalEdit` after each save: from then on an Undo would take
+ * the person's own work with it, so the card stops offering one.
+ *
  * No React or network here, so the grouping is tested on its own.
  */
 import type { LiveOrigin } from "@octonote/shared";
@@ -40,6 +44,8 @@ export interface AgentChange {
   times: number;
   counts: ChangeCounts;
   at: string;
+  /** Edited in this tab since: Undo would wipe that, so it isn't offered. */
+  editedSince: boolean;
 }
 
 export interface AgentGroup {
@@ -81,14 +87,23 @@ export function countsFor(kind: AgentChangeKind, before: ItemContent | null, aft
  * Folds one agent change into the pending list: a later change to the same
  * item keeps the first `before` (Undo goes back to before the agent started)
  * and moves the entry to whoever changed it last.
+ *
+ * Reports can arrive late or twice (a conflict lists the change, "Load theirs"
+ * then reports it again with the editor's document): an older revision is
+ * ignored (the same map comes back), the same revision only fills in a
+ * missing `before`. After the person edited the item here, a new agent
+ * change starts a fresh entry whose `before` includes their edits.
  */
 export function foldChange(
   pending: ReadonlyMap<string, AgentChange>,
   next: { id: string; kind: AgentChangeKind; origin: LiveOrigin; before: ItemContent | null; after: ItemContent; revision: number; at: string },
-): Map<string, AgentChange> {
+): ReadonlyMap<string, AgentChange> {
+  const found = pending.get(next.id);
+  if (found && next.revision < found.revision) return pending;
+  const prev = found && !found.editedSince ? found : undefined;
+  const sameRevision = !!prev && prev.revision === next.revision;
+  const before = prev ? (prev.before ?? next.before) : next.before;
   const out = new Map(pending);
-  const prev = out.get(next.id);
-  const before = prev ? prev.before : next.before;
   out.delete(next.id); // re-inserted last, so the newest sits at the end
   out.set(next.id, {
     id: next.id,
@@ -98,9 +113,10 @@ export function foldChange(
     before,
     after: next.after,
     revision: next.revision,
-    times: (prev?.times ?? 0) + 1,
+    times: (prev?.times ?? 0) + (sameRevision ? 0 : 1),
     counts: countsFor(next.kind, before, next.after),
     at: next.at,
+    editedSince: false,
   });
   return out;
 }
@@ -124,9 +140,22 @@ export function groupChanges(pending: Iterable<AgentChange>): AgentGroup[] {
 // The tab's store
 // ---------------------------------------------------------------------------
 
+/**
+ * Thrown by an Undo that would take newer work with it: an editor with
+ * unsaved edits (`revision` null), or a save refused because the item moved
+ * on to `revision` since. The card asks before saving over that.
+ */
+export class ChangedSinceError extends Error {
+  constructor(readonly revision: number | null) {
+    super("Changed again since.");
+    this.name = "ChangedSinceError";
+  }
+}
+
+/** Puts old content back as a normal edit; throws ChangedSinceError when that would drop unsaved edits. */
 type Restorer = (before: ItemContent) => void;
 
-let pending = new Map<string, AgentChange>();
+let pending: ReadonlyMap<string, AgentChange> = new Map();
 /** Last content this tab knows per item (for items without an editor here). */
 const snapshots = new Map<string, ItemContent & { revision: number }>();
 const titles = new Map<string, string>();
@@ -183,18 +212,33 @@ export const agentChangesStore = {
     revision: number;
     at?: string;
   }): boolean {
-    snapshots.set(change.id, { ...change.after, revision: change.revision });
+    const snap = snapshots.get(change.id);
+    if (!snap || snap.revision <= change.revision) snapshots.set(change.id, { ...change.after, revision: change.revision });
     if (!isAgentOrigin(change.origin)) {
       // A person changed it after the agent: an Undo would take their work too.
-      if (pending.delete(change.id)) {
-        pending = new Map(pending);
-        emit();
-      }
+      const found = pending.get(change.id);
+      if (found && found.revision <= change.revision) agentChangesStore.dismiss(change.id);
       return false;
     }
-    pending = foldChange(pending, { ...change, at: change.at ?? new Date().toISOString() });
-    emit();
+    const next = foldChange(pending, { ...change, at: change.at ?? new Date().toISOString() });
+    if (next !== pending) {
+      pending = next;
+      emit();
+    }
     return cardsShown > 0;
+  },
+
+  /**
+   * This tab saved the item (the person's own edit, which the live stream
+   * never sends back here): its pending change can't be undone safely any more.
+   */
+  markLocalEdit(id: string) {
+    const found = pending.get(id);
+    if (!found || found.editedSince) return;
+    const out = new Map(pending);
+    out.set(id, { ...found, editedSince: true });
+    pending = out;
+    emit();
   },
 
   /** Editors: how to put old content back as a normal (saved) edit. */
@@ -226,8 +270,15 @@ export const agentChangesStore = {
   /** Keep both / after an Undo: drop the entry. */
   dismiss(id: string) {
     if (!pending.has(id)) return;
-    pending = new Map(pending);
-    pending.delete(id);
+    const out = new Map(pending);
+    out.delete(id);
+    pending = out;
+    emit();
+  },
+  /** Keep everything and close the card. */
+  dismissAll() {
+    if (pending.size === 0) return;
+    pending = new Map();
     emit();
   },
   dismissGroup(key: string) {

@@ -10,11 +10,11 @@
  * "Keep mine" or "Load theirs". Nothing is ever dropped without asking.
  */
 import { ApiError } from "@octonote/api-client";
-import { STALE_REVISION } from "@octonote/shared";
+import { STALE_REVISION, type LiveOrigin } from "@octonote/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SaveState } from "@/components/save-indicator";
-import { agentChangesStore } from "@/features/agent-changes/lib/agent-changes-store";
+import { agentChangesStore, ChangedSinceError } from "@/features/agent-changes/lib/agent-changes-store";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { getNoteClientApi, updateNoteClientApi } from "../api/notes-client-api";
 
@@ -36,6 +36,17 @@ const blocksOf = (doc: unknown): unknown[] =>
   doc && typeof doc === "object" && Array.isArray((doc as { blocks?: unknown }).blocks)
     ? (doc as { blocks: unknown[] }).blocks
     : [];
+
+type Latest = { document?: unknown; contentMd: string; revision: number };
+
+/** A note's markdown, so an Undo saved straight to the API keeps contentMd in step. */
+function markdownOf(editor: SyncEditor, blocks: unknown[]): string | undefined {
+  try {
+    return editor.blocksToMarkdownLossy(blocks as never);
+  } catch {
+    return undefined;
+  }
+}
 
 export function useNoteSync({
   pageId,
@@ -61,6 +72,8 @@ export function useNoteSync({
   const [conflict, setConflict] = useState<NoteConflict | null>(null);
   const conflictRef = useRef<NoteConflict | null>(null);
   conflictRef.current = conflict;
+  /** Who made the change the open conflict is about (reported on "Load theirs"). */
+  const conflictOrigin = useRef<{ origin: LiveOrigin; at: string } | null>(null);
   const stateCb = useRef(onSaveStateChange);
   stateCb.current = onSaveStateChange;
 
@@ -102,6 +115,8 @@ export function useNoteSync({
       });
       revision.current = saved.revision;
       stateCb.current?.("saved");
+      // The person's own edit (never echoed back here): an agent's Undo would now take it too.
+      agentChangesStore.markLocalEdit(pageId);
     } catch (err) {
       dirty.current = true;
       if (err instanceof ApiError && err.code === STALE_REVISION) {
@@ -134,14 +149,30 @@ export function useNoteSync({
       if (!content || change.revision === null) return;
       if (revision.current !== undefined && change.revision <= revision.current) return;
       const by = describeOrigin(change.origin, null);
-      if (dirty.current || saving.current) {
+      // Unsaved edits here: ask, and still list the change on the review card (no Undo from there yet).
+      const askFirst = (latest?: Latest) => {
         setConflict({ by });
-        return;
-      }
+        conflictOrigin.current = { origin: change.origin, at: change.at };
+        if (readOnly) return;
+        const report = (l: Latest) =>
+          agentChangesStore.reportRemoteApply({
+            id: pageId,
+            kind: "page",
+            origin: change.origin,
+            before: null,
+            after: { document: l.document, contentMd: l.contentMd },
+            revision: l.revision,
+            at: change.at,
+          });
+        if (latest) report(latest);
+        else void getNoteClientApi(pageId).then(report, () => undefined);
+      };
+      if (dirty.current || saving.current) return askFirst();
       void getNoteClientApi(pageId).then((latest) => {
         // Typed meanwhile: ask instead.
-        if (dirty.current) return setConflict({ by });
+        if (dirty.current) return askFirst(latest);
         const before = editor.document;
+        const beforeMd = markdownOf(editor, before);
         applyRemote(latest.document, latest.revision);
         if (readOnly) return;
         // Agent changes go to the review card when one is shown, not a toast too.
@@ -149,7 +180,7 @@ export function useNoteSync({
           id: pageId,
           kind: "page",
           origin: change.origin,
-          before: { document: { blocks: before } },
+          before: { document: { blocks: before }, ...(beforeMd !== undefined ? { contentMd: beforeMd } : {}) },
           after: { document: latest.document, contentMd: latest.contentMd },
           revision: latest.revision,
           at: change.at,
@@ -172,6 +203,11 @@ export function useNoteSync({
   useEffect(() => {
     if (readOnly) return;
     return agentChangesStore.registerRestorer(pageId, (before) => {
+      // Unsaved typing here would be replaced too: refuse, and the card says so.
+      if (dirty.current || saving.current || conflictRef.current) {
+        agentChangesStore.markLocalEdit(pageId);
+        throw new ChangedSinceError(null);
+      }
       const blocks = blocksOf(before.document);
       editor.replaceBlocks(editor.document as never, (blocks.length ? blocks : [{ type: "paragraph" }]) as never);
     });
@@ -183,6 +219,7 @@ export function useNoteSync({
     dirty.current = true;
     setConflict(null);
     conflictRef.current = null;
+    conflictOrigin.current = null;
     await flush();
   }, [pageId, flush]);
 
@@ -190,10 +227,25 @@ export function useNoteSync({
     const latest = await getNoteClientApi(pageId);
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    const before = editor.document;
+    const beforeMd = markdownOf(editor, before);
     applyRemote(latest.document, latest.revision);
     setConflict(null);
     stateCb.current?.("saved");
-  }, [pageId, applyRemote]);
+    // What was here (unsaved edits included) is what the card's Undo puts back.
+    const cause = conflictOrigin.current;
+    conflictOrigin.current = null;
+    if (cause && !readOnly)
+      agentChangesStore.reportRemoteApply({
+        id: pageId,
+        kind: "page",
+        origin: cause.origin,
+        before: { document: { blocks: before }, ...(beforeMd !== undefined ? { contentMd: beforeMd } : {}) },
+        after: { document: latest.document, contentMd: latest.contentMd },
+        revision: latest.revision,
+        at: cause.at,
+      });
+  }, [pageId, editor, applyRemote, readOnly]);
 
   // Leaving the note: save what's pending instead of dropping it.
   useEffect(

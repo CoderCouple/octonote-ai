@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   agentChangesStore as store,
   agentLabel,
+  ChangedSinceError,
   foldChange,
   groupChanges,
   isAgentOrigin,
@@ -94,7 +95,7 @@ describe("grouping", () => {
   });
 
   it("groups by agent and person, newest first", () => {
-    let pending = new Map<string, AgentChange>();
+    let pending: ReadonlyMap<string, AgentChange> = new Map();
     pending = foldChange(pending, { id: "pag_1", kind: "page", origin: origin(), before: note(), after: note(para("a", "x")), revision: 2, at: at(1) });
     pending = foldChange(pending, { id: "cnv_1", kind: "canvas", origin: origin({ agent: "codex" }), before: { document: { version: 1, items: [] } }, after: { document: { version: 1, items: [rect("r")] } }, revision: 5, at: at(2) });
     pending = foldChange(pending, { id: "pag_2", kind: "page", origin: origin(), before: note(), after: note(para("b", "y")), revision: 2, at: at(3) });
@@ -148,6 +149,71 @@ describe("store", () => {
   });
 });
 
+describe("reports arriving late or twice", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 30, 10, 0, s)).toISOString();
+  const base = { id: "pag_1", kind: "page" as const, origin: origin() };
+
+  it("ignores an older revision arriving after a newer one", () => {
+    const first = foldChange(new Map(), { ...base, before: note(para("a", "1")), after: note(para("a", "3")), revision: 3, at: at(2) });
+    const late = foldChange(first, { ...base, before: null, after: note(para("a", "2")), revision: 2, at: at(1) });
+    expect(late).toBe(first);
+  });
+
+  it("takes a real before over a missing one, without counting the same save twice", () => {
+    // Listed during a conflict (no before), then reported again on "Load theirs".
+    let pending = foldChange(new Map(), { ...base, before: null, after: note(para("a", "x")), revision: 4, at: at(1) });
+    pending = foldChange(pending, { ...base, before: note(), after: note(para("a", "x")), revision: 4, at: at(1) });
+    const change = pending.get("pag_1")!;
+    expect(change.before).toEqual(note());
+    expect(change.times).toBe(1);
+    expect(change.counts).toEqual({ added: 1, removed: 0, changed: 0 });
+  });
+
+  it("keeps the store's snapshot on the newest revision", () => {
+    store.reportRemoteApply({ ...base, before: null, after: note(para("a", "new")), revision: 5 });
+    store.reportRemoteApply({ ...base, before: null, after: note(para("a", "old")), revision: 4 });
+    expect(store.snapshot("pag_1")?.revision).toBe(5);
+    expect(store.getPending().get("pag_1")?.revision).toBe(5);
+  });
+});
+
+describe("edits made in this tab", () => {
+  const base = { id: "pag_1", kind: "page" as const, origin: origin() };
+
+  it("stops offering Undo once this tab saved the item", () => {
+    store.reportRemoteApply({ ...base, before: note(), after: note(para("a", "agent")), revision: 2 });
+    store.markLocalEdit("pag_1");
+    const change = store.getPending().get("pag_1")!;
+    expect(change.editedSince).toBe(true);
+    expect(change.before).toEqual(note()); // still listed, with what the agent did
+  });
+
+  it("starts a fresh entry, including the person's edits, when the agent changes it again", () => {
+    store.reportRemoteApply({ ...base, before: note(), after: note(para("a", "agent")), revision: 2 });
+    store.markLocalEdit("pag_1");
+    const mine = note(para("a", "agent"), para("b", "mine"));
+    store.reportRemoteApply({ ...base, before: mine, after: note(para("c", "agent again")), revision: 4 });
+    const change = store.getPending().get("pag_1")!;
+    expect(change.editedSince).toBe(false);
+    expect(change.before).toEqual(mine);
+    expect(change.times).toBe(1);
+  });
+
+  it("does nothing for items with no pending change", () => {
+    const fn = vi.fn();
+    store.subscribe(fn);
+    store.markLocalEdit("pag_9");
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("keep all and close drops everything", () => {
+    store.reportRemoteApply({ ...base, before: note(), after: note(), revision: 2 });
+    store.reportRemoteApply({ ...base, id: "pag_2", before: note(), after: note(), revision: 2 });
+    store.dismissAll();
+    expect(store.getPending().size).toBe(0);
+  });
+});
+
 describe("restoreChange", () => {
   const change = (): AgentChange =>
     foldChange(new Map(), { id: "pag_1", kind: "page", origin: origin(), before: note(para("a", "old")), after: note(), revision: 7, at: "t" }).get("pag_1")!;
@@ -160,14 +226,27 @@ describe("restoreChange", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("saves on the change's revision, and on the current one after STALE_REVISION", async () => {
+  it("doesn't save over a newer revision: it asks, then saves on the one confirmed", async () => {
     const save = vi
       .fn()
       .mockRejectedValueOnce(new ApiError("stale", 409, "Conflict", STALE_REVISION, { revision: 9 }))
       .mockResolvedValueOnce({ revision: 10 });
     const latestRevision = vi.fn().mockResolvedValue(9);
-    await expect(restoreChange(change(), { save, latestRevision })).resolves.toBe(10);
+    const err = await restoreChange(change(), { save, latestRevision }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChangedSinceError);
+    expect((err as ChangedSinceError).revision).toBe(9);
+    expect(save).toHaveBeenCalledTimes(1);
+    await expect(restoreChange(change(), { save, latestRevision }, 9)).resolves.toBe(10);
     expect(save.mock.calls.map((c) => c[2])).toEqual([7, 9]);
+  });
+
+  it("refuses once the person edited the item here", async () => {
+    const save = vi.fn();
+    const restorer = vi.fn();
+    const edited = { ...change(), editedSince: true };
+    await expect(restoreChange(edited, { restorer, save, latestRevision: vi.fn() })).rejects.toBeInstanceOf(ChangedSinceError);
+    expect(restorer).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("passes other errors through", async () => {
