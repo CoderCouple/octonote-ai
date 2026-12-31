@@ -3,7 +3,11 @@
  * terminals on this computer — a shell, or Claude Code / Codex / Gemini CLI
  * already pointed at a project. Runs until Ctrl+C; every terminal it started
  * ends with it. It only ever runs because a person started it: never from
- * login or setup, and without a terminal attached it needs --yes.
+ * login or setup, never from inside an agent (Claude Code, Codex, Gemini CLI,
+ * or a terminal this command opened for one), and without a terminal
+ * attached only with OCTONOTE_CONNECT_CONFIRM=1 set by whoever runs it.
+ * (A browser session able to open shells here is code execution on this
+ * computer, so an agent talked into running this must not be able to.)
  *
  * Output: readable lines on stderr for people; when piped, one JSON status
  * line per event on stdout ({"event":"connected",…}), so a wrapper can follow.
@@ -29,6 +33,18 @@ export function setPtyLoader(loader: PtyLoader | null) {
   ptyLoader = loader ?? loadNodePty;
 }
 
+/** Variables agents set in the shells they run commands in. */
+export const AGENT_ENV_MARKERS = [
+  "OCTONOTE_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CODEX_SANDBOX",
+  "GEMINI_CLI",
+] as const;
+
+/** Starting without a terminal attached: set on purpose, never documented for agents. */
+const CONFIRM_ENV = "OCTONOTE_CONNECT_CONFIRM";
+
 const tilde = (dir: string) => {
   const home = process.env.HOME;
   return home && (dir === home || dir.startsWith(`${home}/`))
@@ -48,8 +64,13 @@ function report(e: HostEvent) {
         return e.attempt ? "Reconnecting…" : null;
       case "connected":
         return `✓ Connected as "${e.name}". Waiting for your browser…`;
-      case "disconnected":
-        return `Lost the connection to Octonote; retrying in ${Math.ceil(e.retryInMs / 1000)}s.`;
+      case "disconnected": {
+        const why = e.reason ? ` (${e.reason})` : "";
+        const ended = e.endedSessions
+          ? ` ${e.endedSessions === 1 ? "Its terminal" : `Its ${e.endedSessions} terminals`} ended.`
+          : "";
+        return `Lost the connection to Octonote${why}; retrying in ${Math.ceil(e.retryInMs / 1000)}s.${ended}`;
+      }
       case "session_opened":
         return `→ Opened ${e.command ?? "a terminal"} in ${tilde(e.cwd)}`;
       case "session_exited":
@@ -59,7 +80,7 @@ function report(e: HostEvent) {
       case "relay_error":
         return `✗ Octonote: ${e.message}`;
       case "stopped":
-        return e.reason === "unauthorized" ? null : "Stopped. Every terminal it opened has ended.";
+        return ["unauthorized", "replaced", "protocol"].includes(e.reason) ? null : "Stopped. Every terminal it opened has ended.";
     }
   })();
   if (line) process.stderr.write(`${line}\n`);
@@ -72,17 +93,21 @@ export function registerConnect(program: Command) {
       "Let your browser open terminals (and Claude Code, Codex or Gemini CLI) on this computer — until you press Ctrl+C",
     )
     .option("--dir <path>", "folder terminals start in (default: this one)")
-    .option(
-      "--yes",
-      "start without a terminal attached (from a script you run yourself)",
-    )
     .action(
-      action(async (ctx, opts: { dir?: string; yes?: boolean }) => {
-        // Browsers get to run commands here, so a person starts this on purpose.
-        if (!process.stdin.isTTY && !opts.yes)
+      action(async (ctx, opts: { dir?: string }) => {
+        // Browsers get to run commands here, so a person starts this on
+        // purpose — never an agent, whatever it was asked to do.
+        const marker = AGENT_ENV_MARKERS.find((k) => process.env[k]);
+        if (marker)
+          throw new CliError(
+            "`octonote connect` can't be started by an agent: it lets your browser run commands on this computer.",
+            "AGENT_NOT_ALLOWED",
+            { hint: "Run it yourself in a terminal of your own, outside Claude Code, Codex or Gemini CLI." },
+          );
+        if (!process.stdin.isTTY && process.env[CONFIRM_ENV] !== "1")
           throw usage(
             "`octonote connect` lets your browser run commands on this computer, so you start it yourself.",
-            "Run it in a terminal (it says what it allows and waits for Ctrl+C), or pass --yes from a script you trust.",
+            "Run it in a terminal: it says what it allows and waits for Ctrl+C.",
           );
         const dir = resolveCwd(opts.dir ?? process.cwd(), process.cwd());
         if (!dir) throw usage(`No folder ${opts.dir} here.`);

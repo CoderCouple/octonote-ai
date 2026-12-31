@@ -11,9 +11,12 @@
  *   ← {type:"input"|"resize"|"close", sessionId, …}
  *   → {type:"opened"|"output"|"exit"|"error", sessionId, …}
  *
- * A dropped connection is retried with backoff. Sessions keep running for a
- * short grace period meanwhile (their output buffered, bounded), so a network
- * blip doesn't kill a running agent; past it they're ended.
+ * A dropped connection is retried with backoff. Its sessions end with it:
+ * the relay forgets a host's sessions when its socket drops and the contract
+ * has no way to resume one, so a terminal kept running would be unreachable
+ * (and still hold the token). Another `octonote connect` on this computer
+ * taking over (4409) or a relay that says we broke the protocol (4400) stops
+ * for good instead of retrying.
  */
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -30,8 +33,6 @@ export const MAX_SESSIONS = 8;
 export const MAX_FRAME_BYTES = 64 * 1024;
 /** Characters of output per frame: escaped JSON stays well under 64 KB. */
 const OUTPUT_CHUNK = 8 * 1024;
-/** Frames kept while the relay is unreachable (output is dropped oldest first). */
-const OUTBOX_BYTES = 1024 * 1024;
 /** Pause the terminals while this much is waiting to go out. */
 const HIGH_WATER = 1024 * 1024;
 const LOW_WATER = 256 * 1024;
@@ -39,11 +40,29 @@ const LOW_WATER = 256 * 1024;
 const STABLE_MS = 10_000;
 /** Close codes a relay uses for a refused sign-in: check the token before retrying. */
 const AUTH_CLOSE_CODES = new Set([1008, 4001, 4003, 4401, 4403]);
+/** The relay's other close codes (TERMINAL_CLOSE in its protocol). */
+const CLOSE_REPLACED = 4409;
+const CLOSE_PROTOCOL = 4400;
+const CLOSE_TOO_MANY = 4429;
+
+/** Why the relay closed us, in words, for the codes it explains. */
+function closeReason(code: number): string | null {
+  if (code === CLOSE_TOO_MANY) return "too many connections for your account";
+  if (code === 1001) return "Octonote is restarting";
+  return null;
+}
 
 export type HostEvent =
   | { event: "connecting"; url: string; attempt: number }
   | { event: "connected"; hostId: string; name: string }
-  | { event: "disconnected"; code: number; retryInMs: number }
+  | {
+      event: "disconnected";
+      code: number;
+      retryInMs: number;
+      /** Terminals that ended with the connection. */
+      endedSessions: number;
+      reason: string | null;
+    }
   | {
       event: "session_opened";
       sessionId: string;
@@ -77,8 +96,6 @@ export interface TerminalHostOptions {
   checkAuth?: () => Promise<boolean>;
   backoff?: { initialMs?: number; maxMs?: number };
   heartbeatMs?: number;
-  /** How long sessions outlive a lost connection. */
-  graceMs?: number;
   userAgent?: string;
 }
 
@@ -182,21 +199,18 @@ type Frame = Record<string, unknown> & { type: string };
 export class TerminalHost {
   private ws: WebSocket | null = null;
   private readonly sessions = new Map<string, Session>();
-  private outbox: { frame: string; output: boolean }[] = [];
-  private outboxBytes = 0;
   private attempt = 0;
   private openedAt = 0;
   private stopping = false;
   private paused = false;
   private retryTimer: NodeJS.Timeout | null = null;
-  private graceTimer: NodeJS.Timeout | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private drainTimer: NodeJS.Timeout | null = null;
   private done!: { resolve: () => void; reject: (err: unknown) => void };
 
   constructor(private readonly opts: TerminalHostOptions) {}
 
-  /** Connects and serves until stop() (resolves) or a revoked token (rejects). */
+  /** Connects and serves until stop() (resolves), or a revoked token / another host taking over (rejects). */
   run(): Promise<void> {
     const finished = new Promise<void>((resolve, reject) => {
       this.done = { resolve, reject };
@@ -243,10 +257,10 @@ export class TerminalHost {
   }
 
   private clearTimers() {
-    for (const t of [this.retryTimer, this.graceTimer, this.drainTimer])
-      if (t) clearTimeout(t);
+    for (const t of [this.retryTimer, this.drainTimer]) if (t) clearTimeout(t);
     if (this.heartbeat) clearInterval(this.heartbeat);
-    this.retryTimer = this.graceTimer = this.drainTimer = this.heartbeat = null;
+    this.retryTimer = this.drainTimer = this.heartbeat = null;
+    this.paused = false;
   }
 
   private connect() {
@@ -270,10 +284,7 @@ export class TerminalHost {
           platform: this.opts.platform,
         }),
       );
-      if (this.graceTimer) clearTimeout(this.graceTimer);
-      this.graceTimer = null;
       this.emit({ event: "connected", hostId: this.opts.hostId, name: this.opts.name });
-      this.flushOutbox();
       // Our own heartbeat: a connection that stops answering pings is dead
       // even if no close ever arrives (laptop sleep, a NAT forgetting us).
       const every = this.opts.heartbeatMs ?? 25_000;
@@ -311,21 +322,35 @@ export class TerminalHost {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
     if (this.stopping) return;
+    // The relay has forgotten this connection's sessions: end them now, or
+    // they'd run on unreachable (and count against MAX_SESSIONS).
+    const endedSessions = this.sessions.size;
+    this.killAll();
+    this.clearTimers();
+    if (code === CLOSE_REPLACED)
+      return this.fail(
+        "replaced",
+        new CliError("Another `octonote connect` on this computer took over.", "HOST_REPLACED", {
+          hint: "Only one can run per computer. Use that one, or stop it and run this again.",
+        }),
+      );
+    if (code === CLOSE_PROTOCOL)
+      return this.fail(
+        "protocol",
+        new CliError("Octonote's terminal relay didn't understand this CLI.", "RELAY_PROTOCOL", {
+          hint: "Update the CLI (npm i -g @octonote/cli), then run `octonote connect` again.",
+        }),
+      );
     if (AUTH_CLOSE_CODES.has(code) && this.opts.checkAuth) {
       const ok = await this.opts.checkAuth().catch(() => true);
       if (this.stopping) return;
-      if (!ok) {
-        this.stopping = true;
-        this.clearTimers();
-        this.killAll();
-        this.emit({ event: "stopped", reason: "unauthorized" });
-        this.done.reject(
+      if (!ok)
+        return this.fail(
+          "unauthorized",
           new CliError("Octonote refused this computer's sign-in.", "UNAUTHORIZED", {
             hint: "Your token was revoked or expired. Run `octonote login`, then `octonote connect` again.",
           }),
         );
-        return;
-      }
     }
     if (this.openedAt && Date.now() - this.openedAt >= STABLE_MS) this.attempt = 0;
     this.openedAt = 0;
@@ -334,45 +359,30 @@ export class TerminalHost {
     const base = Math.min(max, initial * 2 ** this.attempt);
     const retryInMs = Math.round(base * (0.75 + Math.random() * 0.5));
     this.attempt++;
-    this.emit({ event: "disconnected", code, retryInMs });
-    if (this.sessions.size && !this.graceTimer) {
-      this.graceTimer = setTimeout(() => {
-        this.graceTimer = null;
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) this.killAll();
-      }, this.opts.graceMs ?? 60_000);
-    }
+    this.emit({ event: "disconnected", code, retryInMs, endedSessions, reason: closeReason(code) });
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       this.connect();
     }, retryInMs);
   }
 
+  /** Stops for good: run() rejects with err. */
+  private fail(reason: string, err: CliError) {
+    this.stopping = true;
+    this.clearTimers();
+    this.killAll();
+    this.emit({ event: "stopped", reason });
+    this.done.reject(err);
+  }
+
   private send(frame: Frame) {
     const text = JSON.stringify(frame);
     const ws = this.ws;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(text);
-      this.watchPressure(ws);
-      return;
-    }
-    // Not connected: keep it for the next connection. Control frames
-    // (opened, exit, errors) always fit; output gives way, oldest first.
-    const output = frame.type === "output";
-    this.outbox.push({ frame: text, output });
-    this.outboxBytes += text.length;
-    while (this.outboxBytes > OUTBOX_BYTES) {
-      const i = this.outbox.findIndex((f) => f.output);
-      if (i < 0) break;
-      this.outboxBytes -= this.outbox[i]!.frame.length;
-      this.outbox.splice(i, 1);
-    }
-  }
-
-  private flushOutbox() {
-    const pending = this.outbox;
-    this.outbox = [];
-    this.outboxBytes = 0;
-    for (const f of pending) this.ws?.send(f.frame);
+    // Not connected: nothing to keep. Every session ends with the connection,
+    // and a new one starts with none for the relay to route to.
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(text);
+    this.watchPressure(ws);
   }
 
   /** A slow browser mustn't make us queue output without limit: pause the terminals until it drains. */
@@ -493,6 +503,8 @@ export class TerminalHost {
     this.sessions.set(sessionId, session);
     if (this.paused) pty.pause?.();
     pty.onData((data) => {
+      // Ended (closed, or with a dropped connection): its last words go nowhere.
+      if (this.sessions.get(sessionId) !== session) return;
       for (const part of chunks(data))
         this.send({ type: "output", sessionId, data: part });
     });

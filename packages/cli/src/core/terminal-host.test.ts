@@ -235,31 +235,66 @@ describe("terminal host", () => {
     expect(ptys[0]!.killed).toBe(true);
   });
 
-  it("reconnects after a drop, keeping sessions and sending output it held meanwhile", async () => {
-    void start({ backoff: { initialMs: 400, maxMs: 400 } });
+  it("a drop ends its sessions (the relay forgets them) and reconnects with none", async () => {
+    void start({ backoff: { initialMs: 100, maxMs: 100 } });
     await connected();
-    relay.send({ type: "open", sessionId: "s1", cols: 80, rows: 24 });
-    await vi.waitFor(() => expect(ptys).toHaveLength(1));
+    for (let i = 0; i < MAX_SESSIONS; i++) relay.send({ type: "open", sessionId: `s${i}`, cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(relay.of("opened")).toHaveLength(MAX_SESSIONS));
+    // What the real relay does on a drop: forget every session of this host.
     relay.socket!.terminate();
     await vi.waitFor(() => expect(events.some((e) => e.event === "disconnected")).toBe(true));
+    expect(events.find((e) => e.event === "disconnected")).toMatchObject({ endedSessions: MAX_SESSIONS });
+    expect(ptys.every((p) => p.killed)).toBe(true);
+    expect(host!.sessionCount).toBe(0);
     relay.frames = [];
-    ptys[0]!.say("while away");
+    ptys[0]!.say("while away"); // late output from a dying terminal goes nowhere
     await vi.waitFor(() => expect(relay.connections).toBe(2));
-    await vi.waitFor(() =>
-      expect(relay.frames.map((f) => f.type)).toEqual(["auth", "hello", "output"]),
-    );
-    expect(relay.of("output")[0]).toEqual({ type: "output", sessionId: "s1", data: "while away" });
-    expect(ptys[0]!.killed).toBe(false);
+    await vi.waitFor(() => expect(relay.frames.map((f) => f.type)).toEqual(["auth", "hello"]));
+    // The old sessions don't count against the limit: a fresh open works.
+    relay.send({ type: "open", sessionId: "new", cols: 80, rows: 24 });
+    await vi.waitFor(() => expect(relay.of("opened")).toEqual([{ type: "opened", sessionId: "new" }]));
+    expect(relay.of("output")).toEqual([]);
+    expect(relay.of("exit")).toEqual([]);
   });
 
-  it("ends sessions when the relay stays away past the grace period", async () => {
-    void start({ graceMs: 30, backoff: { initialMs: 10_000, maxMs: 10_000 } });
+  it("stops with HOST_REPLACED when another connect on this computer takes over", async () => {
+    const running = start({ backoff: { initialMs: 10, maxMs: 10 } });
     await connected();
     relay.send({ type: "open", sessionId: "s1", cols: 80, rows: 24 });
     await vi.waitFor(() => expect(ptys).toHaveLength(1));
-    relay.socket!.terminate();
-    await vi.waitFor(() => expect(ptys[0]!.killed).toBe(true));
-    expect(host!.sessionCount).toBe(0);
+    relay.socket!.close(4409, "replaced");
+    await expect(running).rejects.toMatchObject({ code: "HOST_REPLACED" });
+    expect(ptys[0]!.killed).toBe(true);
+    expect(events.at(-1)).toEqual({ event: "stopped", reason: "replaced" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(relay.connections).toBe(1); // never retried
+  });
+
+  it("stops with RELAY_PROTOCOL instead of retrying a protocol refusal", async () => {
+    relay.wss.removeAllListeners("connection");
+    relay.wss.on("connection", (ws) => {
+      relay.connections++;
+      ws.close(4400, "protocol");
+    });
+    await expect(start({ backoff: { initialMs: 10, maxMs: 10 } })).rejects.toMatchObject({
+      code: "RELAY_PROTOCOL",
+    });
+    expect(relay.connections).toBe(1);
+  });
+
+  it("says why when the relay turns it away for too many connections, and retries", async () => {
+    relay.wss.removeAllListeners("connection");
+    relay.wss.on("connection", (ws) => {
+      relay.connections++;
+      if (relay.connections === 1) ws.close(4429, "too many");
+      else relay.socket = ws;
+    });
+    void start({ backoff: { initialMs: 10, maxMs: 10 } });
+    await vi.waitFor(() => expect(relay.connections).toBe(2));
+    expect(events.find((e) => e.event === "disconnected")).toMatchObject({
+      code: 4429,
+      reason: expect.stringContaining("too many"),
+    });
   });
 
   it("stop() kills every terminal and resolves run()", async () => {
