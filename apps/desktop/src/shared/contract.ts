@@ -52,6 +52,12 @@ export const IPC = {
 export const ARG_ORIGIN = "--octonote-web-origin=";
 export const ARG_VERSION = "--octonote-version=";
 
-/** Same caps as the terminal relay: one input frame at most 64 KB, at most 8 sessions. */
+/**
+ * Same caps as the terminal relay: input goes to the pty in pieces of at most
+ * 64 KB, at most 8 sessions. Over local IPC a bigger write (a large paste) is
+ * split into those pieces rather than dropped; only writes over
+ * MAX_LOCAL_WRITE_BYTES are refused, as a guard against a runaway page.
+ */
 export const MAX_INPUT_BYTES = 64 * 1024;
+export const MAX_LOCAL_WRITE_BYTES = 4 * 1024 * 1024;
 export const MAX_SESSIONS = 8;

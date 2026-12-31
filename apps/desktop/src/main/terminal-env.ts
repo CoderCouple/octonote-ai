@@ -205,3 +205,23 @@ export function parseShellPath(stdout: string): string | null {
   const value = stdout.slice(start + PATH_MARKER.length, end).trim();
   return value || null;
 }
+
+/**
+ * Splits terminal input into pieces of at most `maxBytes` UTF-8 bytes, never
+ * inside a surrogate pair (so an emoji is never cut in half).
+ */
+export function splitInput(data: string, maxBytes: number): string[] {
+  if (Buffer.byteLength(data) <= maxBytes) return data ? [data] : [];
+  // A UTF-16 unit is at most 3 UTF-8 bytes (a surrogate pair is 4 bytes for 2 units).
+  const units = Math.max(2, Math.floor(maxBytes / 3));
+  const pieces: string[] = [];
+  let start = 0;
+  while (start < data.length) {
+    let end = Math.min(start + units, data.length);
+    const last = data.charCodeAt(end - 1);
+    if (end < data.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    pieces.push(data.slice(start, end));
+    start = end;
+  }
+  return pieces;
+}

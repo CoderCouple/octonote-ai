@@ -8,13 +8,19 @@
  */
 import { randomUUID } from "node:crypto";
 import * as os from "node:os";
-import { MAX_INPUT_BYTES, MAX_SESSIONS } from "../shared/contract";
+import {
+  MAX_INPUT_BYTES,
+  MAX_LOCAL_WRITE_BYTES,
+  MAX_SESSIONS,
+} from "../shared/contract";
 import { realFs, userPath } from "./shell-path";
 import {
   buildTerminalEnv,
   parseOpenOptions,
   resolveCwd,
   spawnTarget,
+  splitInput,
+  type FsProbe,
 } from "./terminal-env";
 
 type Pty = import("node-pty").IPty;
@@ -46,48 +52,97 @@ interface Session {
   owner: SessionSink;
 }
 
+/** What the manager reaches outside itself; the tests pass fakes. */
+export interface TerminalDeps {
+  loadPty(): Pick<PtyModule, "spawn"> | null;
+  userPath(): Promise<string>;
+  fs: FsProbe;
+  home(): string;
+  env(): Record<string, string | undefined>;
+  platform: NodeJS.Platform;
+}
+
+const realDeps: TerminalDeps = {
+  loadPty,
+  userPath,
+  fs: realFs,
+  home: () => os.homedir(),
+  env: () => process.env,
+  platform: process.platform,
+};
+
 export class TerminalManager {
   private sessions = new Map<string, Session>();
+  /** Opens past the cap check that haven't spawned yet: they hold a slot, so racing opens can't pass 8. */
+  private pending = 0;
+  /**
+   * Bumped for a window whenever its sessions end (reload, navigation, close).
+   * An open that started before the bump is for a page that's gone, so it
+   * must not leave a shell behind for the new page.
+   */
+  private generations = new Map<number, number>();
+  /** Set when the app quits: an open still waiting must not start a shell after closeAll(). */
+  private stopped = false;
 
   constructor(
     private readonly channels: { data: string; exit: string },
     private readonly version: string,
+    private readonly deps: TerminalDeps = realDeps,
   ) {}
+
+  private generation(ownerId: number): number {
+    return this.generations.get(ownerId) ?? 0;
+  }
 
   async open(owner: SessionSink, rawOpts: unknown): Promise<string> {
     const req = parseOpenOptions(rawOpts);
-    if (this.sessions.size >= MAX_SESSIONS) {
+    if (this.sessions.size + this.pending >= MAX_SESSIONS) {
       throw new Error(
         `At most ${MAX_SESSIONS} terminals can be open at once. Close one first.`,
       );
     }
-    const pty = loadPty();
+    const pty = this.deps.loadPty();
     if (!pty) {
       throw new Error(
         "Terminals aren't available: node-pty isn't installed for this build. Reinstall Octonote, or run `pnpm --filter @octonote/desktop rebuild:native` when developing.",
       );
     }
-    const home = os.homedir();
-    const env = buildTerminalEnv(process.env, req, {
-      path: await userPath(),
-      version: this.version,
-    });
-    const { file, args } = spawnTarget(req.command, process.platform, env);
-    const id = randomUUID();
+    const generation = this.generation(owner.id);
+    this.pending += 1;
+    let id: string;
     let proc: Pty;
     try {
-      proc = pty.spawn(file, args, {
-        name: "xterm-256color",
-        cols: req.cols,
-        rows: req.rows,
-        cwd: resolveCwd(req, home, realFs),
-        env,
+      // The first call asks the login shell for its PATH (up to 4 s); the page may change meanwhile.
+      const path = await this.deps.userPath();
+      if (
+        this.stopped ||
+        owner.isDestroyed() ||
+        this.generation(owner.id) !== generation
+      ) {
+        throw new Error("The page changed before the terminal started.");
+      }
+      const env = buildTerminalEnv(this.deps.env(), req, {
+        path,
+        version: this.version,
       });
-    } catch (err) {
-      const what = req.command ?? "your shell";
-      throw new Error(
-        `Couldn't start ${what}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const { file, args } = spawnTarget(req.command, this.deps.platform, env);
+      id = randomUUID();
+      try {
+        proc = pty.spawn(file, args, {
+          name: "xterm-256color",
+          cols: req.cols,
+          rows: req.rows,
+          cwd: resolveCwd(req, this.deps.home(), this.deps.fs),
+          env,
+        });
+      } catch (err) {
+        const what = req.command ?? "your shell";
+        throw new Error(
+          `Couldn't start ${what}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    } finally {
+      this.pending -= 1;
     }
     this.sessions.set(id, { pty: proc, owner });
     proc.onData((data) => {
@@ -107,10 +162,13 @@ export class TerminalManager {
     return s && s.owner.id === owner.id ? s : null;
   }
 
+  /** Writes input in pieces of at most 64 KB (a large paste arrives as one write over IPC). */
   write(owner: SessionSink, id: unknown, data: unknown): void {
-    if (typeof data !== "string" || Buffer.byteLength(data) > MAX_INPUT_BYTES)
-      return;
-    this.owned(owner, id)?.pty.write(data);
+    if (typeof data !== "string" || data.length > MAX_LOCAL_WRITE_BYTES) return;
+    if (Buffer.byteLength(data) > MAX_LOCAL_WRITE_BYTES) return;
+    const s = this.owned(owner, id);
+    if (!s) return;
+    for (const piece of splitInput(data, MAX_INPUT_BYTES)) s.pty.write(piece);
   }
 
   resize(owner: SessionSink, id: unknown, cols: unknown, rows: unknown): void {
@@ -136,6 +194,7 @@ export class TerminalManager {
 
   /** Ends every session a window opened (it reloaded, navigated away or closed). */
   closeAllFor(ownerId: number): void {
+    this.generations.set(ownerId, this.generation(ownerId) + 1);
     for (const [id, s] of this.sessions) {
       if (s.owner.id !== ownerId) continue;
       this.sessions.delete(id);
@@ -144,6 +203,7 @@ export class TerminalManager {
   }
 
   closeAll(): void {
+    this.stopped = true;
     for (const s of this.sessions.values()) kill(s.pty);
     this.sessions.clear();
   }
