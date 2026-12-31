@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { IdeShell } from "@/features/ide";
+import { IdeWorkbench } from "@/features/ide";
 import { commentAuthor } from "@/lib/load-or-gate";
 import { activeWorkspaceId } from "../_lib";
 
@@ -18,7 +18,7 @@ export default async function IdePage() {
   // The layout's scroll area has no fixed height; the IDE fills the screen under the 48px top bar.
   return (
     <div className="h-[calc(100svh-3rem)] min-h-0 overflow-hidden">
-      <IdeShell workspaceId={workspaceId} user={user} />
+      <IdeWorkbench workspaceId={workspaceId} user={user} />
     </div>
   );
 }

@@ -5,17 +5,17 @@
  * app's own sidebar as the file tree. Not VS Code on purpose: white pages,
  * hairline borders, rounded tabs, no activity or status bar.
  *
- * Three slots are left for later wiring: `terminal` (a quiet panel that
- * slides up at the bottom), `history` (a drawer on the right) and
- * `agentCard` (a floating card, bottom right). The terminal and drawer stay
- * mounted while closed, so a running session survives hiding it.
+ * Three slots, filled by `IdeWorkbench` (ide-workbench.tsx): `terminal`
+ * (TerminalPanel, slides up at the bottom and stays mounted while closed, so
+ * a running session survives hiding it), `history` (HistoryDrawer, passed
+ * only while open) and `agentCard` (AgentChangesCard). Left empty, each
+ * shows a short placeholder.
  */
 import type { CommentAuthor } from "@octonote/octodraw";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Columns2,
   FileText,
-  History,
   LayoutGrid,
   type LucideIcon,
   Plus,
@@ -37,6 +37,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { handlePlanLimit } from "@/features/billing";
+import { HistoryButton } from "@/features/history/components/history-button";
 import { invalidateItemLists } from "@/features/folders/hooks/use-folder-tree";
 import { createResource } from "@/features/library/operations";
 import { ShareDialog } from "@/features/sharing";
@@ -130,46 +131,50 @@ export function IdeShell({
             />
           ))}
         </div>
-        {/* Terminal slot: slides up from the bottom; stays mounted while closed. */}
-        <div
-          className={cn(
-            "grid shrink-0 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-            terminalOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-          )}
-          inert={!terminalOpen}
-          aria-hidden={!terminalOpen}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="bg-background m-3 h-[min(40svh,22rem)] overflow-hidden rounded-xl border shadow-md">
-              {terminal ?? (
+        {/* Terminal slot: slides up from the bottom; stays mounted while closed.
+            A filled slot (TerminalPanel) sizes, rounds and hides itself. */}
+        {terminal !== undefined ? (
+          terminal
+        ) : (
+          <div
+            className={cn(
+              "grid shrink-0 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
+              terminalOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+            )}
+            inert={!terminalOpen}
+            aria-hidden={!terminalOpen}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <div className="bg-background m-3 h-[min(40svh,22rem)] overflow-hidden rounded-xl border shadow-md">
                 <SlotPlaceholder text="No terminal is connected here yet." />
-              )}
+              </div>
             </div>
           </div>
-        </div>
-      </div>
-      {/* History slot: a drawer on the right. */}
-      <div
-        className={cn(
-          "grid shrink-0 transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
-          historyOpen ? "grid-cols-[min(22.5rem,85vw)]" : "grid-cols-[0fr]",
         )}
-        inert={!historyOpen}
-        aria-hidden={!historyOpen}
-      >
-        <aside
-          aria-label="History"
-          className="bg-background min-w-0 overflow-hidden border-l"
-        >
-          {history ?? <SlotPlaceholder text="Versions show here." />}
-        </aside>
       </div>
-      {/* Agent changes slot: a floating card. */}
-      {agentCard ? (
-        <div className="absolute right-4 bottom-4 z-20 max-w-[calc(100%-2rem)]">
-          {agentCard}
+      {/* History slot: a drawer on the right. A filled slot (HistoryDrawer)
+          floats over the editor itself and is only passed while open. */}
+      {history !== undefined ? (
+        history
+      ) : (
+        <div
+          className={cn(
+            "grid shrink-0 transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
+            historyOpen ? "grid-cols-[min(22.5rem,85vw)]" : "grid-cols-[0fr]",
+          )}
+          inert={!historyOpen}
+          aria-hidden={!historyOpen}
+        >
+          <aside
+            aria-label="History"
+            className="bg-background min-w-0 overflow-hidden border-l"
+          >
+            <SlotPlaceholder text="Versions show here." />
+          </aside>
         </div>
-      ) : null}
+      )}
+      {/* Agent changes slot: the card positions itself (fixed, top right). */}
+      {agentCard ?? null}
     </div>
   );
 }
@@ -430,12 +435,7 @@ function TabStrip({
         ) : null}
         {/* One History button, on the right-most strip. */}
         {index === (two ? 1 : 0) ? (
-          <IconButton
-            label="History"
-            icon={History}
-            pressed={historyOpen}
-            onClick={toggleHistory}
-          />
+          <HistoryButton open={historyOpen} onClick={toggleHistory} />
         ) : null}
         {activeItem ? <TabShare item={activeItem} /> : null}
       </div>
