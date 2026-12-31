@@ -28,10 +28,12 @@
     "check:reference": "node scripts/gen-reference.mjs --check && node scripts/gen-docs.mjs --check"
   },
   "dependencies": {
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.9"
@@ -49,5 +51,8 @@
   "license": "MIT",
   "publishConfig": {
     "access": "public"
+  },
+  "optionalDependencies": {
+    "node-pty": "^1.1.0"
   }
 }

@@ -41,6 +41,7 @@ COMMON COMMANDS
   octonote project create "Name"                  a project (folder)
   octonote list · search <words> · project list
   octonote publish <id> · share <id> --email … --role viewer|editor
+  octonote connect [--dir ~/code]                 open terminals here from octonote.ai (Ctrl+C stops)
 
 HELP
   octonote --help              all commands
