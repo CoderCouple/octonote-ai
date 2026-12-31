@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Columns2,
   FileText,
@@ -27,7 +27,7 @@ import { handlePlanLimit } from "@/features/billing";
 import { listCanvasesClientApi } from "@/features/canvas/api/canvases-client-api";
 import { canvasKeys } from "@/features/canvas/constants";
 import { listDecksClientApi } from "@/features/decks/api/decks-client-api";
-import { useWorkspaceFolders } from "@/features/folders/hooks/use-folder-tree";
+import { invalidateItemLists, useWorkspaceFolders } from "@/features/folders/hooks/use-folder-tree";
 import { useIdeMounted, useIdeStore, type IdeKind } from "@/features/ide/ide-store";
 import { createResource } from "@/features/library/operations";
 import { listNotesClientApi } from "@/features/notes/api/notes-client-api";
@@ -42,6 +42,7 @@ import { cn } from "@/lib/utils";
 import { buildPaletteItems, type PaletteItem } from "./lib/items";
 import { fuzzyScore, rankItems } from "./lib/ranking";
 import { entryFromPath, readRecent, rememberRecent, type PaletteKind, type RecentEntry } from "./lib/recent";
+import { isPaletteShortcut } from "./lib/shortcut";
 import { usePaletteStore } from "./palette-store";
 
 const KIND_ICON: Record<PaletteKind, LucideIcon> = {
@@ -83,6 +84,7 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
   const open = usePaletteStore((s) => s.open);
   const setOpen = usePaletteStore((s) => s.setOpen);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const pathname = usePathname();
   const ideMounted = useIdeMounted();
   const { resolvedTheme, setTheme } = useTheme();
@@ -95,9 +97,10 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   // ⌘K / Ctrl+K, in the capture phase so editors that bind it too don't swallow it.
+  // Except inside an octodraw canvas, whose own ⌘K opens its Insert palette.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+      if (isPaletteShortcut(e)) {
         e.preventDefault();
         e.stopPropagation();
         const store = usePaletteStore.getState();
@@ -138,6 +141,9 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
   const stacks = useQuery({ queryKey: stackKeys.list(workspaceId), queryFn: () => listStacksClientApi(workspaceId), enabled: open });
   const decks = useQuery({ queryKey: ["decks", "list", workspaceId], queryFn: () => listDecksClientApi(workspaceId), enabled: open });
   const loading = open && (projects.isPending || notes.isPending || canvases.isPending || stacks.isPending || decks.isPending);
+  // A list that failed (offline, 5xx) says so with Retry, rather than looking like an empty workspace.
+  const failed = [projects, folders, notes, canvases, stacks, decks].filter((q) => q.isError);
+  const retry = () => failed.forEach((q) => void q.refetch());
 
   const items = useMemo(
     () =>
@@ -172,6 +178,8 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
       close();
       try {
         const href = await createResource(kind, workspaceId);
+        // The IDE doesn't navigate, so nothing else would reload the side menu (its file tree) or our search.
+        void invalidateItemLists(queryClient);
         const entry = entryFromPath(href);
         const title = kind === "page" ? "Untitled" : kind === "canvas" ? "Untitled canvas" : "Untitled stack";
         if (ideMounted && entry && isIdeKind(entry.kind)) {
@@ -184,7 +192,7 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
         if (!handlePlanLimit(err)) toast.error(err instanceof Error ? err.message : "Couldn't create it.");
       }
     },
-    [close, ideMounted, router, workspaceId],
+    [close, ideMounted, queryClient, router, workspaceId],
   );
 
   const commands = useMemo<Command[]>(() => {
@@ -228,8 +236,11 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
             const ide = useIdeStore.getState();
             const group = ide.groups[ide.focused];
             const tab = group?.tabs.find((t) => t.id === group.active);
-            if (tab) ide.openItem(tab, { side: true });
-            else toast.message("Open something first, then open it side by side.");
+            // An item is open in one group at most, so moving the only tab of the only group changes nothing.
+            if (!tab) toast.message("Open something first, then open it side by side.");
+            else if (ide.groups.length === 1 && group!.tabs.length === 1)
+              toast.message("Open another item to see two side by side (⌘↵ on an item here opens it beside this one).");
+            else ide.openItem(tab, { side: true });
           },
         },
       );
@@ -392,16 +403,28 @@ export function CommandPalette({ workspaceId }: { workspaceId: string }) {
           </DialogPrimitive.Close>
         </div>
         <div id={listboxId} role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto p-2">
-          <Section id={`${baseId}-items`} label={query.trim() ? "Open items" : "Recent"} hidden={!itemRows.length && !query.trim() && !loading}>
-            {itemRows.length ? (
-              itemRows.map((row, i) => renderRow(row, i))
-            ) : (
+          <Section id={`${baseId}-items`} label={query.trim() ? "Open items" : "Recent"} hidden={!itemRows.length && !query.trim() && !loading && !failed.length}>
+            {itemRows.map((row, i) => renderRow(row, i))}
+            {failed.length ? (
+              <p className="text-muted-foreground flex items-center gap-2 px-3 py-2 text-sm" role="presentation">
+                Couldn&apos;t load your items.
+                <button
+                  type="button"
+                  // Keep focus in the field.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={retry}
+                  className="text-foreground hover:text-foreground-strong underline underline-offset-2"
+                >
+                  Retry
+                </button>
+              </p>
+            ) : !itemRows.length ? (
               <p className="text-muted-foreground px-3 py-2 text-sm" role="presentation">
                 {loading ? "Loading…" : empty}
               </p>
-            )}
+            ) : null}
           </Section>
-          {!itemRows.length && !query.trim() && !loading ? (
+          {!itemRows.length && !query.trim() && !loading && !failed.length ? (
             <p className="text-muted-foreground px-3 pt-1 pb-2 text-sm" role="presentation">
               {empty}
             </p>

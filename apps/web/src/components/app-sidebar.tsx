@@ -29,7 +29,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { CommandPalette, openCommandPalette, paletteShortcutLabel } from "@/features/command-palette";
+import { openCommandPalette, paletteShortcutLabel } from "@/features/command-palette";
 import { cn } from "@/lib/utils";
 
 type NavView = "type" | "folders";
@@ -146,55 +146,51 @@ export function AppSidebar({
   ];
 
   return (
-    <>
-      <Sidebar collapsible="icon" {...props}>
-        {/* Exactly 48px with a bottom border: lines up with the top bar's border. */}
-        <SidebarHeader className="border-sidebar-border h-12 shrink-0 justify-center border-b px-3 py-0">
-          <TeamSwitcher activeWorkspaceId={workspace.id} teams={memberships} />
-        </SidebarHeader>
-        <SidebarContent className="pt-2">
-          <SearchRow />
-          <ViewToggle view={view} onChange={setView} />
-          {folders ? (
-            <>
-              <NavMain items={navMain.filter((i) => FOLDER_VIEW_LINKS.has(i.url))} />
-              <NavFolders workspaceId={workspace.id} />
-            </>
-          ) : (
-            <NavMain items={navMain} />
-          )}
-        </SidebarContent>
-        <SidebarFooter className="gap-1 pb-3">
-          <NavMain
-            items={[
-              { title: "Settings", url: "/workspace/settings", icon: Settings },
-              // Octonote staff only (the admin API checks too).
-              ...(user.isAdmin
-                ? [
-                    {
-                      title: "Admin",
-                      url: "/workspace/admin-open",
-                      icon: ShieldCheck,
-                    },
-                  ]
-                : []),
-            ]}
-            className="p-0 px-1"
-          />
-          <NavUser
-            workspace={workspace}
-            user={{
-              id: user.id,
-              name: user.name,
-              email: user.email,
-              avatar: user.avatarUrl ?? "",
-            }}
-          />
-        </SidebarFooter>
-        <SidebarRail />
-      </Sidebar>
-      {/* Outside the Sidebar: on phones it's a sheet that unmounts when closed, and ⌘K must still work. */}
-      <CommandPalette workspaceId={workspace.id} />
-    </>
+    <Sidebar collapsible="icon" {...props}>
+      {/* Exactly 48px with a bottom border: lines up with the top bar's border. */}
+      <SidebarHeader className="border-sidebar-border h-12 shrink-0 justify-center border-b px-3 py-0">
+        <TeamSwitcher activeWorkspaceId={workspace.id} teams={memberships} />
+      </SidebarHeader>
+      <SidebarContent className="pt-2">
+        <SearchRow />
+        <ViewToggle view={view} onChange={setView} />
+        {folders ? (
+          <>
+            <NavMain items={navMain.filter((i) => FOLDER_VIEW_LINKS.has(i.url))} />
+            <NavFolders workspaceId={workspace.id} />
+          </>
+        ) : (
+          <NavMain items={navMain} />
+        )}
+      </SidebarContent>
+      <SidebarFooter className="gap-1 pb-3">
+        <NavMain
+          items={[
+            { title: "Settings", url: "/workspace/settings", icon: Settings },
+            // Octonote staff only (the admin API checks too).
+            ...(user.isAdmin
+              ? [
+                  {
+                    title: "Admin",
+                    url: "/workspace/admin-open",
+                    icon: ShieldCheck,
+                  },
+                ]
+              : []),
+          ]}
+          className="p-0 px-1"
+        />
+        <NavUser
+          workspace={workspace}
+          user={{
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            avatar: user.avatarUrl ?? "",
+          }}
+        />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
   );
 }
