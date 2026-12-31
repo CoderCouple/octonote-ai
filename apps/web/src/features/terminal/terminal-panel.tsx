@@ -13,7 +13,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Plus, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Select,
@@ -135,7 +135,10 @@ export function TerminalPanel({
           buffer.push(id, `\r\n\x1b[2m[${lost ? "Connection lost" : `Exited with code ${code}`}]\x1b[0m\r\n`);
           setSessions((list) => list.map((s) => (s.id === id ? { ...s, exitCode: code } : s)));
         }),
-        backend.onError((message) => toast.error(message)),
+        // One session's trouble goes in its own terminal (its exit follows); the rest is a toast.
+        backend.onError((message, id) =>
+          id ? buffer.push(id, `\r\n\x1b[2m${message}\x1b[0m`) : toast.error(message),
+        ),
       ];
       backends.current.set(t.key, { backend, off });
       return backend;
@@ -165,6 +168,29 @@ export function TerminalPanel({
   }, []);
 
   const bodyRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+
+  // Hiding makes the panel inert; focus inside would drop to <body>. Remember
+  // where the person came from and go back there (else the Terminal button).
+  // Layout effects run before the browser moves focus out of the inert panel.
+  const returnFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const active = document.activeElement;
+    if (open) {
+      if (active instanceof HTMLElement && active !== document.body && !section?.contains(active)) {
+        returnFocus.current = active;
+      }
+      return;
+    }
+    if (!section || !active || !section.contains(active)) return;
+    const back = returnFocus.current;
+    returnFocus.current = null;
+    const target =
+      back && back.isConnected ? back : document.querySelector<HTMLElement>("[data-terminal-toggle]");
+    if (target) target.focus();
+    else (active as HTMLElement).blur?.();
+  }, [open]);
 
   const start = async (command: AgentCommand | null) => {
     if (!target || starting) return;
@@ -277,6 +303,7 @@ export function TerminalPanel({
       inert={!open}
     >
       <section
+        ref={sectionRef}
         aria-label="Terminal"
         className="bg-background border-border mx-2 flex h-[calc(100%-8px)] flex-col overflow-hidden rounded-xl border shadow-sm sm:mx-3 sm:h-[calc(100%-12px)]"
       >
@@ -375,6 +402,9 @@ export function TerminalPanel({
             <EmptyState
               support={support}
               loading={!bridge && hosts.isPending && open}
+              error={!bridge && hosts.isError && !hosts.data}
+              retrying={hosts.isFetching}
+              onRetry={() => void hosts.refetch()}
               hasTargets={targets.length > 0}
               picked={!!target}
             />
@@ -421,7 +451,12 @@ function SessionPill({
       )}
       title={`${session.label} on ${session.targetLabel}${ended ? " (ended)" : ""}`}
     >
-      <button type="button" onClick={onSelect} className="inline-flex items-center gap-1.5 outline-none">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={active}
+        className="focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+      >
         <span
           aria-hidden
           className={cn("size-1.5 rounded-full", ended ? "bg-foreground-subtle" : "bg-foreground")}
@@ -433,8 +468,9 @@ function SessionPill({
         onClick={onClose}
         aria-label={`Close ${session.label}`}
         className={cn(
-          "hover:bg-accent ml-0.5 grid size-5 place-items-center rounded-full opacity-0 transition-opacity group-hover/pill:opacity-100 focus-visible:opacity-100",
-          active && "opacity-60",
+          // Faint rather than invisible, so it never reads as a hidden control.
+          "hover:bg-accent focus-visible:ring-ring ml-0.5 grid size-5 place-items-center rounded-full opacity-40 outline-none transition-opacity group-hover/pill:opacity-100 focus-visible:opacity-100 focus-visible:ring-2",
+          active && "opacity-70",
         )}
       >
         <X className="size-3" />
@@ -446,17 +482,42 @@ function SessionPill({
 function EmptyState({
   support,
   loading,
+  error,
+  retrying,
+  onRetry,
   hasTargets,
   picked,
 }: {
   support: boolean;
   loading: boolean;
+  /** Listing the computers failed (not "there are none"). */
+  error: boolean;
+  retrying: boolean;
+  onRetry: () => void;
   hasTargets: boolean;
   picked: boolean;
 }) {
   let body: React.ReactNode;
   if (support) {
     body = <p>Terminals are off while you view someone else&apos;s account.</p>;
+  } else if (error) {
+    body = (
+      <>
+        <p className="text-foreground-strong font-medium">Couldn&apos;t reach your computers.</p>
+        <p>
+          If <code className="font-mono">octonote connect</code> is running, the problem is on our side. Try again in a
+          moment.
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="border-border text-foreground hover:bg-muted focus-visible:ring-ring inline-flex h-7 items-center rounded-full border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:opacity-50"
+        >
+          {retrying ? "Retrying…" : "Retry"}
+        </button>
+      </>
+    );
   } else if (picked) {
     body = <p>Start Claude Code, Codex, Gemini or a shell with the buttons above.</p>;
   } else if (loading) {

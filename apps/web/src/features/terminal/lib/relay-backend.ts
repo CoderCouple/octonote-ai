@@ -4,16 +4,15 @@
  * before the person has picked the host and started something. The first
  * frame is the bearer token (browsers can't set headers on a WebSocket),
  * then `attach`; the relay only pairs us with hosts of the same person.
+ *
+ * The relay closes the socket when the token expires, so a fresh token is
+ * sent shortly before that. When the host drops (or reconnects), the relay
+ * keeps our socket but ends its sessions and forgets the attach: we end ours
+ * too and attach again on the next open.
  */
 import { unwrapBaseResponse } from "@octonote/api-client";
 import { Emitter, type TerminalBackend, type TerminalOpenOptions } from "./backend";
-import {
-  TERMINAL_INPUT_CHUNK,
-  parseHostFrame,
-  type BrowserFrame,
-  type HostFrame,
-  type TerminalHost,
-} from "./protocol";
+import { inputFrames, parseHostFrame, type BrowserFrame, type HostFrame, type TerminalHost } from "./protocol";
 
 /** The bits of a browser WebSocket we use, so tests can hand in a fake. */
 export interface SocketLike {
@@ -27,8 +26,12 @@ export interface SocketLike {
 }
 
 const OPEN = 1;
-/** How long a host gets to answer `open` before we give up. */
+/** How long the relay / host gets to answer `attach` or `open` before we give up. */
 const OPEN_TIMEOUT_MS = 15_000;
+/** A fresh token goes out this long before the current one expires. */
+const REFRESH_LEAD_MS = 60_000;
+/** …but never sooner than this, so a token that's nearly over can't make us spin. */
+const MIN_REFRESH_MS = 10_000;
 
 export interface RelayBackendOptions {
   /** The relay's ws(s):// address (see `relaySocketUrl`). */
@@ -48,6 +51,15 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface Attaching {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const closedError = () => new Error("This terminal connection was closed.");
+
 export class RelayBackend implements TerminalBackend {
   readonly kind = "relay" as const;
   private readonly data = new Emitter<[string, string]>();
@@ -55,6 +67,10 @@ export class RelayBackend implements TerminalBackend {
   private readonly error = new Emitter<[string, string | undefined]>();
   private socket: SocketLike | null = null;
   private connecting: Promise<SocketLike> | null = null;
+  /** Whether the relay has confirmed `attach` on the current socket. */
+  private attached = false;
+  private attaching: Attaching | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, Pending>();
   private readonly sessions = new Set<string>();
   private disposed = false;
@@ -62,8 +78,10 @@ export class RelayBackend implements TerminalBackend {
   constructor(private readonly opts: RelayBackendOptions) {}
 
   async open(opts: TerminalOpenOptions): Promise<string> {
-    if (this.disposed) throw new Error("This terminal connection was closed.");
+    if (this.disposed) throw closedError();
     const socket = await this.connect();
+    // The panel may have gone while we connected: start nothing nobody can see.
+    if (this.disposed) throw closedError();
     const sessionId = (this.opts.newSessionId ?? defaultSessionId)();
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -71,7 +89,7 @@ export class RelayBackend implements TerminalBackend {
         reject(new Error(`${this.hostLabel()} didn't answer. Is \`octonote connect\` still running?`));
         // The host may still open it later; tell it we've gone.
         this.send(socket, { type: "close", sessionId });
-      }, this.opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
+      }, this.timeoutMs());
       this.pending.set(sessionId, { resolve, reject, timer });
       this.send(socket, {
         type: "open",
@@ -87,10 +105,8 @@ export class RelayBackend implements TerminalBackend {
 
   write(sessionId: string, data: string) {
     if (!this.sessions.has(sessionId) || !this.socket) return;
-    // A big paste goes in several frames, each under the relay's 64 KB cap.
-    for (let i = 0; i < data.length; i += TERMINAL_INPUT_CHUNK) {
-      this.send(this.socket, { type: "input", sessionId, data: data.slice(i, i + TERMINAL_INPUT_CHUNK) });
-    }
+    // A big paste goes in several frames, each measured to fit the relay's 64 KB cap.
+    for (const frame of inputFrames(sessionId, data)) this.send(this.socket, frame);
   }
 
   resize(sessionId: string, cols: number, rows: number) {
@@ -121,8 +137,11 @@ export class RelayBackend implements TerminalBackend {
     const socket = this.socket;
     if (socket) for (const id of this.sessions) this.send(socket, { type: "close", sessionId: id });
     this.sessions.clear();
-    this.failPending(new Error("This terminal connection was closed."));
+    this.failPending(closedError());
+    this.failAttach(closedError());
+    this.stopRefresh();
     this.socket = null;
+    this.attached = false;
     socket?.close(1000, "closed");
     this.data.clear();
     this.exit.clear();
@@ -133,15 +152,27 @@ export class RelayBackend implements TerminalBackend {
     return this.opts.hostName ?? "That computer";
   }
 
-  /** The open socket, connecting (auth + attach) if there isn't one. */
-  private connect(): Promise<SocketLike> {
+  private timeoutMs() {
+    return this.opts.openTimeoutMs ?? OPEN_TIMEOUT_MS;
+  }
+
+  /** The open, attached socket: connects (auth) and attaches as needed. */
+  private async connect(): Promise<SocketLike> {
+    const socket = await this.openSocket();
+    await this.attach(socket);
+    if (this.disposed) throw closedError();
+    return socket;
+  }
+
+  /** The open, authenticated socket, connecting if there isn't one. */
+  private openSocket(): Promise<SocketLike> {
     if (this.socket && this.socket.readyState === OPEN) return Promise.resolve(this.socket);
     if (this.connecting) return this.connecting;
     const attempt = (async () => {
       // A fresh token for every connection: the relay closes on expiry.
       const token = await this.opts.getToken();
       if (!token) throw new Error("Sign in to open a terminal.");
-      if (this.disposed) throw new Error("This terminal connection was closed.");
+      if (this.disposed) throw closedError();
       const create = this.opts.createSocket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
       const socket = create(this.opts.url);
       await new Promise<void>((resolve, reject) => {
@@ -149,6 +180,12 @@ export class RelayBackend implements TerminalBackend {
         socket.onerror = () => reject(new Error("Couldn't reach the terminal relay."));
         socket.onclose = () => reject(new Error("Couldn't reach the terminal relay."));
       });
+      // Disposed while the socket opened: don't keep an authenticated socket nobody owns.
+      if (this.disposed) {
+        socket.onopen = socket.onerror = socket.onclose = null;
+        socket.close(1000, "closed");
+        throw closedError();
+      }
       socket.onmessage = (ev) => {
         if (this.socket !== socket) return;
         const frame = parseHostFrame(ev.data);
@@ -157,9 +194,9 @@ export class RelayBackend implements TerminalBackend {
       socket.onerror = null;
       socket.onclose = () => this.lost(socket);
       this.socket = socket;
-      // The relay reads frames in order, so `open` can follow straight away.
+      this.attached = false;
       this.send(socket, { type: "auth", token });
-      this.send(socket, { type: "attach", hostId: this.opts.hostId });
+      this.scheduleRefresh(socket, token);
       return socket;
     })();
     this.connecting = attempt;
@@ -170,8 +207,81 @@ export class RelayBackend implements TerminalBackend {
     return attempt;
   }
 
+  /** Sends `attach` (unless the relay already confirmed it) and waits for `attached`. */
+  private attach(socket: SocketLike): Promise<void> {
+    if (this.attached) return Promise.resolve();
+    if (this.attaching) return this.attaching.promise;
+    let resolve!: () => void;
+    let reject!: (err: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    const timer = setTimeout(() => {
+      this.failAttach(new Error(`${this.hostLabel()} didn't answer. Is \`octonote connect\` still running?`));
+    }, this.timeoutMs());
+    this.attaching = { promise, resolve, reject, timer };
+    // The relay reads frames in order, so this follows `auth` safely.
+    this.send(socket, { type: "attach", hostId: this.opts.hostId });
+    return promise;
+  }
+
+  private failAttach(err: Error) {
+    const a = this.attaching;
+    if (!a) return;
+    this.attaching = null;
+    clearTimeout(a.timer);
+    a.reject(err);
+  }
+
+  /**
+   * Sends a fresh token before the current one expires, so long sessions
+   * outlive the relay's expiry. Tokens we can't read an expiry from (not a
+   * JWT) aren't refreshed.
+   */
+  private scheduleRefresh(socket: SocketLike, token: string) {
+    this.stopRefresh();
+    const exp = tokenExpiry(token);
+    if (exp == null) return;
+    const wait = Math.min(Math.max(MIN_REFRESH_MS, exp - Date.now() - REFRESH_LEAD_MS), 2 ** 31 - 1);
+    this.refreshTimer = setTimeout(() => void this.refresh(socket), wait);
+  }
+
+  private async refresh(socket: SocketLike) {
+    this.refreshTimer = null;
+    let token: string | null = null;
+    try {
+      token = await this.opts.getToken();
+    } catch {
+      token = null;
+    }
+    if (this.disposed || this.socket !== socket || socket.readyState !== OPEN) return;
+    if (!token) {
+      // Signed out, or the refresh failed: try again shortly; the relay closes at expiry otherwise.
+      this.refreshTimer = setTimeout(() => void this.refresh(socket), MIN_REFRESH_MS);
+      return;
+    }
+    this.send(socket, { type: "auth", token });
+    this.scheduleRefresh(socket, token);
+  }
+
+  private stopRefresh() {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+  }
+
   private handle(frame: HostFrame) {
     switch (frame.type) {
+      case "attached": {
+        this.attached = true;
+        const a = this.attaching;
+        if (a) {
+          this.attaching = null;
+          clearTimeout(a.timer);
+          a.resolve();
+        }
+        return;
+      }
       case "opened": {
         const p = this.pending.get(frame.sessionId);
         if (!p) {
@@ -210,11 +320,22 @@ export class RelayBackend implements TerminalBackend {
             p.reject(new Error(frame.message));
             return;
           }
-          if (this.sessions.has(frame.sessionId)) this.error.emit(frame.message, frame.sessionId);
+          // The relay sends these for a running session only once it has
+          // forgotten it (its host went, or "No such terminal"): it's over.
+          if (this.sessions.delete(frame.sessionId)) {
+            this.error.emit(frame.message, frame.sessionId);
+            this.exit.emit(frame.sessionId, -1);
+          }
           return;
         }
-        // Not about one session (refused token, unknown host): nothing waiting can start.
-        this.failPending(new Error(frame.message));
+        // Not about one session (host gone or reconnected, refused attach):
+        // the relay has dropped our attach, so nothing on it lives on, and
+        // the next open attaches again.
+        const err = new Error(frame.message);
+        this.attached = false;
+        this.failAttach(err);
+        this.failPending(err);
+        this.endSessions();
         this.error.emit(frame.message, undefined);
         return;
       }
@@ -225,13 +346,21 @@ export class RelayBackend implements TerminalBackend {
   private lost(socket: SocketLike) {
     if (this.socket !== socket) return;
     this.socket = null;
+    this.attached = false;
+    this.stopRefresh();
     if (this.disposed) return;
     const message = `Lost the connection to ${this.opts.hostName ?? "that computer"}.`;
+    this.failAttach(new Error(message));
     this.failPending(new Error(message));
+    if (this.endSessions() > 0) this.error.emit(message, undefined);
+  }
+
+  /** Ends every running session (code -1); returns how many there were. */
+  private endSessions() {
     const ended = [...this.sessions];
     this.sessions.clear();
     for (const id of ended) this.exit.emit(id, -1);
-    if (ended.length > 0) this.error.emit(message, undefined);
+    return ended.length;
   }
 
   private failPending(err: Error) {
@@ -246,6 +375,20 @@ export class RelayBackend implements TerminalBackend {
     if (socket.readyState === OPEN) socket.send(JSON.stringify(frame));
   }
 }
+
+/** A JWT's `exp` in ms, or null when the token isn't a JWT we can read. */
+export function tokenExpiry(token: string): number | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
+    return typeof exp === "number" && Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 
 function defaultSessionId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
