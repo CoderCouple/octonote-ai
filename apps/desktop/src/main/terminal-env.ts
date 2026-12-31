@@ -126,9 +126,15 @@ export function buildTerminalEnv(
   env.TERM_PROGRAM_VERSION = opts.version;
   if (!env.LANG) env.LANG = "en_US.UTF-8";
   if (req.project) env.OCTONOTE_PROJECT = req.project.id;
-  if (req.command) env.OCTONOTE_AGENT = req.command;
+  if (req.command) env.OCTONOTE_AGENT = AGENT_IDS[req.command];
   return env;
 }
+
+/**
+ * The agent id History and the review card know ("Claude Code for Sunil"),
+ * not the command that starts it.
+ */
+export const AGENT_IDS: Record<AgentCommand, string> = { claude: "claude-code", codex: "codex", gemini: "gemini-cli" };
 
 /** The program and arguments: the agent when one was asked for, else the user's shell (as a login shell). */
 export function spawnTarget(
