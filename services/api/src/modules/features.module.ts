@@ -12,6 +12,8 @@ import { AiController } from "../api/v1/controller/ai.controller";
 import { AiKeyController } from "../api/v1/controller/ai-key.controller";
 import { ChatController } from "../api/v1/controller/chat.controller";
 import { LiveController } from "../api/v1/controller/live.controller";
+import { TerminalController } from "../api/v1/controller/terminal.controller";
+import { TerminalRelayService } from "../service/terminal/terminal-relay.service";
 import { CollectionsController } from "../api/v1/controller/collections.controller";
 import { StudioController } from "../api/v1/controller/studio.controller";
 import { ExtensionConnectController } from "../api/v1/controller/extension-connect.controller";
@@ -90,6 +92,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
     AiKeyController,
     ChatController,
     LiveController,
+    TerminalController,
     CollectionsController,
     StudioController,
     ExtensionConnectController,
@@ -126,6 +129,7 @@ import { SharingSettingsService } from "../service/sharing-settings.service";
   ],
   providers: [
     FeedbackService,
+    TerminalRelayService,
     ProjectsService,
     FoldersService,
     StacksService,

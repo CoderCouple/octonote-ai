@@ -42,6 +42,9 @@ NestFactory.create(AppModule, new FastifyAdapter({ bodyLimit: 10 * 1024 * 1024 }
       const service = app.get(require(path)[name], { strict: false });
       if (service.analytics !== analytics) throw new Error(name + " has no ProductAnalytics");
     }
+    // The terminal relay answers WebSocket upgrades on the app's own HTTP server.
+    const { TerminalRelayService } = require("./dist/service/terminal/terminal-relay.service");
+    if (app.get(TerminalRelayService, { strict: false }).server !== app.getHttpServer()) throw new Error("TerminalRelayService not attached to the HTTP server");
     await app.close(); console.log("BOOT_OK"); process.exit(0);
   })
   .catch((e) => { console.error(e && e.message); process.exit(1); });
