@@ -3,3 +3,9 @@ packages:
   - "services/*"
   - "packages/*"
   - "e2e"
+
+# Dependencies allowed to run install scripts: Electron downloads its binary,
+# node-pty builds its native module (apps/desktop).
+onlyBuiltDependencies:
+  - electron
+  - node-pty

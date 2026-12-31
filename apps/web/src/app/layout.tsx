@@ -15,6 +15,13 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
 };
 
+/**
+ * The desktop app (apps/desktop) adds "OctonoteDesktop/<version>" to its user
+ * agent. Marks <html> with `octonote-desktop`, plus `octonote-desktop-mac` on
+ * macOS, where the window's traffic lights sit over the top-left corner.
+ */
+const DESKTOP_CLASS_SCRIPT = `(function(){try{var u=navigator.userAgent;if(u.indexOf("OctonoteDesktop")<0)return;var c=document.documentElement.classList;c.add("octonote-desktop");if(u.indexOf("Macintosh")>=0)c.add("octonote-desktop-mac")}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -25,6 +32,8 @@ export default function RootLayout({
       <head>
         {/* Bing reads the language from this as well as from lang="en". */}
         <meta httpEquiv="content-language" content="en" />
+        {/* Before first paint, so the traffic-light padding (globals.css) never jumps in. */}
+        <script dangerouslySetInnerHTML={{ __html: DESKTOP_CLASS_SCRIPT }} />
       </head>
       <body className="antialiased">
         <ThemeProvider

@@ -383,3 +383,42 @@ body {
   font-size: 0.875rem;
   line-height: 1.6;
 }
+
+/* Octonote desktop (apps/desktop; the root layout sets the classes). On macOS
+   the window has no title bar: the traffic lights sit over the top-left
+   5rem × 3rem, so the sidebar header (or, with the sidebar collapsed, the
+   page's top bar) makes room, and those bars drag the window. Other layouts
+   (e.g. /ide) can use --desktop-titlebar-inset. */
+html.octonote-desktop-mac {
+  --desktop-titlebar-inset: 5rem;
+}
+html.octonote-desktop-mac [data-slot="sidebar"][data-state="expanded"] [data-sidebar="header"] {
+  padding-left: var(--desktop-titlebar-inset);
+}
+/* Icon rail: the lights take the rail's top, so its header moves below them. */
+html.octonote-desktop-mac [data-slot="sidebar"][data-state="collapsed"] [data-sidebar="header"] {
+  height: auto;
+  min-height: 3rem;
+  padding-top: 2rem;
+}
+html.octonote-desktop-mac
+  [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"])
+  [data-slot="sidebar-inset"]
+  > header:first-child {
+  padding-left: calc(var(--desktop-titlebar-inset) - 2rem);
+}
+html.octonote-desktop-mac [data-sidebar="header"],
+html.octonote-desktop-mac [data-slot="sidebar-inset"] > header:first-child {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html.octonote-desktop-mac
+  [data-sidebar="header"]
+  :is(button, a, input, select, textarea, [role="button"], [role="menu"]),
+html.octonote-desktop-mac
+  [data-slot="sidebar-inset"]
+  > header:first-child
+  :is(button, a, input, select, textarea, [role="button"], [role="menu"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
