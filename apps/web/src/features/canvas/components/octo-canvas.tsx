@@ -18,6 +18,7 @@ import { ConflictBar } from "@/components/live/conflict-bar";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { exportWatermark } from "@/components/made-with-badge";
 import type { SaveState } from "@/components/save-indicator";
+import { agentChangesStore } from "@/features/agent-changes/lib/agent-changes-store";
 import { uploadNoteImage } from "@/features/notes/lib/upload-image";
 import {
   getCanvasClientApi,
@@ -255,11 +256,29 @@ export function OctoCanvas({
       if (dirty()) return setConflict({ by });
       void getCanvasClientApi(canvasId).then((latest) => {
         if (dirty()) return setConflict({ by });
+        const before = docRef.current;
         applyRemote(latest.document, latest.revision);
-        if (!readOnly) toast(`Updated by ${by}`, { action: { label: "Undo", onClick: () => undo() } });
+        if (readOnly) return;
+        // Agent changes go to the review card when one is shown, not a toast too.
+        const reviewed = agentChangesStore.reportRemoteApply({
+          id: canvasId,
+          kind: "canvas",
+          origin: event.origin,
+          before: { document: before },
+          after: { document: toCanvasDocument(latest.document) },
+          revision: latest.revision,
+          at: event.at,
+        });
+        if (!reviewed) toast(`Updated by ${by}`, { action: { label: "Undo", onClick: () => undo() } });
       });
     });
   }, [canvasId, userId, readOnly, applyRemote, undo]);
+
+  // The review card's Undo puts an old document back through here, as a normal (saved) edit.
+  useEffect(() => {
+    if (readOnly) return;
+    return agentChangesStore.registerRestorer(canvasId, (before) => change(toCanvasDocument(before.document)));
+  }, [canvasId, readOnly, change]);
 
   const keepMine = useCallback(async () => {
     const latest = await getCanvasClientApi(canvasId);

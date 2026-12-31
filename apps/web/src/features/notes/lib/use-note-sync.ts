@@ -14,6 +14,7 @@ import { STALE_REVISION } from "@octonote/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { SaveState } from "@/components/save-indicator";
+import { agentChangesStore } from "@/features/agent-changes/lib/agent-changes-store";
 import { describeOrigin, followLive } from "@/lib/live/live-hub";
 import { getNoteClientApi, updateNoteClientApi } from "../api/notes-client-api";
 
@@ -143,6 +144,17 @@ export function useNoteSync({
         const before = editor.document;
         applyRemote(latest.document, latest.revision);
         if (readOnly) return;
+        // Agent changes go to the review card when one is shown, not a toast too.
+        const reviewed = agentChangesStore.reportRemoteApply({
+          id: pageId,
+          kind: "page",
+          origin: change.origin,
+          before: { document: { blocks: before } },
+          after: { document: latest.document, contentMd: latest.contentMd },
+          revision: latest.revision,
+          at: change.at,
+        });
+        if (reviewed) return;
         toast(`Updated by ${by}`, {
           action: {
             label: "Undo",
@@ -155,6 +167,15 @@ export function useNoteSync({
       });
     });
   }, [pageId, editor, applyRemote, readOnly]);
+
+  // The review card's Undo puts old blocks back through here, as a normal edit.
+  useEffect(() => {
+    if (readOnly) return;
+    return agentChangesStore.registerRestorer(pageId, (before) => {
+      const blocks = blocksOf(before.document);
+      editor.replaceBlocks(editor.document as never, (blocks.length ? blocks : [{ type: "paragraph" }]) as never);
+    });
+  }, [pageId, editor, readOnly]);
 
   const keepMine = useCallback(async () => {
     const latest = await getNoteClientApi(pageId);
